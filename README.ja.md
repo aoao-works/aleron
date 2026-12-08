@@ -41,7 +41,7 @@ telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example
 ## インストール
 
 ```sh
-pip install "aileron-lang[torch] @ git+https://github.com/aoao-works/aileron"
+pip install "aileron-lang[torch]"
 aileron from-python train.py          # または python -m aileron from-python train.py
 ```
 
