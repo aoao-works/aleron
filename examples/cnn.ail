@@ -1,0 +1,27 @@
+// A small CNN for 28x28 images. Every shape is checked before the program runs
+model CNN {
+  conv1: Conv2d(1 -> 8, k=3, pad=1)
+  conv2: Conv2d(8 -> 16, k=3, pad=1)
+  pool: MaxPool2d(2)
+  fc: Linear(16*7*7 -> 10)
+}
+
+fn forward(m: CNN, x: Tensor[f32, B, 1, 28, 28]) -> Tensor[f32, B, 10] {
+  x |> m.conv1 |> relu |> m.pool
+    |> m.conv2 |> relu |> m.pool
+    |> flatten |> m.fc
+}
+
+fn main() uses {io, train} {
+  let x = randn([64, 1, 28, 28], seed=1)
+  let y = randint([64], 0, 10, seed=2)
+  let m = CNN(seed=0)
+  let opt = adam(m, lr=0.003)
+  for i in 0..30 {
+    let loss = step(opt, cross_entropy(forward(m, x), y))
+    if i % 10 == 0 {
+      print("step", i, "loss", loss)
+    }
+  }
+  print("train acc (memorization)", accuracy(forward(m, x), y))
+}

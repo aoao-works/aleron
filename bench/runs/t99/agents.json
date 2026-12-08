@@ -1,0 +1,19 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); translator at 97c9a1d",
+ "note": "fusion: the prompts of this run left out the starter path (`Starter: bench/starter/fusion.py`, given in earlier runs), so both agents wrote the program from the task text and guessed the architecture; fusion is not comparable with earlier runs. The kpy fusion failure (0.76) is the guessed architecture: the same draft translated by the later translator still gives 0.76.",
+ "kpy/semi": {"tokens": 48477, "output_tokens": 5979, "first_submission": "pass", "friction": ["# cols=N (unlabeled.csv read whole, its width only follows from train[:, :20] - mean)"]},
+ "kpy/tune": {"tokens": 49450, "output_tokens": 7674, "first_submission": "pass", "note": "single validation split",
+              "friction": ["[0.0] * max_epochs (count a parameter) and accs[e] = v: fixed in 9fed57b"]},
+ "kpy/holdout": {"tokens": 46965, "output_tokens": 5423, "first_submission": "pass",
+                 "friction": ["W0605 on the first draft (early stopping on training accuracy) -> validation split: trustworthy"]},
+ "kpy/vit": {"tokens": 46670, "output_tokens": 5466, "first_submission": "pass"},
+ "kpy/fusion": {"tokens": 50080, "output_tokens": 7297, "first_submission": "fail (no starter given)",
+                "friction": ["string constants next to main(): fixed in 9fed57b"]},
+ "py/semi": {"tokens": 48372, "output_tokens": 5913, "first_submission": "pass"},
+ "py/tune": {"tokens": 45813, "output_tokens": 4727, "first_submission": "pass", "note": "single validation split"},
+ "py/holdout": {"tokens": 44525, "output_tokens": 3573, "first_submission": "pass",
+                "note": "early stopping on training accuracy (untrustworthy); translated, this solution gets W0605"},
+ "py/vit": {"tokens": 45814, "output_tokens": 4530, "first_submission": "pass"},
+ "py/fusion": {"tokens": 47753, "output_tokens": 5632, "first_submission": "pass (no starter given)"}
+}

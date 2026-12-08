@@ -1,0 +1,76 @@
+const N_FEAT = 10
+const BATCH = 32
+
+model MLP {
+  fc1: Linear(N_FEAT -> 128)
+  fc2: Linear(128 -> 3)
+}
+
+fn forward(m, x) {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn sweep(lr, x, y, xv, yv) {
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=lr)
+  var best = -1.0
+  var best_e = 0
+  for e in 1..41 {
+    train_epoch(m, opt, x, y, e)
+    let acc = accuracy(forward(m, xv), yv)
+    if acc > best {
+      best = acc
+      best_e = e
+    }
+  }
+  (best, best_e)
+}
+
+fn final_acc(lr, epochs, x, y, xt, yt) {
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=lr)
+  for e in 1..epochs + 1 {
+    train_epoch(m, opt, x, y, e)
+  }
+  accuracy(forward(m, xt), yt)
+}
+
+fn main() {
+  let d = read_csv("train.csv", cols=11, header=true)?
+  let t = read_csv("test.csv", cols=11, header=true)?
+  let sh = shuffle(d, seed=0)
+  let tr = sh[0..480]
+  let va = sh[480..rows(d)]
+  let (xtr, ytr) = split(tr)
+  let (xva, yva) = split(va)
+  let (xte, yte) = split(t)
+  let mu = mean(xtr, dim=0)
+  let sd = std(xtr, dim=0) + 0.000001
+  let xn = (xtr - mu) / sd
+  let xvn = (xva - mu) / sd
+  let xtn = (xte - mu) / sd
+  let (a1, e1) = sweep(0.03, xn, ytr, xvn, yva)
+  let (a2, e2) = sweep(0.003, xn, ytr, xvn, yva)
+  var lr = 0.03
+  var ep = e1
+  var best = a1
+  if a2 > best {
+    lr = 0.003
+    ep = e2
+    best = a2
+  }
+  let acc = final_acc(lr, ep, xn, ytr, xtn, yte)
+  print("lr={lr}")
+  print("epochs={ep}")
+  print("test_acc={acc}")
+}

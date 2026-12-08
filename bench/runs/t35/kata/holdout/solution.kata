@@ -1,0 +1,74 @@
+const N_FEAT = 8
+const N_TR = 640
+const BATCH = 32
+const MAX_EPOCHS = 50
+const PATIENCE = 5
+
+model MLP {
+  fc1: Linear(N_FEAT -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d: Tensor[f32, R, 9]) -> (Tensor[f32, R, N_FEAT], Tensor[i64, R]) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, N_FEAT], y: Tensor[i64, N], seed: Int) uses {train} {
+  let p = randperm(N, seed=seed)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  for i in 0..N / BATCH {
+    step(opt, cross_entropy(forward(m, xs[i*BATCH..(i+1)*BATCH]), ys[i*BATCH..(i+1)*BATCH]))
+  }
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let train_d = read_csv("train.csv", cols=9, header=true)?
+  let test_d = read_csv("test.csv", cols=9, header=true)?
+  let p = randperm(rows(train_d), seed=0)
+  let tr = take(train_d, p)[0..N_TR]
+  let va = take(train_d, p)[N_TR..rows(train_d)]
+  let (xtr, ytr) = split(tr)
+  let (xva, yva) = split(va)
+  let (xte, yte) = split(test_d)
+  let mu = mean(xtr, dim=0)
+  let sd = sqrt(mean((xtr - mu) * (xtr - mu), dim=0)) + 0.000001
+  let xs = (xtr - mu) / sd
+  let xv = (xva - mu) / sd
+  let xt = (xte - mu) / sd
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_e = -1
+  var best_m = copy(m)
+  var bad = 0
+  for e in 0..MAX_EPOCHS {
+    train_epoch(m, opt, xs, ytr, e)
+    let acc = accuracy(forward(m, xv), yva)
+    if acc > best {
+      best = acc
+      best_e = e
+      best_m = copy(m)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= PATIENCE {
+      break
+    }
+  }
+  print("best_epoch={best_e}")
+  print("test_acc={accuracy(forward(best_m, xt), yte)}")
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: {e}")
+  }
+}

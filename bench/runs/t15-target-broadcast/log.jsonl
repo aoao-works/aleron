@@ -1,0 +1,1 @@
+{"ts": 1796445526.4563973, "trial": "t15-target-broadcast", "lang": "py", "task": "regression", "n": 1, "chars": 370, "lines": 8, "seconds": 10.53, "grade": "mse=0.008223023265600204 (need < 0.02)", "outcome": "pass"}

@@ -1,0 +1,74 @@
+const N_FEAT = 10
+const BATCH = 32
+const MAX_EPOCHS = 40
+
+model Net {
+  fc1: Linear(N_FEAT -> 128)
+  fc2: Linear(128 -> 3)
+  fn forward(self, x) {
+    x |> self.fc1 |> relu |> self.fc2
+  }
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn sweep(lr, x, y, vx, vy) {
+  let m = Net(seed=0)
+  let opt = adam(m, lr=lr)
+  var best = -1.0
+  var best_e = 0
+  for e in 1..(MAX_EPOCHS + 1) {
+    train_epoch(m, opt, x, y, e)
+    let acc = accuracy(m(vx), vy)
+    if acc > best {
+      best = acc
+      best_e = e
+    }
+  }
+  (best, best_e)
+}
+
+fn main() {
+  let d = read_csv("train.csv", cols=11, header=true)?
+  let sh = shuffle(d, seed=0)
+  let tr = sh[:480]
+  let va = sh[480:]
+  let (x, y) = split(tr)
+  let (vx, vy) = split(va)
+  let mu = mean(x, dim=0)
+  let sd = std(x, dim=0) + 0.000001
+  let xn = (x - mu) / sd
+  let vn = (vx - mu) / sd
+
+  let (a1, e1) = sweep(0.03, xn, y, vn, vy)
+  let (a2, e2) = sweep(0.003, xn, y, vn, vy)
+  var lr = 0.03
+  var ep = e1
+  if a2 > a1 {
+    lr = 0.003
+    ep = e2
+  }
+
+  let (fx, fy) = split(d)
+  let fmu = mean(fx, dim=0)
+  let fsd = std(fx, dim=0) + 0.000001
+  let m = Net(seed=0)
+  let opt = adam(m, lr=lr)
+  let stop = ep + 1
+  for e in 1..stop {
+    train_epoch(m, opt, (fx - fmu) / fsd, fy, e)
+  }
+  let dt = read_csv("test.csv", cols=11, header=true)?
+  let (xt, yt) = split(dt)
+  print("lr={lr}")
+  print("epochs={ep}")
+  print("test_acc={accuracy(m((xt - fmu) / fsd), yt)}")
+}

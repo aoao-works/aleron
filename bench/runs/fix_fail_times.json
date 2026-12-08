@@ -1,0 +1,110 @@
+{
+ "startup": {
+  "py": 2.17,
+  "kata": 1.87
+ },
+ "flatten-size": {
+  "task": "cnn",
+  "py": {
+   "stage": "runtime_error",
+   "fail": 3.07
+  },
+  "py_ref": 3.66,
+  "kata": {
+   "stage": "static",
+   "fail": 0.1
+  },
+  "kata_ref": 3.55
+ },
+ "edit-fc": {
+  "task": "edit",
+  "py": {
+   "stage": "runtime_error",
+   "fail": 3.04
+  },
+  "py_ref": 4.34,
+  "kata": {
+   "stage": "static",
+   "fail": 0.1
+  },
+  "kata_ref": 4.23
+ },
+ "float-token-ids": {
+  "task": "seqcls",
+  "py": {
+   "stage": "runtime_error",
+   "fail": 3.11
+  },
+  "py_ref": 3.4,
+  "kata": {
+   "stage": "static",
+   "fail": 0.11
+  },
+  "kata_ref": 3.27
+ },
+ "late-type-error": {
+  "task": "mlp",
+  "py": {
+   "stage": "runtime_error",
+   "fail": 3.18
+  },
+  "py_ref": 3.11,
+  "kata": {
+   "stage": "static",
+   "fail": 0.11
+  },
+  "kata_ref": 3.3
+ },
+ "eval-train-labels": {
+  "task": "tabular",
+  "py": {
+   "stage": "runtime_error",
+   "fail": 3.35
+  },
+  "py_ref": 3.45,
+  "kata": {
+   "stage": "static",
+   "fail": 0.1
+  },
+  "kata_ref": 4.24
+ },
+ "target-broadcast": {
+  "task": "regression",
+  "py": {
+   "stage": "ran_to_end",
+   "fail": 4.82
+  },
+  "py_ref": 5.78,
+  "kata": {
+   "stage": "static",
+   "fail": 0.17
+  },
+  "kata_ref": 5.85
+ },
+ "extra-batch": {
+  "task": "tabular",
+  "py": {
+   "stage": "ran_to_end",
+   "fail": 4.05
+  },
+  "py_ref": 3.51,
+  "kata": {
+   "stage": "runtime_error",
+   "fail": 3.51
+  },
+  "kata_ref": 3.68
+ },
+ "missing-file-unhandled": {
+  "task": "full",
+  "py": {
+   "stage": "ran_to_end",
+   "fail": 3.36
+  },
+  "py_ref": 3.19,
+  "kata": {
+   "stage": "static",
+   "fail": 0.11
+  },
+  "kata_ref": 3.18
+ }
+}

@@ -1,0 +1,3 @@
+{"ts": 1796445508.151052, "trial": "t15-missing-file-unhandled", "task": "full", "drop": "val.csv", "rc": 1, "seconds": 7.71, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445526.9083104, "trial": "t15-missing-file-unhandled", "task": "full", "drop": "val.csv", "rc": 1, "seconds": 6.9, "nan": false, "warning": false, "traceback": false}
+{"ts": 1796445538.0625746, "trial": "t15-missing-file-unhandled", "task": "full", "drop": null, "rc": 0, "seconds": 10.56, "nan": false, "warning": false, "traceback": false}

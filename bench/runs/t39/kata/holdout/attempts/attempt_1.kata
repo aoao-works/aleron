@@ -1,0 +1,60 @@
+const N_FEAT = 8
+const N_TRAIN = 640
+const BATCH = 32
+const MAX_EPOCHS = 50
+const PATIENCE = 5
+
+model Net {
+  l1: Linear(N_FEAT -> 64)
+  l2: Linear(64 -> 3)
+}
+
+fn forward(m: Net, x: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, 3] {
+  x |> m.l1 |> relu |> m.l2
+}
+
+fn split(d: Tensor[f32, R, 9]) -> (Tensor[f32, R, N_FEAT], Tensor[i64, R]) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m: Net, opt: Optim[Net], x: Tensor[f32, N, N_FEAT], y: Tensor[i64, N], seed: Int) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=9, header=true)?
+  let t = read_csv("test.csv", cols=9, header=true)?
+  let sh = shuffle(d, seed=0)
+  let (xtr, ytr) = split(sh[0..N_TRAIN])
+  let (xva, yva) = split(sh[N_TRAIN..rows(sh)])
+  let (xt, yt) = split(t)
+  let mu = mean(xtr, dim=0)
+  let sd = std(xtr, dim=0) + 0.000001
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_e = 0
+  var best_m = copy(m)
+  var bad = 0
+  for e in 0..MAX_EPOCHS {
+    train_epoch(m, opt, (xtr - mu) / sd, ytr, e)
+    let acc = accuracy(forward(m, (xva - mu) / sd), yva)
+    print("epoch={e} val_acc={acc}")
+    if acc > best {
+      best = acc
+      best_e = e
+      best_m = copy(m)
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad >= PATIENCE {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_e}")
+  print("test_acc={accuracy(forward(best_m, (xt - mu) / sd), yt)}")
+  ok(())
+}

@@ -1,0 +1,11 @@
+fn log_loss(loss: Float) {
+  print("loss", loss)
+}
+
+fn download() -> Result[Str, Str] uses {net("api.example.com")} {
+  http_get("https://evil.example.org/data")
+}
+
+fn main() uses {io} {
+  log_loss(0.5)
+}

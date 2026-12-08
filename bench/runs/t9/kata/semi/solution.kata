@@ -1,0 +1,128 @@
+// semi: autoencoder pretraining on unlabeled data, then frozen-encoder classifier
+
+model Enc {
+  fc1: Linear(20 -> 32)
+  fc2: Linear(32 -> 8)
+}
+
+model Dec {
+  fc1: Linear(8 -> 32)
+  fc2: Linear(32 -> 20)
+}
+
+model AE {
+  enc: Enc
+  dec: Dec
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(e: Enc, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 8] {
+  x |> e.fc1 |> relu |> e.fc2
+}
+
+fn decode(d: Dec, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 20] {
+  z |> d.fc1 |> relu |> d.fc2
+}
+
+fn reconstruct(a: AE, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 20] {
+  decode(a.dec, encode(a.enc, x))
+}
+
+fn classify(e: Enc, h: Head, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 4] {
+  encode(e, x) |> h.fc
+}
+
+fn pretrain(a: AE, x: Tensor[f32, N, 20], epochs: Int) uses {train} {
+  let opt = adam(a, lr=0.005)
+  let bs = 100
+  for ep in 0..epochs {
+    let p = randperm(N, seed=ep)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(reconstruct(a, xb), xb))
+    }
+  }
+}
+
+fn train_head(enc: Enc, h: Head,
+              xtr: Tensor[f32, N, 20], ytr: Tensor[i64, N],
+              xv: Tensor[f32, V, 20], yv: Tensor[i64, V],
+              xt: Tensor[f32, T, 20], yt: Tensor[i64, T]) uses {io, train} {
+  let opt = adam(h, lr=0.01)
+  let bs = 20
+  var best = -1.0
+  var best_ep = 0
+  var best_test = 0.0
+  var bad = 0
+  for ep in 0..60 {
+    let p = randperm(N, seed=1000 + ep)
+    let xs = take(xtr, p)
+    let ys = take(ytr, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      let yb = ys[i*bs..(i+1)*bs]
+      step(opt, cross_entropy(classify(enc, h, xb), yb))
+    }
+    let va = accuracy(classify(enc, h, xv), yv)
+    if va > best {
+      best = va
+      best_ep = ep + 1
+      best_test = accuracy(classify(enc, h, xt), yt)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 {
+      break
+    }
+  }
+  print("best_epoch=" + str(best_ep))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(best_test))
+}
+
+fn run(u: Tensor[f32, M, 20], tr: Tensor[f32, N, 21], va: Tensor[f32, V, 21], te: Tensor[f32, T, 21]) uses {io, train} {
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let un = (u - mu) / sd
+  let xtr = (cols(tr, 0, 20) - mu) / sd
+  let ytr = cast(col(tr, 20), i64)
+  let xv = (cols(va, 0, 20) - mu) / sd
+  let yv = cast(col(va, 20), i64)
+  let xt = (cols(te, 0, 20) - mu) / sd
+  let yt = cast(col(te, 20), i64)
+
+  let ae = AE(seed=0)
+  pretrain(ae, un, 15)
+  let rec = item(mse(reconstruct(ae, un), un))
+  print("recon=" + str(rec))
+
+  let h = Head(seed=1)
+  train_head(ae.enc, h, xtr, ytr, xv, yv, xt, yt)
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("unlabeled.csv", cols=20, header=true) {
+    ok(u) => {
+      match read_csv("train.csv", cols=21, header=true) {
+        ok(tr) => {
+          match read_csv("val.csv", cols=21, header=true) {
+            ok(va) => {
+              match read_csv("test.csv", cols=21, header=true) {
+                ok(te) => run(u, tr, va, te)
+                err(_) => print("error: cannot read test.csv")
+              }
+            }
+            err(_) => print("error: cannot read val.csv")
+          }
+        }
+        err(_) => print("error: cannot read train.csv")
+      }
+    }
+    err(_) => print("error: cannot read unlabeled.csv")
+  }
+}

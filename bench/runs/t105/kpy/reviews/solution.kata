@@ -1,0 +1,39 @@
+const PAD = 0
+const UNK = 1
+const L = 16
+extern "solution_prep.py" {
+  fn prep(f0: Str) -> Result[(Tensor[i64, ?N1, 16], Tensor[i64, ?N1]), Str] uses {fs}
+  fn prep_2(f0: Str) -> Result[(Tensor[i64, ?N2, 16], Tensor[i64, ?N2]), Str] uses {fs}
+}
+model Bag {
+  emb: Embedding(142 -> 32)
+  fc: Linear(32 -> 2)
+  fn forward(self, x) {
+    let h = self.emb(x)
+    let h2 = mean(h, dim=1)
+    self.fc(h2)
+  }
+}
+fn train(model_, x, y) {
+  let opt = adam(model_, lr=0.01)
+  for epoch in 0..20 {
+    for (xb, yb) in batches((x, y), size=32, seed=epoch + 1000) {
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+  }
+}
+fn main() {
+  let (x_tr, y_tr) = prep("train.tsv")?
+  let (x_te, y_te) = prep_2("test.tsv")?
+  let model_ = Bag(seed=1)
+  train(model_, x_tr, y_tr)
+  save_model(model_, "model.pt")?
+  let logits_a = model_(x_te)
+  let back = load_model(Bag, "model.pt")?
+  let logits_b = back(x_te)
+  let diff = item(max(abs((logits_a - logits_b))))
+  print("reload_diff={diff}")
+  let acc = accuracy(logits_b, y_te)
+  print("test_acc={acc}")
+}

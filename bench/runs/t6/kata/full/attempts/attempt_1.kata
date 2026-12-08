@@ -1,0 +1,69 @@
+model Net {
+  fc1: Linear(6 -> 32)
+  fc2: Linear(32 -> 32)
+  fc3: Linear(32 -> 4)
+}
+
+fn forward(m: Net, x: Tensor[f32, B, 6]) -> Tensor[f32, B, 4] {
+  x |> m.fc1 |> relu |> m.fc2 |> relu |> m.fc3
+}
+
+fn run(xtr: Tensor[f32, N, 6], ytr: Tensor[i64, N], xva: Tensor[f32, M, 6], yva: Tensor[i64, M], xte: Tensor[f32, K, 6], yte: Tensor[i64, K]) uses {io, train} {
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.005)
+  var best_acc = -1.0
+  var best_epoch = -1
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..40 {
+    let p = randperm(N, seed=e)
+    let xs = take(xtr, p)
+    let ys = take(ytr, p)
+    for i in 0..N / 50 {
+      let xb = xs[i*50..(i+1)*50]
+      let yb = ys[i*50..(i+1)*50]
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+    let va = accuracy(forward(m, xva), yva)
+    if va > best_acc {
+      best_acc = va
+      best_epoch = e
+      best_test = accuracy(forward(m, xte), yte)
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad >= 3 { break }
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best_acc))
+  print("test_acc=" + str(best_test))
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=7, header=true) {
+    err(_) => print("error: cannot read train.csv")
+    ok(dtr) => {
+      match read_csv("val.csv", cols=7, header=true) {
+        err(_) => print("error: cannot read val.csv")
+        ok(dva) => {
+          match read_csv("test.csv", cols=7, header=true) {
+            err(_) => print("error: cannot read test.csv")
+            ok(dte) => {
+              let xtr0 = cols(dtr, 0, 6)
+              let mu = mean(xtr0, dim=0)
+              let sd = sqrt(mean((xtr0 - mu) * (xtr0 - mu), dim=0)) + 0.000001
+              let xtr = (xtr0 - mu) / sd
+              let xva = (cols(dva, 0, 6) - mu) / sd
+              let xte = (cols(dte, 0, 6) - mu) / sd
+              let ytr = cast(col(dtr, 6), i64)
+              let yva = cast(col(dva, 6), i64)
+              let yte = cast(col(dte, 6), i64)
+              run(xtr, ytr, xva, yva, xte, yte)
+            }
+          }
+        }
+      }
+    }
+  }
+}

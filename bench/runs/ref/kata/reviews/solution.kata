@@ -1,0 +1,30 @@
+const LEN = 16
+
+extern "text.py" {
+  fn vocab_size() -> Result[Int, Str] uses {fs}
+  fn load(path: Str) -> Result[(Tensor[i64, ?R, LEN], Tensor[i64, ?R]), Str] uses {fs}
+}
+
+model Bag(vocab: Int) {
+  emb: Embedding(vocab -> 32)
+  fc: Linear(32 -> 2)
+}
+
+fn forward(m, x) { mean(m.emb(x), dim=1) |> m.fc }
+
+fn main() {
+  let v = vocab_size()?
+  let (x, y) = load("train.tsv")?
+  let (xt, yt) = load("test.tsv")?
+  let m = Bag(vocab=v, seed=0)
+  let opt = adam(m, lr=0.01)
+  for e in 0..20 {
+    for (xb, yb) in batches((x, y), size=32, seed=e) {
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+  }
+  save_model(m, "model.npz")?
+  let back = load_model(Bag, "model.npz", vocab=v)?
+  print("reload_diff={item(max(abs(forward(m, xt) - forward(back, xt))))}")
+  print("test_acc={accuracy(forward(back, xt), yt)}")
+}

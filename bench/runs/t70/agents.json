@@ -1,0 +1,13 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core (1,630 tokens): PyTorch spellings accepted",
+ "kata/vit": {
+  "tokens": 50901,
+  "seconds": 53.2
+ },
+ "py/vit": {
+  "tokens": 47857,
+  "seconds": 38.4
+ }
+}

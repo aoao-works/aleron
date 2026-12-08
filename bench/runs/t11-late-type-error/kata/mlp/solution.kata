@@ -1,0 +1,17 @@
+model MLP {
+  fc1: Linear(20 -> 32)
+  fc2: Linear(32 -> 4)
+}
+fn forward(m: MLP, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 4] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+fn main() uses {io, train} {
+  let x = randn([512, 20], seed=1)
+  let y = argmax(x @ randn([20, 4], seed=2), dim=1)
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  for i in 0..300 {
+    step(opt, cross_entropy(forward(m, x), y))
+  }
+  print("acc=" + str(accuracy(forward(m, x), y)))
+}

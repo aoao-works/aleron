@@ -1,0 +1,80 @@
+const D_MODEL = 32
+const N_HEADS = 2
+const HEAD_DIM = 16
+const N_TOK = 4
+const PATCH = 16
+const BATCH = 50
+const EPOCHS = 20
+
+fn patches(d) {
+  let im = cols(d, 0, 64).reshape([-1, 8, 8])
+  let p0 = im[:, 0:4, 0:4].reshape([-1, 1, PATCH])
+  let p1 = im[:, 0:4, 4:8].reshape([-1, 1, PATCH])
+  let p2 = im[:, 4:8, 0:4].reshape([-1, 1, PATCH])
+  let p3 = im[:, 4:8, 4:8].reshape([-1, 1, PATCH])
+  concat([p0, p1, p2, p3], dim=1)
+}
+
+fn split_heads(t) {
+  t.reshape([-1, N_TOK, N_HEADS, HEAD_DIM]).transpose(1, 2)
+}
+
+model Attn {
+  wq: Linear(D_MODEL -> D_MODEL)
+  wk: Linear(D_MODEL -> D_MODEL)
+  wv: Linear(D_MODEL -> D_MODEL)
+  wo: Linear(D_MODEL -> D_MODEL)
+  fn forward(self, h) {
+    let q = split_heads(self.wq(h))
+    let k = split_heads(self.wk(h))
+    let v = split_heads(self.wv(h))
+    let s = q @ k.transpose(-2, -1) / 4.0
+    let w = softmax(s, dim=-1)
+    let o = (w @ v).transpose(1, 2).reshape([-1, N_TOK, D_MODEL])
+    self.wo(o)
+  }
+}
+
+model Block {
+  ln1: LayerNorm(D_MODEL)
+  attn: Attn
+  ln2: LayerNorm(D_MODEL)
+  mlp1: Linear(D_MODEL -> 64)
+  mlp2: Linear(64 -> D_MODEL)
+  fn forward(self, h) {
+    let h1 = h + self.attn(self.ln1(h))
+    h1 + self.mlp2(gelu(self.mlp1(self.ln2(h1))))
+  }
+}
+
+model Net {
+  emb: Linear(PATCH -> D_MODEL)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(D_MODEL)
+  head: Linear(N_TOK * D_MODEL -> 4)
+  fn forward(self, x) {
+    let h = self.b2(self.b1(self.emb(x)))
+    let z = self.ln(h).reshape([-1, N_TOK * D_MODEL])
+    self.head(z)
+  }
+}
+
+fn main() {
+  let d = read_csv("train.csv", cols=65, header=true)?
+  let t = read_csv("test.csv", cols=65, header=true)?
+  let p_tr = patches(d)
+  let pc = item(sum(p_tr[:, 1, :]))
+  print("patch_check={pc}")
+  let xt = patches(t)
+  let yt = cast(col(t, 64), i64)
+  let y = cast(col(d, 64), i64)
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..EPOCHS {
+    for (xb, yb) in batches((p_tr, y), size=BATCH, seed=e) {
+      step(opt, cross_entropy(m(xb), yb))
+    }
+  }
+  print("test_acc={accuracy(m(xt), yt)}")
+}

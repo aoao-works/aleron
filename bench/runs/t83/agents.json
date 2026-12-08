@@ -1,0 +1,6 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core + PyTorch->Kata dictionary added (v1, about 2,500 tokens; builtins block kept)",
+ "kata/vit": {"tokens": 50614, "output_tokens": 5761, "seconds": 48.2, "first_submission": "pass"}
+}

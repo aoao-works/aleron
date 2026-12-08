@@ -1,0 +1,2 @@
+{"ts": 1796445513.3528879, "trial": "t15-eval-train-labels", "task": "tabular", "drop": null, "rc": 1, "seconds": 13.57, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445529.9790459, "trial": "t15-eval-train-labels", "task": "tabular", "drop": null, "rc": 0, "seconds": 12.65, "nan": false, "warning": false, "traceback": false}

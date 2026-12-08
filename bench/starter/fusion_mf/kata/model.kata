@@ -1,0 +1,32 @@
+// The fusion network: an image branch and a tabular branch, projected and summed.
+
+model ImageBranch {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 16, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(16*2*2 -> 32)
+}
+
+model TabBranch {
+  fc: Linear(4 -> 16)
+}
+
+model FusionNet {
+  image: ImageBranch
+  tab: TabBranch
+  img_proj: Linear(32 -> 64)
+  tab_proj: Linear(16 -> 64)
+  head: Linear(64 -> 4)
+}
+
+fn image_features(b: ImageBranch, x: Tensor[f32, B, 1, 8, 8]) -> Tensor[f32, B, 32] {
+  x |> b.c1 |> relu |> b.pool |> b.c2 |> relu |> b.pool |> flatten |> b.out |> relu
+}
+
+fn tab_features(b: TabBranch, f: Tensor[f32, B, 4]) -> Tensor[f32, B, 16] {
+  f |> b.fc |> relu
+}
+
+fn forward(m: FusionNet, img: Tensor[f32, B, 1, 8, 8], feat: Tensor[f32, B, 4]) -> Tensor[f32, B, 4] {
+  relu(m.img_proj(image_features(m.image, img)) + m.tab_proj(tab_features(m.tab, feat))) |> m.head
+}

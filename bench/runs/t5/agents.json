@@ -1,0 +1,5 @@
+{"model": "opus",
+ "py/tabular": {"tokens": 41199, "seconds": 21.1}, "kata/tabular": {"tokens": 45256, "seconds": 25.4},
+ "py/digits": {"tokens": 41376, "seconds": 19.2}, "kata/digits": {"tokens": 45408, "seconds": 25.4},
+ "py/seqcls": {"tokens": 40817, "seconds": 18.7}, "kata/seqcls": {"tokens": 44886, "seconds": 26.0},
+ "py/full": {"tokens": 41211, "seconds": 27.5}, "kata/full": {"tokens": 45591, "seconds": 30.8}}

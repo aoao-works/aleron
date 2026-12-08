@@ -1,0 +1,61 @@
+const N_COLS = 9                     // 8 features + label
+const N_FEAT = 8
+const N_CLS = 3
+const BATCH = 32
+const N_ALL = 800
+const N_TR = 640                     // training part; rows N_TR.. are the early-stopping split
+const MAX_EPOCHS = 50
+const PATIENCE = 5
+
+model MLP {
+  fc1: Linear(N_FEAT -> 64)
+  fc2: Linear(64 -> N_CLS)
+}
+
+fn forward(m: MLP, x: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, N_CLS] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d: Tensor[f32, R, N_COLS]) -> (Tensor[f32, R, N_FEAT], Tensor[i64, R]) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, N_FEAT], y: Tensor[i64, N], seed: Int) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=N_COLS, header=true)?
+  let sh = shuffle(d, seed=0)
+  let (xtr, ytr) = split(sh[0..N_TR])
+  let (xva, yva) = split(sh[N_TR..rows(d)])
+  let (xt, yt) = split(read_csv("test.csv", cols=N_COLS, header=true)?)
+  let mu = mean(xtr, dim=0)                    // training-part statistics only
+  let sd = std(xtr, dim=0) + 0.000001
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_m = copy(m)
+  var best_epoch = 0
+  var bad = 0
+  for e in 0..MAX_EPOCHS {
+    train_epoch(m, opt, (xtr - mu) / sd, ytr, e)
+    let acc = accuracy(forward(m, (xva - mu) / sd), yva)
+    if acc > best {
+      best = acc
+      best_m = copy(m)
+      best_epoch = e
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= PATIENCE {
+      break
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("test_acc={accuracy(forward(best_m, (xt - mu) / sd), yt)}")
+  ok(())
+}

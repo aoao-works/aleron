@@ -1,0 +1,18 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); translator at a0a0dd6",
+ "note": "kpy/vit's first submission failed because of a translator bug (numpy x.transpose(0, 1, 3, 2, 4) became a swap of axes 0 and 1); fixed in 2f2cf8f, after which the same first draft gives test_acc 0.97. The transpose fix was edited while kpy/semi was still running; that agent's code has no transpose/permute, so it was not affected.",
+ "kpy/tabular": {"tokens": 44434, "output_tokens": 3017, "first_submission": "pass", "friction": []},
+ "kpy/cnn": {"tokens": 43437, "output_tokens": 2873, "first_submission": "pass", "friction": []},
+ "kpy/fusion": {"tokens": 47026, "output_tokens": 3987, "first_submission": "pass", "friction": []},
+ "kpy/holdout": {"tokens": 47175, "output_tokens": 5659, "first_submission": "pass",
+                 "friction": ["W0605 (early stopping on training rows) -> rewrote with a validation split", "# cols=9"]},
+ "kpy/vit": {"tokens": 49985, "output_tokens": 8265, "first_submission": "fail (translator bug: transpose)", "outcome": "pass on submission 2",
+             "friction": ["silent mistranslation of a 5-axis permutation (fixed in 2f2cf8f)"]},
+ "kpy/semi": {"tokens": 63456, "output_tokens": 15223, "first_submission": "pass",
+              "friction": ["try/except around file loading dropped", "file dicts / os.path.exists"]},
+ "kpy/tune": {"tokens": 47220, "output_tokens": 5645, "first_submission": "pass", "friction": ["single split (0.78), not CV"]},
+ "py/holdout": {"tokens": 45134, "output_tokens": 4530, "first_submission": "pass"},
+ "py/tune": {"tokens": 47049, "output_tokens": 5881, "first_submission": "pass", "note": "5-fold CV"},
+ "py/vit": {"tokens": 45383, "output_tokens": 4335, "first_submission": "pass"}
+}

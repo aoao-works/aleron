@@ -1,0 +1,100 @@
+// Autoencoder pretraining on unlabeled data, then a head on a frozen encoder.
+
+model AE {
+  enc1: Linear(20 -> 32)
+  enc2: Linear(32 -> 8)
+  dec1: Linear(8 -> 32)
+  dec2: Linear(32 -> 20)
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(m: AE, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 8] {
+  x |> m.enc1 |> relu |> m.enc2
+}
+
+fn decode(m: AE, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 20] {
+  z |> m.dec1 |> relu |> m.dec2
+}
+
+fn logits(h: Head, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 4] {
+  z |> h.fc
+}
+
+fn pretrain(m: AE, x: Tensor[f32, N, 20], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..epochs {
+    let p = randperm(N, seed=e + 100)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i * bs..(i + 1) * bs]
+      step(opt, mse(decode(m, encode(m, xb)), xb))
+    }
+  }
+}
+
+fn fit_head(h: Head, zt: Tensor[f32, N, 8], yt: Tensor[i64, N], zv: Tensor[f32, V, 8], yv: Tensor[i64, V], zs: Tensor[f32, S, 8], ys: Tensor[i64, S]) uses {io, train} {
+  let opt = adam(h, lr=0.01)
+  let bs = 20
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..60 {
+    let p = randperm(N, seed=e)
+    let zp = take(zt, p)
+    let yp = take(yt, p)
+    for i in 0..N / bs {
+      step(opt, cross_entropy(logits(h, zp[i * bs..(i + 1) * bs]), yp[i * bs..(i + 1) * bs]))
+    }
+    let va = accuracy(logits(h, zv), yv)
+    let ta = accuracy(logits(h, zs), ys)
+    if va > best_val {
+      best_val = va
+      best_epoch = e
+      best_test = ta
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad >= 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best_val))
+  print("test_acc=" + str(best_test))
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let u = read_csv("unlabeled.csv", cols=20, header=true)?
+  let tr = read_csv("train.csv", cols=21, header=true)?
+  let va = read_csv("val.csv", cols=21, header=true)?
+  let te = read_csv("test.csv", cols=21, header=true)?
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let xu = (u - mu) / sd
+  let xtr = (cols(tr, 0, 20) - mu) / sd
+  let ytr = cast(col(tr, 20), i64)
+  let xva = (cols(va, 0, 20) - mu) / sd
+  let yva = cast(col(va, 20), i64)
+  let xte = (cols(te, 0, 20) - mu) / sd
+  let yte = cast(col(te, 20), i64)
+  let ae = AE(seed=0)
+  pretrain(ae, xu, 15)
+  let recon = item(mse(decode(ae, encode(ae, xu)), xu))
+  print("recon=" + str(recon))
+  let h = Head(seed=1)
+  fit_head(h, encode(ae, xtr), ytr, encode(ae, xva), yva, encode(ae, xte), yte)
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

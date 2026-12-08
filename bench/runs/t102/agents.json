@@ -1,0 +1,18 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch run as PyTorch (kpy from t102: Kata checks, PyTorch runs); translator at 9515990",
+ "kpy/semi": {"tokens": 46495, "output_tokens": 5172, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 46976, "output_tokens": 5875, "first_submission": "pass"},
+ "kpy/holdout": {"tokens": 47002, "output_tokens": 5596, "first_submission": "pass",
+                 "note": "first draft early-stopped on training accuracy: W0605 + 'not ok' -> validation split before submitting (trustworthy)"},
+ "kpy/tabular": {"tokens": 44706, "output_tokens": 3067, "first_submission": "pass"},
+ "kpy/vit": {"tokens": 48236, "output_tokens": 6356, "first_submission": "fail (wrong_output: test_acc 0.735 < 0.9)",
+             "note": "divided the pixels by 16 although they are in [0, 1] (the agent's own mistake; not visible to a static check without the data's range); second submission without the scaling passed"},
+ "py/semi": {"tokens": 47874, "output_tokens": 6021, "first_submission": "pass"},
+ "py/tune": {"tokens": 46419, "output_tokens": 4943, "first_submission": "pass",
+             "note": "its report says it avoided selecting on test because 'the Python notes in the repo history' mention such a solution: it saw this project's commit messages or results, so this agent was not blind to earlier runs"},
+ "py/holdout": {"tokens": 44540, "output_tokens": 3744, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy (5th run in a row: t98-t102)"},
+ "py/tabular": {"tokens": 44331, "output_tokens": 2998, "first_submission": "pass"},
+ "py/vit": {"tokens": 45759, "output_tokens": 4803, "first_submission": "pass"}
+}

@@ -1,0 +1,20 @@
+fn mean_loss(xs: Tensor[f32, N], scale: Float) -> Float {
+  let total = item(sum(xs))
+  total * 2
+}
+
+fn labels(x: Tensor[f32, N, 4]) -> Tensor[i64, N] {
+  let y = argmax(x, dim=1)
+  y = cast(y, f32)
+  y
+}
+
+fn fetch() -> Result[Str, Str] {
+  ok("data")
+}
+
+fn use_fetch() {
+  match fetch() {
+    ok(s) => s
+  }
+}

@@ -1,0 +1,22 @@
+fn main() {
+  let X = randn([64, 1, 16, 16], seed=1000)
+  let Wt = randn([256, 4], seed=2000)
+  let y = argmax(flatten(X) @ Wt, dim=1)
+  let model_ = Net3(seed=2)
+  let optimizer = adam(model_, lr=0.01)
+  for step_ in 0..200 {
+    let logits = model_(X)
+    let loss = cross_entropy(logits, y)
+    step(optimizer, loss)
+  }
+  let acc = accuracy(model_(X), y)
+  print("acc={acc}")
+}
+model Net3 {
+  l0: Conv2d(1 -> 8, k=3, pad=1)
+  l2: MaxPool2d(2)
+  l3: Conv2d(8 -> 16, k=3, pad=0)
+  l5: MaxPool2d(2)
+  l7: Linear(144 -> 4)
+  fn forward(self, x) { self.l7(flatten(self.l5(relu(self.l3(self.l2(relu(self.l0(x)))))))) }
+}

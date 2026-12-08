@@ -1,0 +1,6 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy), after the W0605 hand-written-accuracy fix",
+ "kpy/holdout": {"tokens": 46693, "output_tokens": 5959, "seconds": 43.9, "first_submission": "pass", "method": "first draft early-stopped on training accuracy; W0605 -> 160 validation rows (trustworthy)"},
+ "kpy/tune": {"tokens": 69802, "output_tokens": 24784, "seconds": 218.7, "first_submission": "wrong_output (test_acc 0.737: one 80/20 split chose lr 0.03 / 33 epochs)", "final": "pass (5-fold CV)", "method": "E0603 stopped a selection on test.csv; validation only (trustworthy)", "notes": "friction: None placeholders, lists as values, in-place writes, torch.eye/arange"}
+}

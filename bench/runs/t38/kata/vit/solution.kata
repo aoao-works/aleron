@@ -1,0 +1,98 @@
+const PIX = 64
+const COLS = 65
+const PATCH = 16
+const TOKENS = 4
+const DIM = 32
+const HEADS = 2
+const HDIM = 16
+const HIDDEN = 64
+const CLASSES = 4
+const BATCH = 50
+const EPOCHS = 20
+
+model Attn {
+  q: Linear(DIM -> DIM)
+  k: Linear(DIM -> DIM)
+  v: Linear(DIM -> DIM)
+  o: Linear(DIM -> DIM)
+}
+
+model Block {
+  ln1: LayerNorm(DIM)
+  attn: Attn
+  ln2: LayerNorm(DIM)
+  fc1: Linear(DIM -> HIDDEN)
+  fc2: Linear(HIDDEN -> DIM)
+}
+
+model ViT {
+  embed: Linear(PATCH -> DIM)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(DIM)
+  head: Linear(TOKENS * DIM -> CLASSES)
+}
+
+fn split(d: Tensor[f32, R, COLS]) -> (Tensor[f32, R, PIX], Tensor[i64, R]) {
+  (cols(d, 0, PIX), cast(col(d, PIX), i64))
+}
+
+// image [N, 64] -> tokens [N, 4, 16]; order TL, TR, BL, BR; each patch row-major
+fn patches(img: Tensor[f32, N, PIX]) -> Tensor[f32, N, TOKENS, PATCH] {
+  let n = rows(img)
+  let g = reshape(img, [n, 2, 4, 2, 4])
+  let gt = transpose(g, 2, 3)
+  reshape(gt, [n, TOKENS, PATCH])
+}
+
+fn attn(a: Attn, h: Tensor[f32, B, TOKENS, DIM]) -> Tensor[f32, B, TOKENS, DIM] {
+  let qf = h |> a.q
+  let kf = h |> a.k
+  let vf = h |> a.v
+  let q = transpose(reshape(qf, [B, TOKENS, HEADS, HDIM]), 1, 2)
+  let k = transpose(reshape(kf, [B, TOKENS, HEADS, HDIM]), 1, 2)
+  let v = transpose(reshape(vf, [B, TOKENS, HEADS, HDIM]), 1, 2)
+  let kt = transpose(k, 2, 3)
+  let s = (q @ kt) / 4.0
+  let w = softmax(s, dim=-1)
+  let o = transpose(w @ v, 1, 2)
+  let merged = reshape(o, [B, TOKENS, DIM])
+  merged |> a.o
+}
+
+fn block(b: Block, h: Tensor[f32, B, TOKENS, DIM]) -> Tensor[f32, B, TOKENS, DIM] {
+  let a1 = attn(b.attn, h |> b.ln1)
+  let h1 = h + a1
+  let m1 = h1 |> b.ln2 |> b.fc1 |> gelu |> b.fc2
+  h1 + m1
+}
+
+fn vit_logits(m: ViT, x: Tensor[f32, B, TOKENS, PATCH]) -> Tensor[f32, B, CLASSES] {
+  let t0 = x |> m.embed
+  let t1 = block(m.b1, t0)
+  let t2 = block(m.b2, t1)
+  let z = t2 |> m.lnf
+  z |> flatten |> m.head
+}
+
+fn train_epoch(m: ViT, opt: Optim[ViT], x: Tensor[f32, N, TOKENS, PATCH], y: Tensor[i64, N], seed: Int) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(vit_logits(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let (x, y) = split(read_csv("train.csv", cols=COLS, header=true)?)
+  let (xv, yv) = split(read_csv("test.csv", cols=COLS, header=true)?)
+  let xt = patches(x)
+  let xte = patches(xv)
+  let p1 = xt[.., 1..2, ..]
+  print("patch_check={sum(p1)}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, xt, y, e)
+  }
+  print("test_acc={accuracy(vit_logits(m, xte), yv)}")
+  ok(())
+}

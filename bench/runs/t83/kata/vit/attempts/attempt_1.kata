@@ -1,0 +1,76 @@
+const N_TOK = 4
+const D = 32
+const HEADS = 2
+const HDIM = 16
+const BATCH = 50
+
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let a = self.ln1(h)
+    let q = self.wq(a).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let k = self.wk(a).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let v = self.wv(a).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let w = softmax(q @ k.transpose(-2, -1) / 4.0, dim=-1)
+    let o = (w @ v).transpose(1, 2).reshape([-1, 4, 32])
+    let h1 = h + self.wo(o)
+    let m = self.fc2(gelu(self.fc1(self.ln2(h1))))
+    h1 + m
+  }
+}
+
+model ViT {
+  emb: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, x) {
+    let e = self.emb(x)
+    let z = self.b2(self.b1(e))
+    self.head(self.ln(z).reshape([-1, 128]))
+  }
+}
+
+fn patches(x) {
+  let img = x.reshape([-1, 8, 8])
+  let tl = img[:, 0:4, 0:4].reshape([-1, 1, 16])
+  let tr = img[:, 0:4, 4:8].reshape([-1, 1, 16])
+  let bl = img[:, 4:8, 0:4].reshape([-1, 1, 16])
+  let br = img[:, 4:8, 4:8].reshape([-1, 1, 16])
+  concat([tl, tr, bl, br], dim=1)
+}
+
+fn load(path) {
+  let d = read_csv(path, cols=65, header=true)?
+  ok((cols(d, 0, 64), cast(col(d, 64), i64)))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn main() {
+  let (xr, yr) = load("train.csv")?
+  let (xt, yt) = load("test.csv")?
+  let tr = patches(xr)
+  let te = patches(xt)
+  let pc = item(sum(tr[:, 1]))
+  print("patch_check={pc}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, tr, yr, e)
+  }
+  let acc = accuracy(m(te), yt)
+  print("test_acc={acc}")
+}

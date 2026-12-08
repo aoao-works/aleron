@@ -1,0 +1,8 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy)",
+ "guide": "none: only the checker's messages",
+ "kpy/vit": {"tokens": 47339, "output_tokens": 5751, "seconds": 53.0, "first_submission": "pass", "notes": "2 checks: with open/csv -> np.loadtxt; W0108 false positive on pred absorbed by accuracy() (fixed after the run)"},
+ "kpy/tune": {"tokens": 51011, "output_tokens": 7519, "seconds": 58.7, "first_submission": "pass", "method": "validation rows, train statistics (trustworthy)", "notes": "criterion object passed to a function, W0108 false positive (both fixed after the run)"},
+ "kpy/holdout": {"tokens": 48495, "output_tokens": 5982, "seconds": 46.9, "first_submission": "pass", "method": "early stopping on validation rows (trustworthy)", "notes": "best_state = None rejected? (agent used a copy), W0108 false positives (fixed after the run)"}
+}

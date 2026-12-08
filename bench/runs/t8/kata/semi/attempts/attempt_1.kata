@@ -1,0 +1,107 @@
+model AE {
+  enc1: Linear(20 -> 32)
+  enc2: Linear(32 -> 8)
+  dec1: Linear(8 -> 32)
+  dec2: Linear(32 -> 20)
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(m: AE, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 8] {
+  x |> m.enc1 |> relu |> m.enc2
+}
+
+fn recon(m: AE, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 20] {
+  let z = encode(m, x)
+  z |> m.dec1 |> relu |> m.dec2
+}
+
+fn head_fwd(h: Head, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 4] {
+  z |> h.fc
+}
+
+fn pretrain(m: AE, x: Tensor[f32, N, 20], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(recon(m, xb), xb))
+    }
+  }
+}
+
+fn fit(h: Head, ztr: Tensor[f32, T, 8], ytr: Tensor[i64, T], zva: Tensor[f32, V, 8], yva: Tensor[i64, V], zte: Tensor[f32, S, 8], yte: Tensor[i64, S]) uses {io, train} {
+  let opt = adam(h, lr=0.01)
+  let bs = 20
+  var best = -1.0
+  var best_e = 0
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..60 {
+    let p = randperm(T, seed=e)
+    let zs = take(ztr, p)
+    let ys = take(ytr, p)
+    for i in 0..T / bs {
+      step(opt, cross_entropy(head_fwd(h, zs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+    }
+    let acc_val = accuracy(head_fwd(h, zva), yva)
+    if acc_val > best {
+      best = acc_val
+      best_e = e
+      best_test = accuracy(head_fwd(h, zte), yte)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  print("best_epoch=" + str(best_e))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(best_test))
+}
+
+fn run(u: Tensor[f32, U, 20], tr: Tensor[f32, T, 21], va: Tensor[f32, V, 21], te: Tensor[f32, S, 21]) uses {io, train} {
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let un = (u - mu) / sd
+  let ae = AE(seed=0)
+  pretrain(ae, un, 15)
+  let r = item(mse(recon(ae, un), un))
+  print("recon=" + str(r))
+
+  let ztr = encode(ae, (cols(tr, 0, 20) - mu) / sd)
+  let ytr = cast(col(tr, 20), i64)
+  let zva = encode(ae, (cols(va, 0, 20) - mu) / sd)
+  let yva = cast(col(va, 20), i64)
+  let zte = encode(ae, (cols(te, 0, 20) - mu) / sd)
+  let yte = cast(col(te, 20), i64)
+  let h = Head(seed=1)
+  fit(h, ztr, ytr, zva, yva, zte, yte)
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("unlabeled.csv", cols=20, header=true) {
+    err(_) => print("error: cannot read unlabeled.csv")
+    ok(ud) => {
+      match read_csv("train.csv", cols=21, header=true) {
+        err(_) => print("error: cannot read train.csv")
+        ok(td) => {
+          match read_csv("val.csv", cols=21, header=true) {
+            err(_) => print("error: cannot read val.csv")
+            ok(vd) => {
+              match read_csv("test.csv", cols=21, header=true) {
+                err(_) => print("error: cannot read test.csv")
+                ok(ed) => run(ud, td, vd, ed)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

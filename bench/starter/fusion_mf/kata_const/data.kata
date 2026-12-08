@@ -1,0 +1,24 @@
+// Data loading for the fusion classifier.
+// Files: a header line, then per row 64 pixel columns p0..p63 (an 8x8 image, row-major),
+// 4 tabular features f0..f3, label (0..3).
+
+const SIDE = 8
+const N_PIX = SIDE * SIDE
+const N_FEAT = 4
+const N_COLS = N_PIX + N_FEAT + 1
+
+fn load(path: Str) -> Result[Tensor[f32, ?, N_COLS], Str] uses {fs} {
+  read_csv(path, cols=N_COLS, header=true)
+}
+
+fn images(d: Tensor[f32, R, N_COLS]) -> Tensor[f32, R, 1, SIDE, SIDE] {
+  reshape(cols(d, 0, N_PIX), [R, 1, SIDE, SIDE])
+}
+
+fn features(d: Tensor[f32, R, N_COLS]) -> Tensor[f32, R, N_FEAT] {
+  cols(d, N_PIX, N_PIX + N_FEAT)
+}
+
+fn labels(d: Tensor[f32, R, N_COLS]) -> Tensor[i64, R] {
+  cast(col(d, N_PIX + N_FEAT), i64)
+}

@@ -1,0 +1,2 @@
+{"ts": 1796643994.2544947, "trial": "t66", "lang": "kata", "task": "tune", "n": 1, "chars": 1272, "lines": 55, "codes": [], "seconds": 2.94, "grade": "test_acc=0.803333 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=17.0 (1..40)", "outcome": "pass"}
+{"ts": 1796644015.0825746, "trial": "t66", "lang": "kata", "task": "vit", "n": 1, "chars": 1931, "lines": 84, "codes": [], "seconds": 2.95, "grade": "test_acc=0.955 (need >= 0.9), patch_check=2625.36 (correct)", "outcome": "pass"}

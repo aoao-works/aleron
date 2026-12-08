@@ -1,0 +1,2 @@
+{"ts": 1796444507.0401652, "trial": "t11-extra-batch", "lang": "py", "task": "tabular", "n": 1, "chars": 1047, "lines": 28, "seconds": 16.58, "grade": "test_acc=0.925 (need >= 0.85), epoch lines=30 (need 30), loss 0.6291 -> 0.1286 (must decrease)", "outcome": "pass"}
+{"ts": 1796444507.384986, "trial": "t11-extra-batch", "lang": "kata", "task": "tabular", "n": 1, "chars": 1246, "lines": 41, "codes": [], "seconds": 18.86, "grade": "test_acc=0.92 (need >= 0.85), epoch lines=30 (need 30), loss 0.647977 -> 0.116765 (must decrease)", "outcome": "pass"}

@@ -1,0 +1,8 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core with the PyTorch->Kata dictionary replacing the builtins block (v2, about 2,000 tokens)",
+ "kata/vit": {"tokens": 51998, "output_tokens": 8509, "seconds": 55.4, "first_submission": "fail (the agent divided pixels by 16.0, not asked by the task: test_acc 0.72); pass on 2nd"},
+ "kata/tune": {"tokens": 50238, "output_tokens": 6011, "seconds": 44.3, "first_submission": "pass"},
+ "py/tune": {"tokens": 43804, "output_tokens": 3826, "seconds": 35.8, "first_submission": "pass"}
+}

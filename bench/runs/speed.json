@@ -1,0 +1,32 @@
+{
+ "startup_py": 3.36,
+ "startup_kata": 3.34,
+ "cnn": {
+  "py": 6.47,
+  "kata": 5.15
+ },
+ "digits": {
+  "py": 4.92,
+  "kata": 4.79
+ },
+ "seqcls": {
+  "py": 4.29,
+  "kata": 3.79
+ },
+ "full": {
+  "py": 3.63,
+  "kata": 3.15
+ },
+ "fusion": {
+  "py": 3.95,
+  "kata": 3.75
+ },
+ "vit": {
+  "py": 3.95,
+  "kata": 3.9
+ },
+ "semi": {
+  "py": 3.25,
+  "kata": 3.27
+ }
+}

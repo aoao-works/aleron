@@ -1,0 +1,100 @@
+const N_COLS = 65
+const N_PIX = 64
+const SIDE = 8
+const NTOK = 4
+const PDIM = 16
+const DM = 32
+const HEADS = 2
+const HDIM = 16
+const MLPH = 64
+const NCLS = 4
+const BATCH = 50
+
+model Block {
+  ln1: LayerNorm(DM)
+  wq: Linear(DM -> DM)
+  wk: Linear(DM -> DM)
+  wv: Linear(DM -> DM)
+  wo: Linear(DM -> DM)
+  ln2: LayerNorm(DM)
+  fc1: Linear(DM -> MLPH)
+  fc2: Linear(MLPH -> DM)
+}
+
+model ViT {
+  embed: Linear(PDIM -> DM)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(DM)
+  head: Linear(NTOK * DM -> NCLS)
+}
+
+fn split(d) {
+  (cols(d, 0, N_PIX), cast(col(d, N_PIX), i64))
+}
+
+// x: [N, 64] pixels -> [N, 4, 16] patch tokens (TL, TR, BL, BR)
+fn tokens(x) {
+  let n = rows(x)
+  let img = reshape(x, [n, SIDE, SIDE])
+  let p0 = img[.., 0..4, 0..4] |> reshape([n, 1, PDIM])
+  let p1 = img[.., 0..4, 4..8] |> reshape([n, 1, PDIM])
+  let p2 = img[.., 4..8, 0..4] |> reshape([n, 1, PDIM])
+  let p3 = img[.., 4..8, 4..8] |> reshape([n, 1, PDIM])
+  concat([p0, p1, p2, p3], dim=1)
+}
+
+fn attn(b, z) {
+  let n = rows(z)
+  let q = z |> b.wq |> reshape([n, NTOK, HEADS, HDIM]) |> transpose(1, 2)
+  let k = z |> b.wk |> reshape([n, NTOK, HEADS, HDIM]) |> transpose(1, 2)
+  let v = z |> b.wv |> reshape([n, NTOK, HEADS, HDIM]) |> transpose(1, 2)
+  let s = (q @ transpose(k, 2, 3)) * 0.25
+  let w = softmax(s)
+  let o = (w @ v) |> transpose(1, 2) |> reshape([n, NTOK, DM])
+  o |> b.wo
+}
+
+fn mlp(b, z) {
+  z |> b.fc1 |> gelu |> b.fc2
+}
+
+fn run_block(b, h) {
+  let z = h |> b.ln1
+  let h1 = h + attn(b, z)
+  let z2 = h1 |> b.ln2
+  h1 + mlp(b, z2)
+}
+
+fn forward(m, x) {
+  let h = x |> m.embed
+  let h1 = run_block(m.b1, h)
+  let h2 = run_block(m.b2, h1)
+  let z = h2 |> m.lnf
+  let f = flatten(z)
+  f |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=N_COLS, header=true)?)
+  let tr = tokens(x)
+  let pc = sum(tr[.., 1])
+  print("patch_check={pc}")
+  let mu = mean(tr)
+  let sd = std(tr) + 0.000001
+  let xn = (tr - mu) / sd
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, xn, y, e)
+  }
+  let (xt, yt) = split(read_csv("test.csv", cols=N_COLS, header=true)?)
+  let tt = (tokens(xt) - mu) / sd
+  print("test_acc={accuracy(forward(m, tt), yt)}")
+}

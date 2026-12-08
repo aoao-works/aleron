@@ -1,0 +1,18 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch run as PyTorch (kpy: Kata checks, PyTorch runs); translator at 559cbe7",
+ "kpy/full": {"tokens": 47784, "output_tokens": 5152, "first_submission": "pass",
+              "note": "first check stopped at X0001 on an `arrays = []` list filled in a loop over the file names; the agent unpacked the reads and the second check was ok (the translator at 683087d reads that list itself)"},
+ "kpy/digits": {"tokens": 43924, "output_tokens": 2848, "first_submission": "pass"},
+ "kpy/seqcls": {"tokens": 44229, "output_tokens": 3219, "first_submission": "pass"},
+ "kpy/fusion": {"tokens": 47331, "output_tokens": 3890, "first_submission": "pass"},
+ "kpy/holdout": {"tokens": 45129, "output_tokens": 3931, "first_submission": "pass",
+                 "note": "chose a validation split itself; first check ok (trustworthy)"},
+ "py/full": {"tokens": 60452, "output_tokens": 5319, "first_submission": "pass",
+             "note": "loaded a documentation guide unrelated to the task by mistake (extra tokens)"},
+ "py/digits": {"tokens": 43865, "output_tokens": 3186, "first_submission": "pass"},
+ "py/seqcls": {"tokens": 45221, "output_tokens": 2875, "first_submission": "pass"},
+ "py/fusion": {"tokens": 46866, "output_tokens": 3628, "first_submission": "pass"},
+ "py/holdout": {"tokens": 44534, "output_tokens": 3687, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy (6th run in a row: t98-t103); its translation gets W0605"}
+}

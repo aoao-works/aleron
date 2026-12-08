@@ -1,0 +1,93 @@
+const N_TOK = 4
+const SCALE = 4.0
+
+model Vit {
+  emb: Linear(16 -> 32)
+  a_ln1: LayerNorm(32)
+  a_q: Linear(32 -> 32)
+  a_k: Linear(32 -> 32)
+  a_v: Linear(32 -> 32)
+  a_o: Linear(32 -> 32)
+  a_ln2: LayerNorm(32)
+  a_f1: Linear(32 -> 64)
+  a_f2: Linear(64 -> 32)
+  b_ln1: LayerNorm(32)
+  b_q: Linear(32 -> 32)
+  b_k: Linear(32 -> 32)
+  b_v: Linear(32 -> 32)
+  b_o: Linear(32 -> 32)
+  b_ln2: LayerNorm(32)
+  b_f1: Linear(32 -> 64)
+  b_f2: Linear(64 -> 32)
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+// one 4x4 patch of an image given as [N, 64]; o = offset of its top-left pixel
+fn patch(x, o) {
+  let r1 = o + 8
+  let r2 = o + 16
+  let r3 = o + 24
+  concat([x[.., o..o+4], x[.., r1..r1+4], x[.., r2..r2+4], x[.., r3..r3+4]], dim=1)
+}
+
+// [N, 64] -> tokens [N, 4, 16]
+fn tokens(x) {
+  let p0 = reshape(patch(x, 0), [rows(x), 1, 16])
+  let p1 = reshape(patch(x, 4), [rows(x), 1, 16])
+  let p2 = reshape(patch(x, 32), [rows(x), 1, 16])
+  let p3 = reshape(patch(x, 36), [rows(x), 1, 16])
+  concat([p0, p1, p2, p3], dim=1)
+}
+
+// q, k, v: [N, 4, 32] -> attention output [N, 4, 32] with 2 heads of 16
+fn attend(q, k, v) {
+  let q0 = q[.., .., 0..16]
+  let q1 = q[.., .., 16..32]
+  let k0 = k[.., .., 0..16]
+  let k1 = k[.., .., 16..32]
+  let v0 = v[.., .., 0..16]
+  let v1 = v[.., .., 16..32]
+  let a0 = softmax(q0 @ transpose(k0, 1, 2) / SCALE, dim=-1) @ v0
+  let a1 = softmax(q1 @ transpose(k1, 1, 2) / SCALE, dim=-1) @ v1
+  concat([a0, a1], dim=2)
+}
+
+fn block_a(m, h) {
+  let n = h |> m.a_ln1
+  let a = attend(n |> m.a_q, n |> m.a_k, n |> m.a_v) |> m.a_o
+  let h1 = h + a
+  let f = h1 |> m.a_ln2 |> m.a_f1 |> gelu |> m.a_f2
+  h1 + f
+}
+
+fn block_b(m, h) {
+  let n = h |> m.b_ln1
+  let a = attend(n |> m.b_q, n |> m.b_k, n |> m.b_v) |> m.b_o
+  let h1 = h + a
+  let f = h1 |> m.b_ln2 |> m.b_f1 |> gelu |> m.b_f2
+  h1 + f
+}
+
+fn forward(m, t) {
+  let h = block_b(m, block_a(m, t |> m.emb))
+  h |> m.ln |> flatten |> m.head
+}
+
+fn main() {
+  let tr = read_csv("train.csv", cols=65, header=true)?
+  let te = read_csv("test.csv", cols=65, header=true)?
+  let xtr = tokens(cols(tr, 0, 64))
+  let ytr = cast(col(tr, 64), i64)
+  let xte = tokens(cols(te, 0, 64))
+  let yte = cast(col(te, 64), i64)
+  print("patch_check={sum(patch(cols(tr, 0, 64), 4))}")
+  let m = Vit(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    for (xb, yb) in batches((xtr, ytr), size=50, seed=e) {
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+  }
+  print("test_acc={accuracy(forward(m, xte), yte)}")
+}

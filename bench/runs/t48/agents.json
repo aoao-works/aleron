@@ -1,0 +1,11 @@
+{
+ "model": "haiku",
+ "kata/holdout": {
+  "tokens": 50170,
+  "seconds": 29.3
+ },
+ "kata/vit": {
+  "tokens": 58296,
+  "seconds": 57.1
+ }
+}

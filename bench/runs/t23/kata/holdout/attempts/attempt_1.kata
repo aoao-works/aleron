@@ -1,0 +1,63 @@
+model MLP {
+  fc1: Linear(8 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 8]) -> Tensor[f32, N, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn train_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, 8], y: Tensor[i64, N], seed: Int) uses {train} {
+  let p = randperm(N, seed=seed)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  for i in 0..N / 32 {
+    let xb = xs[i*32..(i+1)*32]
+    let yb = ys[i*32..(i+1)*32]
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=9, header=true)?
+  let t = read_csv("test.csv", cols=9, header=true)?
+  let x = cols(d, 0, 8)
+  let y = cast(col(d, 8), i64)
+  let n = rows(d)
+  let p = randperm(n, seed=0)
+  let xp = take(x, p)
+  let yp = take(y, p)
+  let xtr = xp[0..640]
+  let ytr = yp[0..640]
+  let xva = xp[640..n]
+  let yva = yp[640..n]
+  let mu = mean(xtr, dim=0)
+  let sd = sqrt(mean((xtr - mu) * (xtr - mu), dim=0)) + 0.000001
+  let xtrn = (xtr - mu) / sd
+  let xvan = (xva - mu) / sd
+  let xten = (cols(t, 0, 8) - mu) / sd
+  let yte = cast(col(t, 8), i64)
+
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best_m = copy(m)
+  var best_acc = -1.0
+  var best_epoch = 0
+  var bad = 0
+  for e in 0..50 {
+    train_epoch(m, opt, xtrn, ytr, e)
+    let va_acc = accuracy(forward(m, xvan), yva)
+    if va_acc > best_acc {
+      best_acc = va_acc
+      best_epoch = e
+      best_m = copy(m)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(accuracy(forward(best_m, xten), yte)))
+  ok(())
+}

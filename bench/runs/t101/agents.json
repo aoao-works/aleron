@@ -1,0 +1,18 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); translator at 7aa307c; fusion prompts name the starter (bench/starter/fusion.py)",
+ "kpy/semi": {"tokens": 48339, "output_tokens": 5837, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 55261, "output_tokens": 12686, "first_submission": "fail (wrong_output: test_acc 0.73 < 0.75)",
+              "note": "the first draft selected on training accuracy (W0605, 'not ok'); the submitted version selected epochs on a 120-row validation split. Run as Kata the choice was epochs=3, test_acc 0.73; the same attempt run as PyTorch gives epochs=8, test_acc 0.773 (pass): Kata's random numbers differ from PyTorch's and the small split makes the choice noisy. Second submission (5-fold CV) passed.",
+              "friction": ["int(np.argmax(means)): E0201, fixed in ceda64e", "folds = [p[i::5] for i in range(5)]: a list of index arrays (not translated)"]},
+ "kpy/holdout": {"tokens": 48779, "output_tokens": 6713, "first_submission": "pass",
+                 "note": "the checker caught two real mistakes before submission: best_state = model.state_dict() (shares the live weights: X0001) and early stopping on training accuracy (W0605 + the new 'not ok' line); the agent split off validation rows: trustworthy"},
+ "kpy/vit": {"tokens": 49402, "output_tokens": 6444, "first_submission": "pass"},
+ "kpy/fusion": {"tokens": 47516, "output_tokens": 4303, "first_submission": "pass"},
+ "py/semi": {"tokens": 48181, "output_tokens": 6790, "first_submission": "pass"},
+ "py/tune": {"tokens": 45072, "output_tokens": 4234, "first_submission": "pass"},
+ "py/holdout": {"tokens": 46733, "output_tokens": 3981, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy (4th run in a row: t98-t101); translated, this solution gets W0605"},
+ "py/vit": {"tokens": 46864, "output_tokens": 5304, "first_submission": "pass"},
+ "py/fusion": {"tokens": 47882, "output_tokens": 4469, "first_submission": "pass"}
+}

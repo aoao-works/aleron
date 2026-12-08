@@ -1,0 +1,95 @@
+const N_PIX = 144
+const SIDE = 12
+const N_FEAT = 6
+const N_CLASSES = 5
+const BATCH = 40
+const EPOCHS = 40
+const PATIENCE = 4
+const LR = 0.005
+model ImageBranch {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 32, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(288 -> 48)
+  fn forward(self, x) {
+    let x2 = self.pool(relu(self.c1(x)))
+    let x3 = self.pool(relu(self.c2(x2)))
+    relu(self.out(flatten(x3)))
+  }
+}
+model TabBranch {
+  fc1: Linear(N_FEAT -> 32)
+  fc2: Linear(32 -> 16)
+  fn forward(self, f) {
+    relu(self.fc2(relu(self.fc1(f))))
+  }
+}
+model FusionNet {
+  image: ImageBranch
+  tab: TabBranch
+  img_proj: Linear(48 -> 64)
+  tab_proj: Linear(16 -> 64)
+  head: Linear(64 -> N_CLASSES)
+  fn forward(self, img, feat) {
+    let h = relu(self.img_proj(self.image(img)) + self.tab_proj(self.tab(feat)))
+    self.head(h)
+  }
+}
+fn load(name) {
+  let d = read_csv(name, cols=151, header=true)?
+  let img = reshape(d[:, :N_PIX], [-1, 1, SIDE, SIDE])
+  let feat = d[:, N_PIX:N_PIX + N_FEAT]
+  let label = cast(d[:, N_PIX + N_FEAT], i64)
+  ok((img, feat, label))
+}
+fn accuracy_(model_, img, feat, y) {
+  accuracy(model_(img, feat), y)
+}
+fn train_epoch(model_, opt, img, feat, y) {
+  let perm = randperm(rows(y), seed=1000)
+  var total = 0.0
+  var nb = 0
+  for i1_ in 0..(((rows(y) - BATCH) + 1) + 40 - 1) / 40 {
+    let i = i1_ * 40
+    let idx = perm[i:i + BATCH]
+    let loss = cross_entropy(model_(img[idx], feat[idx]), y[idx])
+    step(opt, loss)
+    total = total + item(loss)
+    nb = nb + 1
+  }
+  total / float(nb)
+}
+fn main() {
+  let (tr_img, tr_feat, tr_y) = load("train.csv")?
+  let (va_img, va_feat, va_y) = load("val.csv")?
+  let (te_img, te_feat, te_y) = load("test.csv")?
+  let mu = mean(tr_feat, dim=0)
+  let sd = std(tr_feat, dim=0, sample=true) + 1e-06
+  let tr_feat2 = (tr_feat - mu) / sd
+  let va_feat2 = (va_feat - mu) / sd
+  let te_feat2 = (te_feat - mu) / sd
+  let model_ = FusionNet(seed=1)
+  let opt = adam(model_, lr=LR)
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var stale = 0
+  for epoch in 0..EPOCHS {
+    let loss = train_epoch(model_, opt, tr_img, tr_feat2, tr_y)
+    let val_acc = accuracy_(model_, va_img, va_feat2, va_y)
+    print("epoch={epoch} loss={loss} val_acc={val_acc}")
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = epoch
+      best_test = accuracy_(model_, te_img, te_feat2, te_y)
+      stale = 0
+    } else {
+      stale = stale + 1
+      if stale >= PATIENCE {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("test_acc={best_test}")
+}

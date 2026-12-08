@@ -1,0 +1,80 @@
+const N_FEAT = 8
+const N_COLS = N_FEAT + 1
+const N_CLS = 3
+const HID = 64
+const BATCH = 32
+const N_TR = 640
+const EPOCHS = 50
+const PATIENCE = 5
+
+model MLP {
+  fc1: Linear(N_FEAT -> HID)
+  fc2: Linear(HID -> N_CLS)
+}
+
+fn forward(m: MLP, x: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, N_CLS] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d: Tensor[f32, R, N_COLS]) -> (Tensor[f32, R, N_FEAT], Tensor[i64, R]) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, N_FEAT], y: Tensor[i64, N], seed: Int) uses {train} {
+  let p = randperm(N, seed=seed)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  for i in 0..N / BATCH {
+    step(opt, cross_entropy(forward(m, xs[i*BATCH..(i+1)*BATCH]), ys[i*BATCH..(i+1)*BATCH]))
+  }
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let (x, y) = split(read_csv("train.csv", cols=N_COLS, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=N_COLS, header=true)?)
+  // no validation file: hold out 160 training rows for early stopping
+  let p = randperm(rows(x), seed=0)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  let xtr = xs[0..N_TR]
+  let ytr = ys[0..N_TR]
+  let xva = xs[N_TR..rows(xs)]
+  let yva = ys[N_TR..rows(ys)]
+  // statistics from the training part only
+  let mu = mean(xtr, dim=0)
+  let sd = sqrt(mean((xtr - mu) * (xtr - mu), dim=0)) + 0.000001
+  let ztr = (xtr - mu) / sd
+  let zva = (xva - mu) / sd
+  let zte = (xt - mu) / sd
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_e = 0
+  var best_m = copy(m)
+  var bad = 0
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, ztr, ytr, e)
+    let acc = accuracy(forward(m, zva), yva)
+    if acc > best {
+      best = acc
+      best_e = e
+      best_m = copy(m)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= PATIENCE {
+      break
+    }
+  }
+  print("best_epoch={best_e}")
+  print("test_acc={accuracy(forward(best_m, zte), yt)}")
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: {e}")
+  }
+}

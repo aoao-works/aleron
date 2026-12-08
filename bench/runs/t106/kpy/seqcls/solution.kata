@@ -1,0 +1,30 @@
+model Model {
+  emb: Embedding(40 -> 16)
+  fc: Linear(16 -> 3)
+  fn forward(self, x) {
+    let h = mean(self.emb(x), dim=1)
+    self.fc(h)
+  }
+}
+fn main() {
+  let train_np = read_csv("train.csv", cols=17, header=true)?
+  let test_np = read_csv("test.csv", cols=17, header=true)?
+  let X_train = cast(train_np[:, :16], i64)
+  let y_train = cast(train_np[:, 16], i64)
+  let X_test = cast(test_np[:, :16], i64)
+  let y_test = cast(test_np[:, 16], i64)
+  let model_ = Model(seed=0)
+  let opt = adam(model_, lr=0.02)
+  let n = rows(X_train)
+  for epoch in 0..20 {
+    let perm = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 50 {
+      let i = i1_ * 50
+      let idx = perm[i:i + 50]
+      let loss = cross_entropy(model_(X_train[idx]), y_train[idx])
+      step(opt, loss)
+    }
+  }
+  let acc = accuracy(model_(X_test), y_test)
+  print("test_acc={acc}")
+}

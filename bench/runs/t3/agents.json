@@ -1,0 +1,5 @@
+{"model": "opus",
+ "py/pipeline": {"tokens": 39987, "seconds": 10.0}, "kata/pipeline": {"tokens": 43156, "seconds": 15.6},
+ "py/ae": {"tokens": 40233, "seconds": 19.6}, "kata/ae": {"tokens": 43257, "seconds": 28.0},
+ "py/refactor": {"tokens": 41903, "seconds": 26.2}, "kata/refactor": {"tokens": 44030, "seconds": 25.9},
+ "py/attn": {"tokens": 40695, "seconds": 27.0}, "kata/attn": {"tokens": 43976, "seconds": 28.1}}

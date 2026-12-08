@@ -1,0 +1,2 @@
+{"ts": 1796445512.838781, "trial": "t15-extra-batch", "task": "tabular", "drop": null, "rc": 0, "seconds": 13.32, "nan": true, "warning": false, "traceback": false}
+{"ts": 1796445528.793213, "trial": "t15-extra-batch", "task": "tabular", "drop": null, "rc": 0, "seconds": 12.51, "nan": false, "warning": false, "traceback": false}

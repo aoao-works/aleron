@@ -1,0 +1,50 @@
+model AttnNet {
+  emb: Embedding(30 -> 32)
+  q: Linear(32 -> 32)
+  k: Linear(32 -> 32)
+  v: Linear(32 -> 32)
+  o: Linear(32 -> 32)
+  ln: LayerNorm(32)
+  head: Linear(32 -> 3)
+}
+
+fn split_heads(x: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, 8] {
+  reshape(x, [B, T, 4, 8]) |> transpose(1, 2)
+}
+
+fn weights(m: AttnNet, h: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, T] {
+  let qh = h |> m.q |> split_heads
+  let kh = h |> m.k |> split_heads
+  let scores = (qh @ transpose(kh, 2, 3)) * 0.3535533906
+  softmax(scores, dim=-1)
+}
+
+fn mix(m: AttnNet, h: Tensor[f32, B, T, 32], w: Tensor[f32, B, 4, T, T]) -> Tensor[f32, B, T, 32] {
+  let vh = h |> m.v |> split_heads
+  let ctx = w @ vh
+  let merged = reshape(transpose(ctx, 1, 2), [B, T, 32])
+  let z = h + m.o(merged)
+  z |> m.ln
+}
+
+fn forward(m: AttnNet, x: Tensor[i64, B, T]) -> Tensor[f32, B, 3] {
+  let h = x |> m.emb
+  let w = weights(m, h)
+  let z = mix(m, h, w)
+  z |> mean(dim=1) |> m.head
+}
+
+fn main() uses {io, train} {
+  let x = randint([256, 10], 0, 30, seed=0)
+  let teacher = AttnNet(seed=1)
+  let student = AttnNet(seed=2)
+  let y = argmax(forward(teacher, x), dim=1)
+  let opt = adam(student, lr=0.01)
+  for i in 0..300 {
+    step(opt, cross_entropy(forward(student, x), y))
+  }
+  let h = x |> student.emb
+  let w = weights(student, h)
+  print("attn_shape=" + shape(w))
+  print("acc=" + str(accuracy(forward(student, x), y)))
+}

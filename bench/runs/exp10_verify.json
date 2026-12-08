@@ -1,0 +1,7 @@
+{
+ "note": "Haiku, Kata, after copy(m) / W0605 / GUIDE clarifications (commit 4686bce). Compare with t21/t22.",
+ "t23/kata/holdout": {"tokens": 50023, "seconds": 32.2},
+ "t24/kata/holdout": {"tokens": 52191, "seconds": 38.5},
+ "t23/kata/semi": {"tokens": 58461, "seconds": 63.2},
+ "t24/kata/semi": {"tokens": 56741, "seconds": 57.9}
+}

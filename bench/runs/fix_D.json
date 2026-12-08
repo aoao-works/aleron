@@ -1,0 +1,230 @@
+[
+ {
+  "trial": "t18",
+  "lang": "kata",
+  "bug": "shuffle-x-only",
+  "dur": 30,
+  "out": 1368,
+  "ctx": 156510,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "wrong_output",
+    7.94
+   ],
+   [
+    "pass",
+    8.1
+   ]
+  ],
+  "final": "The bug is on line 31: the batch inputs come from the shuffled `xs`, but the labels are sliced from the unshuffled `y` instead of the shuffled `ys`, so each example is paired with the wrong label. I'll fix that and resubmit."
+ },
+ {
+  "trial": "t18",
+  "lang": "kata",
+  "bug": "handloss-broadcast",
+  "dur": 20,
+  "out": 1357,
+  "ctx": 155245,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    6.9
+   ]
+  ],
+  "final": "The checker says `y` is `[256]` while the model output is `[256, 1]`, so the subtraction broadcasts to 256×256. The spec defines `y` as 256×1, so I'll keep it 2-D and make the noise 2-D too."
+ },
+ {
+  "trial": "t18",
+  "lang": "py",
+  "bug": "handloss-broadcast",
+  "dur": 39,
+  "out": 1957,
+  "ctx": 196264,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    6.63
+   ]
+  ],
+  "final": "The smoke MSE dropped to 3.36 after 5 steps, which is plausible for this learning rate. The unused `F` import is harmless, so I'll leave it. Submitting the full run."
+ },
+ {
+  "trial": "t17",
+  "lang": "py",
+  "bug": "shuffle-x-only",
+  "dur": 41,
+  "out": 1301,
+  "ctx": 198912,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    6.82
+   ]
+  ],
+  "final": "Even with only 5 optimizer steps, the loss is now much lower (about 0.81 vs 1.06) and test accuracy is 0.755 (was 0.525), so features and labels now line up. Submitting the full run."
+ },
+ {
+  "trial": "t17",
+  "lang": "kata",
+  "bug": "shuffle-x-only",
+  "dur": 29,
+  "out": 878,
+  "ctx": 154423,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "wrong_output",
+    7.97
+   ],
+   [
+    "pass",
+    8.29
+   ]
+  ],
+  "final": "Line 31 uses unshuffled `y` instead of `ys`."
+ },
+ {
+  "trial": "t18",
+  "lang": "kata",
+  "bug": "missing-file-unhandled",
+  "dur": 26,
+  "out": 1379,
+  "ctx": 163403,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    7.26
+   ]
+  ],
+  "final": "The match on line 17 only handles `ok`, so the checker rejects it. Every other load uses `?`, which propagates the error to `main`'s handler. I'll make the same change on line 17."
+ },
+ {
+  "trial": "t17",
+  "lang": "py",
+  "bug": "missing-file-unhandled",
+  "dur": 44,
+  "out": 1698,
+  "ctx": 198829,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    5.9
+   ]
+  ],
+  "final": "The smoke run works when all the files are present, but the code never handles a file that is missing (spec step 1). I'll fix that."
+ },
+ {
+  "trial": "t17",
+  "lang": "py",
+  "bug": "handloss-broadcast",
+  "dur": 40,
+  "out": 1405,
+  "ctx": 193984,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    6.43
+   ]
+  ],
+  "final": "The loss after 5 steps fell from 9.97 to 3.36, so it learns much faster now. Submitting the full run."
+ },
+ {
+  "trial": "t17",
+  "lang": "kata",
+  "bug": "handloss-broadcast",
+  "dur": 22,
+  "out": 924,
+  "ctx": 194571,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    7.02
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t18",
+  "lang": "py",
+  "bug": "shuffle-x-only",
+  "dur": 38,
+  "out": 1877,
+  "ctx": 160031,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    7.11
+   ]
+  ],
+  "final": "The fix works: the first epoch's loss now drops from 1.06 to 0.85 and the test accuracy rose from 0.525 to 0.755. The flat loss after epoch 1 is expected because the smoke harness freezes learning after 5 steps. Pyflakes is clean. I'll submit the full run."
+ },
+ {
+  "trial": "t17",
+  "lang": "kata",
+  "bug": "missing-file-unhandled",
+  "dur": 35,
+  "out": 1623,
+  "ctx": 326939,
+  "tools": 17,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    7.55
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t18",
+  "lang": "py",
+  "bug": "missing-file-unhandled",
+  "dur": 42,
+  "out": 1869,
+  "ctx": 198371,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    6.64
+   ]
+  ],
+  "final": "Pyflakes is clean and the smoke run still completes. Submitting the full run now."
+ }
+]

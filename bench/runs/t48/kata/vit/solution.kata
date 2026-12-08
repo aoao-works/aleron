@@ -1,0 +1,105 @@
+const PIX = 64                       // 8x8 pixels
+const COLS = 65                      // 64 pixels + label
+const NTOK = 4                       // 4 patches
+const PD = 16                        // 4x4 patch, flattened
+const DIM = 32                       // embedding width
+const HEADS = 2
+const HDIM = 16                      // DIM / HEADS
+const MLPD = 64
+const BATCH = 50
+
+model Block {
+  ln1: LayerNorm(DIM)
+  wq: Linear(DIM -> DIM)
+  wk: Linear(DIM -> DIM)
+  wv: Linear(DIM -> DIM)
+  wo: Linear(DIM -> DIM)
+  ln2: LayerNorm(DIM)
+  fc1: Linear(DIM -> MLPD)
+  fc2: Linear(MLPD -> DIM)
+}
+
+model ViT {
+  patch: Linear(PD -> DIM)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(DIM)
+  head: Linear(NTOK * DIM -> 4)
+}
+
+// [N, 64] pixels -> [N, 4, 16] patches (top-left, top-right, bottom-left, bottom-right)
+fn patches(x) {
+  let n = rows(x)
+  let img = reshape(x, [n, 8, 8])
+  let p0 = flatten(img[.., 0..4, 0..4])
+  let p1 = flatten(img[.., 0..4, 4..8])
+  let p2 = flatten(img[.., 4..8, 0..4])
+  let p3 = flatten(img[.., 4..8, 4..8])
+  reshape(concat([p0, p1, p2, p3], dim=1), [n, NTOK, PD])
+}
+
+// multi-head self-attention over the 4 tokens; h: [N, 4, 32]
+fn attention(b, h) {
+  let n = rows(h)
+  let q = h |> b.wq
+  let k = h |> b.wk
+  let v = h |> b.wv
+  let qh = transpose(reshape(q, [n, NTOK, HEADS, HDIM]), 1, 2)   // [N, H, T, dh]
+  let kh = transpose(reshape(k, [n, NTOK, HEADS, HDIM]), 1, 2)
+  let vh = transpose(reshape(v, [n, NTOK, HEADS, HDIM]), 1, 2)
+  let s = (qh @ transpose(kh, 2, 3)) / 4.0                       // sqrt(16) = 4
+  let a = softmax(s)                                             // over keys
+  let o = transpose(a @ vh, 1, 2)                                // [N, T, H, dh]
+  let c = reshape(o, [n, NTOK, DIM])
+  c |> b.wo
+}
+
+fn vit_block(b, h) {
+  let u = h |> b.ln1
+  let h1 = h + attention(b, u)
+  let u2 = h1 |> b.ln2
+  let mlp = u2 |> b.fc1 |> gelu |> b.fc2
+  h1 + mlp
+}
+
+fn forward(m, x) {
+  let tok = patches(x) |> m.patch          // [N, 4, 32]
+  let h1 = vit_block(m.b1, tok)
+  let h2 = vit_block(m.b2, h1)
+  let z = h2 |> m.lnf |> flatten |> m.head   // [N, 128] -> [N, 4]
+  z
+}
+
+fn train_epoch(m, opt, x, y, seed) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let tr = read_csv("train.csv", cols=COLS, header=true)?
+  let te = read_csv("test.csv", cols=COLS, header=true)?
+  let xtr_raw = cols(tr, 0, PIX)
+  let ytr = cast(col(tr, PIX), i64)
+  let xte_raw = cols(te, 0, PIX)
+  let yte = cast(col(te, PIX), i64)
+
+  // patch check on raw training pixels: patch 1 is top-right
+  let pc = patches(xtr_raw)
+  let p1sum = sum(pc[.., 1, 0..PD])
+  print("patch_check={p1sum}")
+
+  // normalize with training statistics only
+  let mu = mean(xtr_raw)
+  let sd = std(xtr_raw) + 0.000001
+  let xtr = (xtr_raw - mu) / sd
+  let xte = (xte_raw - mu) / sd
+
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  print("test_acc={accuracy(forward(m, xte), yte)}")
+  ok(())
+}

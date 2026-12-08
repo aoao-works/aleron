@@ -1,0 +1,87 @@
+const N_FEAT = 10
+const BATCH = 32
+const MAX_EP = 40
+const N_TR = 480
+
+model MLP {
+  fc1: Linear(N_FEAT -> 128)
+  fc2: Linear(128 -> 3)
+}
+
+fn forward(m, x) {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+// trains on (xtr, ytr) and returns (best validation accuracy, epoch count achieving it)
+fn select_run(xtr, ytr, xva, yva, lr) {
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=lr)
+  var best = -1.0
+  var best_e = 1
+  for e in 0..MAX_EP {
+    train_epoch(m, opt, xtr, ytr, e)
+    let acc = accuracy(forward(m, xva), yva)
+    if acc > best {
+      best = acc
+      best_e = e + 1
+    }
+  }
+  (best, best_e)
+}
+
+// retrains from scratch with the chosen settings and returns test accuracy
+fn final_test(x, y, xt, yt, lr, epochs) {
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=lr)
+  for e in 0..epochs {
+    train_epoch(m, opt, x, y, e)
+  }
+  accuracy(forward(m, xt), yt)
+}
+
+fn main() {
+  let raw = read_csv("train.csv", cols=11, header=true)?
+  let rawt = read_csv("test.csv", cols=11, header=true)?
+  // selection: hold out rows of train.csv as validation; test.csv is never used here
+  let sh = shuffle(raw, seed=0)
+  let tr = sh[:N_TR]
+  let va = sh[N_TR:]
+  let (xtr, ytr) = split(tr)
+  let (xva, yva) = split(va)
+  let mu = mean(xtr, dim=0)
+  let sd = std(xtr, dim=0) + 0.000001
+  let xtr_n = (xtr - mu) / sd
+  let xva_n = (xva - mu) / sd
+
+  var best_acc = -1.0
+  var best_lr = 0.03
+  var best_ep = 1
+  for lr in [0.03, 0.003] {
+    let (acc, ep) = select_run(xtr_n, ytr, xva_n, yva, lr)
+    if acc > best_acc {
+      best_acc = acc
+      best_lr = lr
+      best_ep = ep
+    }
+  }
+
+  // final: train on all of train.csv with the chosen settings, normalize with train statistics
+  let (x, y) = split(raw)
+  let (xt, yt) = split(rawt)
+  let mu_f = mean(x, dim=0)
+  let sd_f = std(x, dim=0) + 0.000001
+  let test_acc = final_test((x - mu_f) / sd_f, y, (xt - mu_f) / sd_f, yt, best_lr, best_ep)
+  print("lr={best_lr}")
+  print("epochs={best_ep}")
+  print("test_acc={test_acc}")
+}

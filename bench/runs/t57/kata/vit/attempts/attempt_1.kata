@@ -1,0 +1,96 @@
+const TOK = 4                        // tokens per image (2x2 patches)
+const PATCH = 16                     // values per 4x4 patch
+const D_MODEL = 32
+const HEADS = 2
+const HDIM = 16                      // D_MODEL / HEADS
+const MLP_H = 64
+const CLASSES = 4
+const EPOCHS = 20
+const BATCH = 50
+
+model Block {                        // one pre-norm transformer block
+  ln1: LayerNorm(D_MODEL)
+  wq: Linear(D_MODEL -> D_MODEL)
+  wk: Linear(D_MODEL -> D_MODEL)
+  wv: Linear(D_MODEL -> D_MODEL)
+  wo: Linear(D_MODEL -> D_MODEL)
+  ln2: LayerNorm(D_MODEL)
+  fc1: Linear(D_MODEL -> MLP_H)
+  fc2: Linear(MLP_H -> D_MODEL)
+}
+
+model ViT {
+  emb: Linear(PATCH -> D_MODEL)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(D_MODEL)
+  head: Linear(TOK * D_MODEL -> CLASSES)
+}
+
+fn patches(x) {
+  let n = rows(x)
+  let img = reshape(x, [n, 8, 8])
+  let tl = reshape(img[.., 0..4, 0..4], [n, 1, PATCH])
+  let tr = reshape(img[.., 0..4, 4..8], [n, 1, PATCH])
+  let bl = reshape(img[.., 4..8, 0..4], [n, 1, PATCH])
+  let br = reshape(img[.., 4..8, 4..8], [n, 1, PATCH])
+  concat([tl, tr, bl, br], dim=1)
+}
+
+fn split(d) {
+  (cols(d, 0, 64), cast(col(d, 64), i64))
+}
+
+fn attn(b, h) {
+  let n = rows(h)
+  let pq = h |> b.wq
+  let pk = h |> b.wk
+  let pv = h |> b.wv
+  let q = transpose(reshape(pq, [n, TOK, HEADS, HDIM]), 1, 2)
+  let k = transpose(reshape(pk, [n, TOK, HEADS, HDIM]), 1, 2)
+  let v = transpose(reshape(pv, [n, TOK, HEADS, HDIM]), 1, 2)
+  let s = (q @ transpose(k, 2, 3)) / 4.0
+  let a = softmax(s, dim=-1)
+  let o = transpose(a @ v, 1, 2)
+  let merged = reshape(o, [n, TOK, D_MODEL])
+  merged |> b.wo
+}
+
+fn block(b, h) {
+  let hn = h |> b.ln1
+  let h1 = h + attn(b, hn)
+  let mn = h1 |> b.ln2
+  let mlp = mn |> b.fc1 |> gelu |> b.fc2
+  h1 + mlp
+}
+
+fn forward(m, t) {
+  let h0 = t |> m.emb
+  let h1 = block(m.b1, h0)
+  let h2 = block(m.b2, h1)
+  let hn = h2 |> m.ln
+  let z = flatten(hn)
+  z |> m.head
+}
+
+fn train_epoch(m, opt, t, y, seed) {
+  for (tb, yb) in batches((t, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, tb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=65, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=65, header=true)?)
+  let tok = patches(x)
+  let pc = sum(tok[.., 1])
+  print("patch_check={pc}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, tok, y, e)
+  }
+  let test_tok = patches(xt)
+  let acc = accuracy(forward(m, test_tok), yt)
+  print("test_acc={acc}")
+}

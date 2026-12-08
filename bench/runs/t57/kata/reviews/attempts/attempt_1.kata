@@ -1,0 +1,36 @@
+extern "text.py" {
+  fn encode_train(path: Str) -> (Tensor[i64, ?R, 16], Tensor[i64, ?R], Int) uses {fs}
+  fn encode_test(train: Str, path: Str) -> (Tensor[i64, ?R, 16], Tensor[i64, ?R]) uses {fs}
+}
+
+model Bag(vocab: Int) {
+  emb: Embedding(vocab -> 32)
+  head: Linear(32 -> 2)
+}
+
+fn forward(m, x) {
+  x |> m.emb |> mean(dim=1) |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=32, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y, v) = encode_train("train.tsv")
+  let m = Bag(vocab=v, seed=0)
+  let opt = adam(m, lr=0.01)
+  for e in 0..20 {
+    train_epoch(m, opt, x, y, e)
+  }
+  save_model(m, "model.pt")?
+  let (xt, yt) = encode_test("train.tsv", "test.tsv")
+  let lt = forward(m, xt)
+  let m2 = load_model(Bag, "model.pt", vocab=v)?
+  let lm = forward(m2, xt)
+  let gap = max(abs(lt - lm))
+  print("reload_diff={gap}")
+  print("test_acc={accuracy(lm, yt)}")
+}

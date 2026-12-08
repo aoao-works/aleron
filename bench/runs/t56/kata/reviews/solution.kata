@@ -1,0 +1,36 @@
+extern "prep.py" {
+  fn prepare_train(path: Str) -> Result[(Tensor[i64, ?R, 16], Tensor[i64, ?R], Int), Str] uses {fs}
+  fn prepare_test(path: Str) -> Result[(Tensor[i64, ?S, 16], Tensor[i64, ?S]), Str] uses {fs}
+}
+
+model Bag(vocab: Int) {
+  emb: Embedding(vocab -> 32)
+  fc: Linear(32 -> 2)
+}
+
+fn forward(m, x) {
+  x |> m.emb |> mean(dim=1) |> m.fc
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=32, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (xtr, ytr, v) = prepare_train("train.tsv")?
+  let (xte, yte) = prepare_test("test.tsv")?
+  let m = Bag(vocab=v, seed=0)
+  let opt = adam(m, lr=0.01)
+  for e in 0..20 {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  save_model(m, "model.npz")?
+  let m2 = load_model(Bag, "model.npz", vocab=v)?
+  let lt = forward(m, xte)
+  let ll = forward(m2, xte)
+  let d = max(abs(lt - ll))
+  print("reload_diff={d}")
+  print("test_acc={accuracy(ll, yte)}")
+}

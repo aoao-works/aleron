@@ -1,0 +1,65 @@
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn train(Xtr, ytr, lr, Xev, yev) {
+  let model_ = Net1(seed=0)
+  let opt = adam(model_, lr=lr)
+  let n = rows(Xtr)
+  var curve = zeros([40])
+  for epoch in 0..40 {
+    let order = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 32 {
+      let i = i1_ * 32
+      let idx = order[i:i + 32]
+      let loss = cross_entropy(model_(Xtr[idx]), ytr[idx])
+      step(opt, loss)
+    }
+    let acc = accuracy_(model_, Xev, yev)
+    curve = curve + (cast(arange(40) == epoch, f32) * acc)
+  }
+  curve
+}
+fn main() {
+  let train_all = read_csv("train.csv", cols=11, header=true)?
+  let test_all = read_csv("test.csv", cols=11, header=true)?
+  let mean_ = mean(train_all[:, :10], dim=0)
+  let std_ = std(train_all[:, :10], dim=0)
+  let Xnp = (train_all[:, :10] - mean_) / std_
+  let ynp = cast(train_all[:, 10], i64)
+  let Xtest = (test_all[:, :10] - mean_) / std_
+  let ytest = cast(test_all[:, 10], i64)
+  let n_rows = rows(train_all)
+  let folds = take((arange(n_rows) % 5), randperm(rows((arange(n_rows) % 5)), seed=3000))
+  var total_a = zeros([40])
+  var total_b = zeros([40])
+  for k in 0..5 {
+    let Xtr = select(Xnp, folds != k)
+    let ytr = select(ynp, folds != k)
+    let Xva = select(Xnp, folds == k)
+    let yva = select(ynp, folds == k)
+    total_a = total_a + train(Xtr, ytr, 0.03, Xva, yva)
+    total_b = total_b + train(Xtr, ytr, 0.003, Xva, yva)
+  }
+  let mean_a = total_a / 5.0
+  let mean_b = total_b / 5.0
+  let best_a = item(argmax(reshape(mean_a, [-1]), dim=0))
+  let best_b = item(argmax(reshape(mean_b, [-1]), dim=0))
+  var best_lr = 0.03
+  var best_epochs = best_a + 1
+  if item(mean_a[best_a]) < item(mean_b[best_b]) {
+    best_lr = 0.003
+    best_epochs = best_b + 1
+  }
+  let Xall = Xnp
+  let yall = ynp
+  let test_curve = train(Xall, yall, best_lr, Xtest, ytest)
+  let test_acc = item(test_curve[best_epochs - 1])
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

@@ -1,0 +1,24 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); kpy checks of t96 and t97 logged together in t96/checks.jsonl",
+ "kpy/semi": {
+  "tokens": 49989,
+  "output_tokens": 7064,
+  "seconds": 50.8,
+  "first_submission": "pass",
+  "friction": [
+   "open/csv",
+   "dict of arrays",
+   "# cols=N"
+  ]
+ },
+ "kpy/tune": {
+  "tokens": 55026,
+  "output_tokens": 10709,
+  "seconds": 83.2,
+  "first_submission": "pass",
+  "friction": [
+   "history list returned alone (history = run_history(...)) -> Tensor compare error"
+  ]
+ }
+}

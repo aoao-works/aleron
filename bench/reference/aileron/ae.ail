@@ -1,0 +1,40 @@
+model Encoder {
+  fc1: Linear(32 -> 16)
+  fc2: Linear(16 -> 4)
+}
+model Decoder {
+  fc1: Linear(4 -> 16)
+  fc2: Linear(16 -> 32)
+}
+model AE {
+  enc: Encoder
+  dec: Decoder
+}
+model Head { fc: Linear(4 -> 3) }
+
+fn encode(e: Encoder, x: Tensor[f32, N, 32]) -> Tensor[f32, N, 4] {
+  x |> e.fc1 |> relu |> e.fc2
+}
+fn decode(d: Decoder, z: Tensor[f32, N, 4]) -> Tensor[f32, N, 32] {
+  z |> d.fc1 |> relu |> d.fc2
+}
+
+fn main() uses {io, train} {
+  let z = randn([512, 4], seed=1)
+  let x = tanh(z @ randn([4, 32], seed=2))
+  let y = argmax(z @ randn([4, 3], seed=3), dim=1)
+
+  let ae = AE(seed=0)
+  let opt = adam(ae, lr=0.01)
+  for i in 0..500 {
+    step(opt, mse(decode(ae.dec, encode(ae.enc, x)), x))
+  }
+  print("recon=" + str(item(mse(decode(ae.dec, encode(ae.enc, x)), x))))
+
+  let head = Head(seed=4)
+  let hopt = adam(head, lr=0.05)  // only the head's parameters are updated
+  for i in 0..300 {
+    step(hopt, cross_entropy(head.fc(encode(ae.enc, x)), y))
+  }
+  print("acc=" + str(accuracy(head.fc(encode(ae.enc, x)), y)))
+}

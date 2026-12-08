@@ -1,0 +1,59 @@
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let x = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((x, y))
+}
+fn run(x_fit, y_fit, lr, epochs, x_eval, y_eval) {
+  let model_ = Net1(seed=0)
+  let opt = adam(model_, lr=lr)
+  let n = rows(x_fit)
+  var accs: Tensor[f32, ?] = zeros([0])
+  for epoch in 0..epochs {
+    let order = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = order[start:start + 32]
+      let loss = cross_entropy(model_(x_fit[idx]), y_fit[idx])
+      step(opt, loss)
+    }
+    accs = concat([accs, zeros([1]) + accuracy(model_(x_eval), y_eval)], dim=0)
+  }
+  reshape(accs, [epochs])
+}
+fn main() {
+  let (x_train, y_train) = load("train.csv")?
+  let (x_test, y_test) = load("test.csv")?
+  let mean_ = mean(x_train, dim=0)
+  let std_ = std(x_train, dim=0, sample=true)
+  let x_train2 = (x_train - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  let perm = randperm(rows(x_train2), seed=3000)
+  let x_fit = x_train2[perm[:480]]
+  let y_fit = y_train[perm[:480]]
+  let x_val = x_train2[perm[480:]]
+  let y_val = y_train[perm[480:]]
+  var best_acc = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  for lr in [0.03, 0.003] {
+    let accs = run(x_fit, y_fit, lr, 40, x_val, y_val)
+    for epoch in 0..40 {
+      if item(accs[epoch]) > best_acc {
+        best_acc = item(accs[epoch])
+        best_lr = lr
+        best_epochs = epoch + 1
+      }
+    }
+  }
+  let test_accs = run(x_train2, y_train, best_lr, best_epochs, x_test2, y_test)
+  let test_acc = item(test_accs[rows(test_accs) - 1])
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

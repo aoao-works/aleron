@@ -1,0 +1,5 @@
+{"model": "haiku",
+ "py/tabular": {"tokens": 41646, "seconds": 21.6}, "kata/tabular": {"tokens": 47519, "seconds": 31.3},
+ "py/digits": {"tokens": 40438, "seconds": 17.3}, "kata/digits": {"tokens": 45388, "seconds": 23.2},
+ "py/seqcls": {"tokens": 40825, "seconds": 21.1}, "kata/seqcls": {"tokens": 46322, "seconds": 26.5},
+ "py/full": {"tokens": 42653, "seconds": 29.9}, "kata/full": {"tokens": 48686, "seconds": 34.3}}

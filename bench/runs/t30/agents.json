@@ -1,0 +1,7 @@
+{
+ "model": "opus",
+ "kata/fusion_mf": {
+  "tokens": 52860,
+  "starter": "kata_const"
+ }
+}

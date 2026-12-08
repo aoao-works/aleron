@@ -1,0 +1,11 @@
+{
+ "model": "haiku",
+ "kata/fusion_mf": {
+  "tokens": 55012,
+  "seconds": 39.8
+ },
+ "py/fusion_mf": {
+  "tokens": 47680,
+  "seconds": 32.2
+ }
+}

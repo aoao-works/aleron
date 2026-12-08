@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python; kpy by mistake with the older guide prompt (Learn the accepted subset from kata guide pytorch), not the t102 no-guide prompt; translator at b29e262 (grouped extern prep with data-file arguments)",
+ "note": "tokens are the agents' totals",
+ "kpy/reviews": {"tokens": 50253, "first_submission": "pass", "note": "first check ok (text preparation as Python behind extern)"},
+ "kpy/semi": {"tokens": 62061, "first_submission": "pass",
+              "note": "false W0606: the head's loss reads features of the pretrained encoder, so the encoder counted as trained in the selection loop; best = deepcopy(head.state_dict()) did not clear it. The agent tried best_state = None (X0001), then recorded the test score inside the improvement branch. Fixed after the run (the trained models are the optimizer's)"},
+ "kpy/holdout": {"tokens": 50011, "first_submission": "pass", "note": "validation split (640/160) from the first draft; first check ok (trustworthy)"},
+ "kpy/tabular": {"tokens": 48195, "first_submission": "pass"},
+ "kpy/seqcls": {"tokens": 46005, "first_submission": "pass"},
+ "py/reviews": {"tokens": 46443, "first_submission": "pass"},
+ "py/semi": {"tokens": 46216, "first_submission": "pass"},
+ "py/holdout": {"tokens": 44635, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy (8th run in a row: t98-t105); its translation gets W0605 + 'not ok'"},
+ "py/tabular": {"tokens": 45130, "first_submission": "pass"},
+ "py/seqcls": {"tokens": 44171, "first_submission": "pass"}
+}

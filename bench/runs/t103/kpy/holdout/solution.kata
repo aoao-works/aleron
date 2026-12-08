@@ -1,0 +1,64 @@
+fn accuracy_(X, y, model_) {
+  accuracy(model_(X), y)
+}
+fn main() {
+  let train_all = read_csv("train.csv", cols=9, header=true)?
+  let test_all = read_csv("test.csv", cols=9, header=true)?
+  let X_all = train_all[:, 0:8]
+  let y_all = cast(train_all[:, 8], i64)
+  let X_test_np = test_all[:, 0:8]
+  let y_test_np = cast(test_all[:, 8], i64)
+  let perm = randperm(rows(X_all), seed=1000)
+  let n_val = rows(X_all) / 5
+  let val_idx = perm[:n_val]
+  let fit_idx = perm[n_val:]
+  let X_fit_np = X_all[fit_idx]
+  let y_fit_np = y_all[fit_idx]
+  let X_val_np = X_all[val_idx]
+  let y_val_np = y_all[val_idx]
+  let mean_ = mean(X_fit_np, dim=0)
+  let std_ = std(X_fit_np, dim=0)
+  let X_fit = (X_fit_np - mean_) / std_
+  let y_fit = cast(y_fit_np, i64)
+  let X_val = (X_val_np - mean_) / std_
+  let y_val = cast(y_val_np, i64)
+  let X_test = (X_test_np - mean_) / std_
+  let y_test = cast(y_test_np, i64)
+  let model_ = Net2(seed=1)
+  let optimizer = adam(model_, lr=0.01)
+  var best_acc = -1.0
+  var best_epoch = -1
+  var best_state = copy(model_)
+  var bad_epochs = 0
+  let n_fit = rows(X_fit)
+  for epoch in 0..50 {
+    let order = randperm(n_fit, seed=epoch + 3000)
+    for i1_ in 0..n_fit / 32 {
+      let start = i1_ * 32
+      let idx = order[start:start + 32]
+      let loss = cross_entropy(model_(X_fit[idx]), y_fit[idx])
+      step(optimizer, loss)
+    }
+    let val_acc = accuracy_(X_val, y_val, model_)
+    if val_acc > best_acc {
+      best_acc = val_acc
+      best_epoch = epoch
+      best_state = copy(model_)
+      bad_epochs = 0
+    } else {
+      bad_epochs = bad_epochs + 1
+      if bad_epochs >= 5 {
+        break
+      }
+    }
+  }
+  let model_2 = best_state
+  let test_acc = accuracy_(X_test, y_test, model_2)
+  print("best_epoch={best_epoch}")
+  print("test_acc={test_acc}")
+}
+model Net2 {
+  l0: Linear(8 -> 64)
+  l2: Linear(64 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

@@ -1,0 +1,127 @@
+// Autoencoder pretraining on unlabeled data, then a frozen-encoder classifier head.
+
+model Enc {
+  l1: Linear(20 -> 32)
+  l2: Linear(32 -> 8)
+}
+
+model Dec {
+  l1: Linear(8 -> 32)
+  l2: Linear(32 -> 20)
+}
+
+model AE {
+  enc: Enc
+  dec: Dec
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(e: Enc, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 8] {
+  x |> e.l1 |> relu |> e.l2
+}
+
+fn decode(d: Dec, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 20] {
+  z |> d.l1 |> relu |> d.l2
+}
+
+fn recon(m: AE, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 20] {
+  decode(m.dec, encode(m.enc, x))
+}
+
+fn classify(h: Head, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 4] {
+  z |> h.fc
+}
+
+fn pretrain(m: AE, x: Tensor[f32, N, 20], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(recon(m, xb), xb))
+    }
+  }
+}
+
+fn fit_head(h: Head, zt: Tensor[f32, R, 8], yt: Tensor[i64, R], zv: Tensor[f32, V, 8], yv: Tensor[i64, V], ze: Tensor[f32, E, 8], ye: Tensor[i64, E]) -> (Int, Float, Float) uses {train} {
+  let opt = adam(h, lr=0.01)
+  let bs = 20
+  var best_epoch = 0
+  var best_val = -1.0
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..60 {
+    let p = randperm(R, seed=e)
+    let zp = take(zt, p)
+    let yp = take(yt, p)
+    for i in 0..R / bs {
+      step(opt, cross_entropy(classify(h, zp[i*bs..(i+1)*bs]), yp[i*bs..(i+1)*bs]))
+    }
+    let va = accuracy(classify(h, zv), yv)
+    let te = accuracy(classify(h, ze), ye)
+    if va > best_val {
+      best_val = va
+      best_epoch = e
+      best_test = te
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  (best_epoch, best_val, best_test)
+}
+
+fn solve(xu: Tensor[f32, U, 20], tr: Tensor[f32, A, 21], va: Tensor[f32, B, 21], te: Tensor[f32, C, 21]) uses {io, train} {
+  let mu = mean(xu, dim=0)
+  let sd = sqrt(mean((xu - mu) * (xu - mu), dim=0)) + 0.000001
+  let xn = (xu - mu) / sd
+  let trx = (cols(tr, 0, 20) - mu) / sd
+  let vax = (cols(va, 0, 20) - mu) / sd
+  let tex = (cols(te, 0, 20) - mu) / sd
+  let ytr = cast(col(tr, 20), i64)
+  let yva = cast(col(va, 20), i64)
+  let yte = cast(col(te, 20), i64)
+
+  let m = AE(seed=0)
+  let h = Head(seed=1)
+  pretrain(m, xn, 15)
+  let rmse = item(mse(recon(m, xn), xn))
+  print("recon=" + str(rmse))
+
+  // encoder is frozen: precompute its features once, only the head is trained
+  let zt = encode(m.enc, trx)
+  let zv = encode(m.enc, vax)
+  let ze = encode(m.enc, tex)
+  let (be, bv, bt) = fit_head(h, zt, ytr, zv, yva, ze, yte)
+  print("best_epoch=" + str(be))
+  print("best_val_acc=" + str(bv))
+  print("test_acc=" + str(bt))
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("unlabeled.csv", cols=20, header=true) {
+    err(_) => print("error: cannot read unlabeled.csv")
+    ok(xu) => {
+      match read_csv("train.csv", cols=21, header=true) {
+        err(_) => print("error: cannot read train.csv")
+        ok(tr) => {
+          match read_csv("val.csv", cols=21, header=true) {
+            err(_) => print("error: cannot read val.csv")
+            ok(va) => {
+              match read_csv("test.csv", cols=21, header=true) {
+                err(_) => print("error: cannot read test.csv")
+                ok(te) => solve(xu, tr, va, te)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

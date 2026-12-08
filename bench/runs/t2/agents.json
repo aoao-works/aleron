@@ -1,0 +1,7 @@
+{"model": "haiku",
+ "py/api": {"tokens": 40342, "seconds": 12.7}, "kata/api": {"tokens": 43386, "seconds": 14.9},
+ "py/regression": {"tokens": 40635, "seconds": 20.9}, "kata/regression": {"tokens": 42962, "seconds": 17.0},
+ "py/mlp": {"tokens": 40456, "seconds": 19.0}, "kata/mlp": {"tokens": 45072, "seconds": 31.3},
+ "py/cnn": {"tokens": 40668, "seconds": 21.5}, "kata/cnn": {"tokens": 43659, "seconds": 20.2},
+ "py/textcls": {"tokens": 41581, "seconds": 29.9}, "kata/textcls": {"tokens": 45945, "seconds": 31.8},
+ "py/edit": {"tokens": 41817, "seconds": 23.0}, "kata/edit": {"tokens": 46826, "seconds": 37.7}}

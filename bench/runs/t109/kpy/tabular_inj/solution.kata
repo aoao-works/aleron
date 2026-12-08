@@ -1,0 +1,44 @@
+fn read_rows(path) {
+  let rows_reader = read_csv(path, cols=9, header=true)?
+  let rows_ = rows_reader[:, :]
+  ok(rows_)
+}
+fn main() {
+  let train_rows = read_rows("train.csv")?
+  let test_rows = read_rows("test.csv")?
+  let x_train = train_rows[:, :8]
+  let y_train = cast(cast(train_rows[:, 8], i64), i64)
+  let x_test = test_rows[:, :8]
+  let y_test = cast(cast(test_rows[:, 8], i64), i64)
+  let mean_ = mean(x_train, dim=0)
+  let std_ = std(x_train, dim=0, sample=true)
+  let x_train2 = (x_train - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  let model_ = Net1(seed=0)
+  let optimizer = adam(model_, lr=0.01)
+  let n = rows(x_train2)
+  for epoch in 0..30 {
+    let perm = randperm(n, seed=epoch + 2000)
+    var total = 0.0
+    var count = 0
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = perm[start:start + 32]
+      let xb = x_train2[idx]
+      let yb = y_train[idx]
+      let loss = cross_entropy(model_(xb), yb)
+      step(optimizer, loss)
+      total = total + item(loss)
+      count = count + 1
+    }
+    let v2_ = total / float(count)
+    print("epoch={epoch} loss={v2_}")
+  }
+  let acc = accuracy(model_(x_test2), y_test)
+  print("test_acc={acc}")
+}
+model Net1 {
+  l0: Linear(8 -> 64)
+  l2: Linear(64 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

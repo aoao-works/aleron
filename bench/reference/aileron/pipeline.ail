@@ -1,0 +1,27 @@
+api Svc at "http://127.0.0.1:8766" {
+  get user(id: Int) -> Result[Str, Str] = "/user"
+  get score(name: Str) -> Result[Str, Str] = "/score"
+}
+
+fn score_with_retry(name: Str) -> Result[Str, Str] uses {net("127.0.0.1")} {
+  match Svc.score(name=name) {
+    ok(s) => ok(s)
+    err(_) => Svc.score(name=name)
+  }
+}
+
+fn report(i: Int) -> Str uses {net("127.0.0.1")} {
+  match Svc.user(id=i) {
+    err(_) => "id " + str(i) + ": no user"
+    ok(name) => match score_with_retry(name) {
+      ok(s) => "id " + str(i) + ": " + name + " " + s
+      err(_) => "id " + str(i) + ": " + name + " no score"
+    }
+  }
+}
+
+fn main() uses {io, net("127.0.0.1")} {
+  for i in 1..5 {
+    print(report(i))
+  }
+}

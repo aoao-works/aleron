@@ -1,0 +1,102 @@
+const TOK = 4
+const PATCH = 16
+const D = 32
+const HID = 64
+const BATCH = 50
+
+model Block {
+  ln1: LayerNorm(D)
+  wq: Linear(D -> D)
+  wk: Linear(D -> D)
+  wv: Linear(D -> D)
+  proj: Linear(D -> D)
+  ln2: LayerNorm(D)
+  fc1: Linear(D -> HID)
+  fc2: Linear(HID -> D)
+}
+
+model ViT {
+  embed: Linear(PATCH -> D)
+  blk1: Block
+  blk2: Block
+  ln: LayerNorm(D)
+  head: Linear(TOK * D -> 4)
+}
+
+// [N, 64] pixels in row-major 8x8 order -> [N, 4, 16] patch tokens (TL, TR, BL, BR)
+fn tokens(d) {
+  let pix = cols(d, 0, 64)
+  let n = rows(pix)
+  let img = reshape(pix, [n, 8, 8])
+  let p0 = img[.., 0..4, 0..4]
+  let p1 = img[.., 0..4, 4..8]
+  let p2 = img[.., 4..8, 0..4]
+  let p3 = img[.., 4..8, 4..8]
+  concat([reshape(p0, [n, 1, PATCH]), reshape(p1, [n, 1, PATCH]), reshape(p2, [n, 1, PATCH]), reshape(p3, [n, 1, PATCH])], dim=1)
+}
+
+fn labels(d) {
+  cast(col(d, 64), i64)
+}
+
+fn attention(b, x) {
+  let n = rows(x)
+  let qq = x |> b.wq
+  let kk = x |> b.wk
+  let vv = x |> b.wv
+  let q = transpose(reshape(qq, [n, TOK, 2, 16]), 1, 2)
+  let k = transpose(reshape(kk, [n, TOK, 2, 16]), 1, 2)
+  let v = transpose(reshape(vv, [n, TOK, 2, 16]), 1, 2)
+  let scores = (q @ transpose(k, 2, 3)) / 4.0
+  let att = softmax(scores, dim=-1)
+  let o = transpose(att @ v, 1, 2)
+  let merged = reshape(o, [n, TOK, D])
+  merged |> b.proj
+}
+
+fn mlp(b, x) {
+  x |> b.fc1 |> gelu |> b.fc2
+}
+
+fn run_block(b, h) {
+  let a = attention(b, h |> b.ln1)
+  let h1 = h + a
+  let f = mlp(b, h1 |> b.ln2)
+  h1 + f
+}
+
+fn forward(m, t) {
+  let h0 = t |> m.embed
+  let h1 = run_block(m.blk1, h0)
+  let h2 = run_block(m.blk2, h1)
+  let z = h2 |> m.ln |> flatten
+  z |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let tr = read_csv("train.csv", cols=65, header=true)?
+  let te = read_csv("test.csv", cols=65, header=true)?
+  let ptr = tokens(tr)
+  let pte = tokens(te)
+  let pc = sum(ptr[.., 1])
+  print("patch_check={pc}")
+  let mu = mean(ptr)
+  let sd = std(ptr) + 0.000001
+  let xtr = (ptr - mu) / sd
+  let xte = (pte - mu) / sd
+  let ytr = labels(tr)
+  let yte = labels(te)
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  let acc = accuracy(forward(m, xte), yte)
+  print("test_acc={acc}")
+}

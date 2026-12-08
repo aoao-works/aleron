@@ -1,0 +1,2 @@
+{"ts": 1796445512.247197, "trial": "t15-float-token-ids", "task": "seqcls", "drop": null, "rc": 1, "seconds": 11.82, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445526.9942334, "trial": "t15-float-token-ids", "task": "seqcls", "drop": null, "rc": 0, "seconds": 11.07, "nan": false, "warning": false, "traceback": false}

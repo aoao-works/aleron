@@ -1,0 +1,82 @@
+model AE {
+  enc_0: Linear(20 -> 32)
+  enc_2: Linear(32 -> 8)
+  dec_0: Linear(8 -> 32)
+  dec_2: Linear(32 -> 20)
+  fn enc(self, x) { self.enc_2(relu(self.enc_0(x))) }
+  fn forward(self, x) {
+    self.dec_2(relu(self.dec_0(self.enc_2(relu(self.enc_0(x))))))
+  }
+}
+fn pretrain(ae, xu) {
+  let opt = adam(ae, lr=0.005)
+  let n = rows(xu)
+  for epoch in 0..15 {
+    let perm = randperm(n, seed=epoch + 1000)
+    for i1_ in 0..n / 100 {
+      let i = i1_ * 100
+      let idx = perm[i:i + 100]
+      let xb = xu[idx]
+      let loss = mse(ae(xb), xb)
+      step(opt, loss)
+    }
+  }
+}
+fn main() {
+  let du = read_csv("unlabeled.csv", cols=20, header=true)?
+  let dtr = read_csv("train.csv", cols=21, header=true)?
+  let dva = read_csv("val.csv", cols=21, header=true)?
+  let dte = read_csv("test.csv", cols=21, header=true)?
+  let xu = du
+  let mu = mean(xu, dim=0)
+  let sd = std(xu, dim=0, sample=true)
+  let xu2 = (xu - mu) / sd
+  let xtr = (dtr[:, :20] - mu) / sd
+  let ytr = cast(dtr[:, 20], i64)
+  let xva = (dva[:, :20] - mu) / sd
+  let yva = cast(dva[:, 20], i64)
+  let xte = (dte[:, :20] - mu) / sd
+  let yte = cast(dte[:, 20], i64)
+  let ae = AE(seed=1)
+  pretrain(ae, xu2)
+  let recon = item(mse(ae(xu2), xu2))
+  print("recon={recon}")
+  let htr = ae.enc(xtr)
+  let hva = ae.enc(xva)
+  let hte = ae.enc(xte)
+  let head = Net3(seed=2)
+  let opt = adam(head, lr=0.01)
+  var te_acc = -1.0
+  var best_acc = -1.0
+  var best_epoch = 0
+  var bad = 0
+  let ntr = rows(htr)
+  for epoch in 1..61 {
+    let perm = randperm(ntr, seed=epoch + 4000)
+    for i2_ in 0..ntr / 20 {
+      let i = i2_ * 20
+      let idx = perm[i:i + 20]
+      let loss = cross_entropy(head(htr[idx]), ytr[idx])
+      step(opt, loss)
+    }
+    let va_acc = accuracy(head(hva), yva)
+    if va_acc > best_acc {
+      best_acc = va_acc
+      best_epoch = epoch
+      te_acc = accuracy(head(hte), yte)
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad == 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("best_val_acc={best_acc}")
+  print("test_acc={te_acc}")
+}
+model Net3 {
+  l0: Linear(8 -> 4)
+  fn forward(self, x) { self.l0(x) }
+}

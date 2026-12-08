@@ -1,0 +1,7 @@
+{
+ "model": "haiku",
+ "kata/fusion_mf": {
+  "tokens": 56025,
+  "starter": "kata_const"
+ }
+}

@@ -1,0 +1,74 @@
+fn search(lr, Xa, ya, Xb, yb, max_epochs) {
+  let model_ = Net1(seed=0)
+  let opt = adam(model_, lr=lr)
+  let n = rows(Xa)
+  var best = -1.0
+  var best_ep = 0
+  for e in 0..max_epochs {
+    let perm = randperm(n, seed=e + 2000)
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = perm[start:start + 32]
+      let loss = cross_entropy(model_(Xa[idx]), ya[idx])
+      step(opt, loss)
+    }
+    let acc = accuracy(model_(Xb), yb)
+    if acc > best {
+      best = acc
+      best_ep = e + 1
+    }
+  }
+  (best, best_ep)
+}
+fn fit_model(lr, Xa, ya, epochs) {
+  let model_ = Net1(seed=2)
+  let opt = adam(model_, lr=lr)
+  let n = rows(Xa)
+  for e in 0..epochs {
+    let perm = randperm(n, seed=e + 4000)
+    for i2_ in 0..n / 32 {
+      let start = i2_ * 32
+      let idx = perm[start:start + 32]
+      let loss = cross_entropy(model_(Xa[idx]), ya[idx])
+      step(opt, loss)
+    }
+  }
+  model_
+}
+fn main() {
+  let train = read_csv("train.csv", cols=11, header=true)?
+  let test = read_csv("test.csv", cols=11, header=true)?
+  let X_all = train[:, 0:10]
+  let y_all = cast(train[:, 10], i64)
+  let X_test = test[:, 0:10]
+  let y_test = cast(test[:, 10], i64)
+  let mean_ = mean(X_all, dim=0)
+  let std_ = std(X_all, dim=0, sample=true)
+  let X_all2 = (X_all - mean_) / std_
+  let X_test2 = (X_test - mean_) / std_
+  let X_fit = X_all2[0:450]
+  let y_fit = y_all[0:450]
+  let X_val = X_all2[450:600]
+  let y_val = y_all[450:600]
+  var best_acc = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  for lr in [0.03, 0.003] {
+    let (acc, ep) = search(lr, X_fit, y_fit, X_val, y_val, 40)
+    if acc > best_acc {
+      best_acc = acc
+      best_lr = lr
+      best_epochs = ep
+    }
+  }
+  let final_model = fit_model(best_lr, X_all2, y_all, best_epochs)
+  let test_acc = accuracy(final_model(X_test2), y_test)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

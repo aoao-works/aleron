@@ -1,0 +1,65 @@
+const MAX_EPOCHS = 40
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn train_epoch(model_, opt, n, y_fit, X_fit) {
+  let perm = randperm(n, seed=1000)
+  for i1_ in 0..n / 32 {
+    let start = i1_ * 32
+    let idx = perm[start:start + 32]
+    let loss = cross_entropy(model_(X_fit[idx]), y_fit[idx])
+    step(opt, loss)
+  }
+}
+fn main() {
+  let full_train = read_csv("train.csv", cols=11, header=true)?
+  let test = read_csv("test.csv", cols=11, header=true)?
+  let X_fit_np = full_train[0:480, 0:10]
+  let y_fit_np = cast(full_train[0:480, 10], i64)
+  let X_val_np = full_train[480:600, 0:10]
+  let y_val_np = cast(full_train[480:600, 10], i64)
+  let X_test_np = test[:, 0:10]
+  let y_test_np = cast(test[:, 10], i64)
+  let mean_ = mean(X_fit_np, dim=0)
+  let std_ = std(X_fit_np, dim=0)
+  let X_fit_np2 = (X_fit_np - mean_) / std_
+  let X_val_np2 = (X_val_np - mean_) / std_
+  let X_test_np2 = (X_test_np - mean_) / std_
+  let X_fit = X_fit_np2
+  let y_fit = cast(y_fit_np, i64)
+  let X_val = X_val_np2
+  let y_val = cast(y_val_np, i64)
+  let X_test = X_test_np2
+  let y_test = cast(y_test_np, i64)
+  let n = rows(X_fit)
+  var best_val = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  for lr in [0.03, 0.003] {
+    let model_ = Net2(seed=1)
+    let opt = adam(model_, lr=lr)
+    for epoch in 1..MAX_EPOCHS + 1 {
+      train_epoch(model_, opt, n, y_fit, X_fit)
+      let val_acc = accuracy_(model_, X_val, y_val)
+      if val_acc > best_val {
+        best_val = val_acc
+        best_lr = lr
+        best_epochs = epoch
+      }
+    }
+  }
+  let final_model = Net2(seed=2)
+  let final_opt = adam(final_model, lr=best_lr)
+  for epoch2 in 0..best_epochs {
+    train_epoch(final_model, final_opt, n, y_fit, X_fit)
+  }
+  let test_acc = accuracy_(final_model, X_test, y_test)
+  print("lr=" + str(best_lr))
+  print("epochs=" + str(best_epochs))
+  print("test_acc=" + str(test_acc))
+}
+model Net2 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

@@ -1,0 +1,82 @@
+const COLS = 65
+const N_PIX = 64
+
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+fn tokens(x) {
+  let n = rows(x)
+  let t = concat([cols(x, 0, 4), cols(x, 8, 12), cols(x, 16, 20), cols(x, 24, 28), cols(x, 4, 8), cols(x, 12, 16), cols(x, 20, 24), cols(x, 28, 32), cols(x, 32, 36), cols(x, 40, 44), cols(x, 48, 52), cols(x, 56, 60), cols(x, 36, 40), cols(x, 44, 48), cols(x, 52, 56), cols(x, 60, 64)], dim=1)
+  reshape(t, [n, 4, 16])
+}
+
+fn heads(t) {
+  let n = rows(t)
+  transpose(reshape(t, [n, 4, 2, 16]), 1, 2)
+}
+
+fn attn(b, h) {
+  let n = rows(h)
+  let y = h |> b.ln1
+  let q = heads(y |> b.wq)
+  let k = heads(y |> b.wk)
+  let v = heads(y |> b.wv)
+  let s = softmax((q @ transpose(k, 2, 3)) / 4.0, dim=-1)
+  let o = transpose(s @ v, 1, 2)
+  reshape(o, [n, 4, 32]) |> b.wo
+}
+
+fn block(b, h) {
+  let h1 = h + attn(b, h)
+  let mlp = h1 |> b.ln2 |> b.fc1 |> gelu |> b.fc2
+  h1 + mlp
+}
+
+fn forward(m, x) {
+  let h = tokens(x) |> m.embed
+  let h2 = block(m.b1, h)
+  let h3 = block(m.b2, h2)
+  let z = h3 |> m.lnf
+  flatten(z) |> m.head
+}
+
+fn split(d) {
+  (cols(d, 0, N_PIX), cast(col(d, N_PIX), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) uses {train} {
+  for (xb, yb) in batches((x, y), size=50, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let (x, y) = split(read_csv("train.csv", cols=COLS, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=COLS, header=true)?)
+  let tk = tokens(x)
+  let top_right = tk[.., 1]
+  print("patch_check={sum(top_right)}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, x, y, e)
+  }
+  print("test_acc={accuracy(forward(m, xt), yt)}")
+  ok(())
+}

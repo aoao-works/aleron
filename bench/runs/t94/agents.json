@@ -1,0 +1,9 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy); every check logged in checks.jsonl",
+ "kpy/tabular": {"tokens": 45236, "output_tokens": 3976, "seconds": 39.4, "first_submission": "pass", "friction": ["batch_losses = [] (list)"]},
+ "kpy/cnn": {"tokens": 43959, "output_tokens": 3381, "seconds": 37.1, "first_submission": "pass"},
+ "kpy/fusion": {"tokens": 55199, "output_tokens": 9067, "seconds": 64.2, "first_submission": "pass", "notes": "the prompt did not name the starter program; written from the task text", "friction": ["try/except around open()", "None", "list", "arr.copy()", "% formatting"]},
+ "kpy/tune": {"tokens": 57599, "output_tokens": 14025, "seconds": 94.3, "first_submission": "pass", "method": "E0603 stopped a selection on test.csv; validation rows (trustworthy)", "friction": ["round()", "list", "a Generator passed to a function", "x[idx, 0:10]"]},
+ "kpy/semi": {"tokens": 74548, "output_tokens": 25698, "seconds": 154.5, "first_submission": "pass", "friction": ["open()/csv", "None", "list/dict", "torch.where", "optimizer over two modules' parameters", "nn.Sequential(encoder, decoder)", "autoencoder[:3]", "two optimizers stepped after one backward"]}
+}

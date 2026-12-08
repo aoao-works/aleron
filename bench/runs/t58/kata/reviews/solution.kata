@@ -1,0 +1,39 @@
+const L = 16
+const BATCH = 32
+
+extern "prep.py" {
+  fn vocab_size(train: Str) -> Int uses {fs}
+  fn encode_train(train: Str) -> (Tensor[i64, ?R, 16], Tensor[i64, ?R]) uses {fs}
+  fn encode_test(train: Str, test: Str) -> (Tensor[i64, ?R, 16], Tensor[i64, ?R]) uses {fs}
+}
+
+model Bag(vocab: Int) {
+  emb: Embedding(vocab -> 32)
+  head: Linear(32 -> 2)
+}
+
+fn forward(m, x) {
+  x |> m.emb |> mean(dim=1) |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let v = vocab_size("train.tsv")
+  let (xtr, ytr) = encode_train("train.tsv")
+  let (xt, yt) = encode_test("train.tsv", "test.tsv")
+  let m = Bag(vocab=v, seed=0)
+  let opt = adam(m, lr=0.01)
+  for e in 0..20 {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  save_model(m, "model.pt")?
+  let loaded = load_model(Bag, "model.pt", vocab=v)?
+  let d = max(abs(forward(m, xt) - forward(loaded, xt)))
+  print("reload_diff={item(d)}")
+  print("test_acc={accuracy(forward(loaded, xt), yt)}")
+}

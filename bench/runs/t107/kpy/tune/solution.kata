@@ -1,0 +1,78 @@
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let X = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((X, y))
+}
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn train(X, y, lr, epochs, Xe, ye) {
+  let model_ = make_model()
+  let opt = adam(model_, lr=lr)
+  let n = rows(X)
+  var accs: Tensor[f32, ?] = zeros([0])
+  for epoch in 0..epochs {
+    let order = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = order[start:start + 32]
+      let loss = cross_entropy(model_(X[idx]), y[idx])
+      step(opt, loss)
+    }
+    accs = concat([accs, zeros([1]) + accuracy_(model_, Xe, ye)], dim=0)
+  }
+  (model_, reshape(accs, [epochs]))
+}
+fn main() {
+  let (Xtr, ytr) = load("train.csv")?
+  let (Xte, yte) = load("test.csv")?
+  let mean_ = mean(Xtr, dim=0)
+  let std_ = std(Xtr, dim=0)
+  let Xtr2 = (Xtr - mean_) / std_
+  let Xte2 = (Xte - mean_) / std_
+  let perm = randperm(rows(Xtr2), seed=3000)
+  var best_lr = 0.03
+  var best_epochs = 1
+  var best_cv = -1.0
+  for lr in [0.03, 0.003] {
+    var totals = zeros([40])
+    for k in 0..5 {
+      let val_idx = perm[k * 120:(k + 1) * 120]
+      let fit_idx = concat([perm[:k * 120], perm[(k + 1) * 120:]], dim=0)
+      let Xfit = Xtr2[fit_idx]
+      let yfit = cast(ytr[fit_idx], i64)
+      let Xval = Xtr2[val_idx]
+      let yval = cast(ytr[val_idx], i64)
+      let (_, accs) = train(Xfit, yfit, lr, 40, Xval, yval)
+      for e in 0..40 {
+        totals = totals + reshape(cast(arange(40) == e, f32), [40]) * ((item(totals[e]) + item(accs[e])) - totals)
+      }
+    }
+    for e2 in 0..40 {
+      let cv_acc = item(totals[e2]) / 5.0
+      if cv_acc > best_cv {
+        best_cv = cv_acc
+        best_lr = lr
+        best_epochs = e2 + 1
+      }
+    }
+  }
+  let Xtr_t = Xtr2
+  let ytr_t = cast(ytr, i64)
+  let Xte_t = Xte2
+  let yte_t = cast(yte, i64)
+  let (model_, _) = train(Xtr_t, ytr_t, best_lr, best_epochs, Xte_t, yte_t)
+  let test_acc = accuracy_(model_, Xte_t, yte_t)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

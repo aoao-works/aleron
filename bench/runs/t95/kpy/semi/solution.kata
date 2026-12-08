@@ -1,0 +1,83 @@
+model AE {
+  e1: Linear(20 -> 32)
+  e2: Linear(32 -> 8)
+  d1: Linear(8 -> 32)
+  d2: Linear(32 -> 20)
+  fn encode(self, x) {
+    self.e2(relu(self.e1(x)))
+  }
+  fn forward(self, x) {
+    self.d2(relu(self.d1(self.encode(x))))
+  }
+}
+model Head {
+  fc: Linear(8 -> 4)
+  fn forward(self, z) {
+    self.fc(z)
+  }
+}
+fn main() {
+  let unlabeled_np = read_csv("unlabeled.csv", cols=20, header=true)?
+  let train_np = read_csv("train.csv", cols=21, header=true)?
+  let val_np = read_csv("val.csv", cols=21, header=true)?
+  let test_np = read_csv("test.csv", cols=21, header=true)?
+  let unlabeled_x = unlabeled_np[:, 0:20]
+  let mean_ = mean(unlabeled_x, dim=0)
+  let std_ = std(unlabeled_x, dim=0) + 1e-08
+  let unlabeled_x2 = (unlabeled_x - mean_) / std_
+  let train_x = (train_np[:, 0:20] - mean_) / std_
+  let val_x = (val_np[:, 0:20] - mean_) / std_
+  let test_x = (test_np[:, 0:20] - mean_) / std_
+  let train_y = cast(train_np[:, 20], i64)
+  let val_y = cast(val_np[:, 20], i64)
+  let test_y = cast(test_np[:, 20], i64)
+  let ae = AE(seed=0)
+  let opt = adam(ae, lr=0.005)
+  let n_unlabeled = rows(unlabeled_x2)
+  for epoch in 0..15 {
+    let order = randperm(n_unlabeled, seed=epoch + 2000)
+    for i1_ in 0..n_unlabeled / 100 {
+      let start = i1_ * 100
+      let idx = order[start:start + 100]
+      let xb = unlabeled_x2[idx]
+      let loss = mse(ae(xb), xb)
+      step(opt, loss)
+    }
+  }
+  let recon = item(mse(ae(unlabeled_x2), unlabeled_x2))
+  print("recon=" + str(recon))
+  let head = Head(seed=2)
+  let head_opt = adam(head, lr=0.01)
+  let train_feat = ae.encode(train_x)
+  let val_feat = ae.encode(val_x)
+  let test_feat = ae.encode(test_x)
+  let n_train = rows(train_feat)
+  var best = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad = 0
+  for e in 1..61 {
+    let order2 = randperm(n_train, seed=e + 4000)
+    for i2_ in 0..n_train / 20 {
+      let start2 = i2_ * 20
+      let idx2 = order2[start2:start2 + 20]
+      let loss2 = cross_entropy(head(train_feat[idx2]), train_y[idx2])
+      step(head_opt, loss2)
+    }
+    let val_acc = accuracy(head(val_feat), val_y)
+    if val_acc > best {
+      best = val_acc
+      best_epoch = e
+      best_test = accuracy(head(test_feat), test_y)
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad >= 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(best_test))
+}

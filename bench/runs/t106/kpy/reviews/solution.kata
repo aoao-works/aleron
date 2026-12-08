@@ -1,0 +1,42 @@
+const SEQ_LEN = 16
+const PAD_ID = 0
+const UNK_ID = 1
+extern "solution_prep.py" {
+  fn prep(f0: Str) -> Result[(Tensor[i64, ?N1, 16], Tensor[i64, ?N1]), Str] uses {fs}
+  fn prep_2(f0: Str) -> Result[(Tensor[i64, ?N2, 16], Tensor[i64, ?N2]), Str] uses {fs}
+}
+model ReviewModel {
+  embedding: Embedding(142 -> 32)
+  linear: Linear(32 -> 2)
+  fn forward(self, x) {
+    let e = self.embedding(x)
+    let pooled = mean(e, dim=1)
+    self.linear(pooled)
+  }
+}
+fn main() {
+  let (train_x, train_y) = prep("train.tsv")?
+  let (test_x, test_y) = prep_2("test.tsv")?
+  let model_ = ReviewModel(seed=0)
+  let optimizer = adam(model_, lr=0.01)
+  let n_train = rows(train_x)
+  let batch_size = 32
+  for epoch in 0..20 {
+    let order = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / batch_size {
+      let start = i1_ * batch_size
+      let idx = order[start:start + batch_size]
+      let logits = model_(train_x[idx])
+      let loss = cross_entropy(logits, train_y[idx])
+      step(optimizer, loss)
+    }
+  }
+  let trained_logits = model_(test_x)
+  save_model(model_, "model.pt")?
+  let loaded = load_model(ReviewModel, "model.pt")?
+  let loaded_logits = loaded(test_x)
+  let reload_diff = item(max(abs((trained_logits - loaded_logits))))
+  print("reload_diff=" + str(reload_diff))
+  let accuracy_ = accuracy(loaded_logits, test_y)
+  print("test_acc=" + str(accuracy_))
+}

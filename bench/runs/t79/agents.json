@@ -1,0 +1,7 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core (about 1,700 tokens): fns inside models (Rust impl / PyTorch forward), m(x) calls forward",
+ "kata/vit": {"tokens": 50046, "seconds": 42.7, "first_submission": "pass", "used_methods": true},
+ "py/vit": {"tokens": 45048, "seconds": 36.6, "first_submission": "pass"}
+}

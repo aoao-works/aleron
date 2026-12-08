@@ -1,0 +1,31 @@
+const BATCH_SIZE = 64
+fn main() {
+  let train = read_csv("train.csv", cols=65, header=true)?
+  let test = read_csv("test.csv", cols=65, header=true)?
+  let X_train = reshape(train[:, :64], [-1, 1, 8, 8])
+  let y_train = cast(train[:, 64], i64)
+  let X_test = reshape(test[:, :64], [-1, 1, 8, 8])
+  let y_test = cast(test[:, 64], i64)
+  let model_ = Net1(seed=0)
+  let optimizer = adam(model_, lr=0.01)
+  let n_train = rows(X_train)
+  for epoch in 0..15 {
+    let perm = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / 64 {
+      let start = i1_ * 64
+      let idx = perm[start:start + BATCH_SIZE]
+      let loss = cross_entropy(model_(X_train[idx]), y_train[idx])
+      step(optimizer, loss)
+    }
+  }
+  let acc = accuracy(model_(X_test), y_test)
+  print("test_acc={acc}")
+}
+model Net1 {
+  l0: Conv2d(1 -> 8, k=3, pad=1)
+  l2: MaxPool2d(2)
+  l3: Conv2d(8 -> 16, k=3, pad=1)
+  l5: MaxPool2d(2)
+  l7: Linear(64 -> 4)
+  fn forward(self, x) { self.l7(flatten(self.l5(relu(self.l3(self.l2(relu(self.l0(x)))))))) }
+}

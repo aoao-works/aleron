@@ -1,0 +1,29 @@
+const N = 64
+const NUM_CLASSES = 4
+const STEPS = 200
+const LR = 0.01
+fn main() {
+  let C = 1
+  let H = 16
+  let W = 16
+  let X = randn([N, C, H, W], seed=1000)
+  let Wt = randn([256, NUM_CLASSES], seed=2000)
+  let y = argmax(reshape(X, [N, -1]) @ Wt, dim=1)
+  let model_ = Net3(seed=2)
+  let optimizer = adam(model_, lr=LR)
+  for step_ in 0..STEPS {
+    let logits = model_(X)
+    let loss = cross_entropy(logits, y)
+    step(optimizer, loss)
+  }
+  let acc = accuracy(model_(X), y)
+  print("acc={acc}")
+}
+model Net3 {
+  l0: Conv2d(1 -> 8, k=3, pad=1)
+  l2: MaxPool2d(2)
+  l3: Conv2d(8 -> 16, k=3, pad=0)
+  l5: MaxPool2d(2)
+  l7: Linear(144 -> NUM_CLASSES)
+  fn forward(self, x) { self.l7(flatten(self.l5(relu(self.l3(self.l2(relu(self.l0(x)))))))) }
+}

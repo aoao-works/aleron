@@ -1,0 +1,50 @@
+model MLP {
+  fc1: Linear(8 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 8]) -> Tensor[f32, N, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn train(m: MLP, x: Tensor[f32, N, 8], y: Tensor[i64, N], epochs: Int) uses {io, train} {
+  let opt = adam(m, lr=0.01)
+  let bs = 32
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    let ys = take(y, p)
+    var total = 0.0
+    var nb = 0
+    for i in 0..N / bs {
+      let l = step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+      total = total + l
+      nb = nb + 1
+    }
+    print("epoch=" + str(e) + " loss=" + str(total / float(nb)))
+  }
+}
+
+fn run(d: Tensor[f32, N, 9], t: Tensor[f32, M, 9]) uses {io, train} {
+  let x = cols(d, 0, 8)
+  let y = cast(col(d, 8), i64)
+  let mu = mean(x, dim=0)
+  let sd = sqrt(mean((x - mu) * (x - mu), dim=0)) + 0.000001
+  let xt = (cols(t, 0, 8) - mu) / sd
+  let yt = cast(col(t, 8), i64)
+  let m = MLP(seed=0)
+  train(m, (x - mu) / sd, y, 30)
+  print("test_acc=" + str(accuracy(forward(m, xt), yt)))
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=9, header=true) {
+    ok(d) => {
+      match read_csv("test.csv", cols=9, header=true) {
+        ok(t) => run(d, t)
+        err(e) => print("error: " + e)
+      }
+    }
+    err(e) => print("error: " + e)
+  }
+}

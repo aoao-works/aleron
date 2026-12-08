@@ -1,0 +1,83 @@
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+fn patches(x: Tensor[f32, N, 64]) -> Tensor[f32, N, 4, 16] {
+  let a = reshape(x, [N, 2, 4, 2, 4])
+  let b = transpose(a, 2, 3)
+  reshape(b, [N, 4, 16])
+}
+
+fn split_heads(t: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 2, 4, 16] {
+  transpose(reshape(t, [B, 4, 2, 16]), 1, 2)
+}
+
+fn attn(blk: Block, x: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 4, 32] {
+  let q = split_heads(blk.wq(x))
+  let k = split_heads(blk.wk(x))
+  let v = split_heads(blk.wv(x))
+  let s = (q @ transpose(k, 2, 3)) / 4.0
+  let a = softmax(s, dim=-1)
+  let o = a @ v
+  let c = reshape(transpose(o, 1, 2), [B, 4, 32])
+  blk.wo(c)
+}
+
+fn block(blk: Block, h: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 4, 32] {
+  let h1 = h + attn(blk, blk.ln1(h))
+  h1 + (h1 |> blk.ln2 |> blk.fc1 |> gelu |> blk.fc2)
+}
+
+fn forward(m: ViT, x: Tensor[f32, B, 4, 16]) -> Tensor[f32, B, 4] {
+  let h0 = m.embed(x)
+  let h1 = block(m.b1, h0)
+  let h2 = block(m.b2, h1)
+  h2 |> m.lnf |> flatten |> m.head
+}
+
+fn train(m: ViT, x: Tensor[f32, N, 4, 16], y: Tensor[i64, N]) uses {io, train} {
+  let opt = adam(m, lr=0.003)
+  let bs = 50
+  for e in 0..20 {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    let ys = take(y, p)
+    var tot = 0.0
+    for i in 0..N / bs {
+      let loss = step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+      tot = tot + loss
+    }
+    print("epoch", e, "loss", tot / float(N / bs))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=65, header=true)?
+  let t = read_csv("test.csv", cols=65, header=true)?
+  let xtr = patches(cols(d, 0, 64))
+  let ytr = cast(col(d, 64), i64)
+  let xte = patches(cols(t, 0, 64))
+  let yte = cast(col(t, 64), i64)
+  let p1 = transpose(xtr, 0, 1)[1..2]
+  print("patch_check=" + str(item(sum(p1))))
+  let m = ViT(seed=0)
+  train(m, xtr, ytr)
+  print("train_acc=" + str(accuracy(forward(m, xtr), ytr)))
+  print("test_acc=" + str(accuracy(forward(m, xte), yte)))
+  ok(())
+}

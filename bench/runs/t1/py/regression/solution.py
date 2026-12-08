@@ -1,0 +1,22 @@
+import torch
+
+torch.manual_seed(0)
+
+X = torch.randn(256, 8)
+w_true = torch.randn(8, 1)
+noise = torch.randn(256, 1) * 0.1
+y = X @ w_true + noise
+
+model = torch.nn.Linear(8, 1)
+opt = torch.optim.SGD(model.parameters(), lr=0.05)
+loss_fn = torch.nn.MSELoss()
+
+for step in range(300):
+    opt.zero_grad()
+    loss = loss_fn(model(X), y)
+    loss.backward()
+    opt.step()
+
+with torch.no_grad():
+    mse = loss_fn(model(X), y).item()
+print(f"mse={mse}")

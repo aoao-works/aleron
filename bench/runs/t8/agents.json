@@ -1,0 +1,27 @@
+{
+ "model": "haiku",
+ "py/fusion": {
+  "tokens": 45926,
+  "seconds": 43.0
+ },
+ "py/vit": {
+  "tokens": 45195,
+  "seconds": 50.9
+ },
+ "py/semi": {
+  "tokens": 45368,
+  "seconds": 53.0
+ },
+ "kata/fusion": {
+  "tokens": 52058,
+  "seconds": 53.6
+ },
+ "kata/vit": {
+  "tokens": 56404,
+  "seconds": 67.3
+ },
+ "kata/semi": {
+  "tokens": 54614,
+  "seconds": 61.4
+ }
+}

@@ -1,0 +1,81 @@
+const BATCH_SIZE = 50
+model Attention {
+  query: Linear(32 -> 32)
+  key: Linear(32 -> 32)
+  value: Linear(32 -> 32)
+  out: Linear(32 -> 32)
+  fn forward(self, x) {
+    let n = size(x, 0)
+    let t = size(x, 1)
+    let q = transpose(reshape(self.query(x), [n, t, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.key(x), [n, t, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.value(x), [n, t, 2, 16]), 1, 2)
+    let scores = (q @ transpose(k, -2, -1)) / 4.0
+    let weights = softmax(scores, dim=-1)
+    let mixed = reshape(transpose(weights @ v, 1, 2), [n, t, 32])
+    self.out(mixed)
+  }
+}
+model Block {
+  norm1: LayerNorm(32)
+  attn: Attention
+  norm2: LayerNorm(32)
+  mlp_0: Linear(32 -> 64)
+  mlp_2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let h2 = h + self.attn(self.norm1(h))
+    let h3 = h2 + self.mlp_2(gelu(self.mlp_0(self.norm2(h2))))
+    h3
+  }
+}
+model TinyViT {
+  embed: Linear(16 -> 32)
+  block1: Block
+  block2: Block
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, tokens) {
+    let h = self.embed(tokens)
+    let h2 = self.block1(h)
+    let h3 = self.block2(h2)
+    let h4 = self.norm(h3)
+    let h5 = flatten(h4)
+    self.head(h5)
+  }
+}
+fn load(path) {
+  let data = read_csv(path, cols=65, header=true)?
+  let images = data[:, :64]
+  let labels = cast(data[:, 64], i64)
+  ok((images, labels))
+}
+fn to_patches(images) {
+  let imgs = reshape(images, [-1, 8, 8])
+  let top_left = reshape(imgs[:, 0:4, 0:4], [-1, 16])
+  let top_right = reshape(imgs[:, 0:4, 4:8], [-1, 16])
+  let bottom_left = reshape(imgs[:, 4:8, 0:4], [-1, 16])
+  let bottom_right = reshape(imgs[:, 4:8, 4:8], [-1, 16])
+  concat([unsqueeze(top_left, 1), unsqueeze(top_right, 1), unsqueeze(bottom_left, 1), unsqueeze(bottom_right, 1)], dim=1)
+}
+fn main() {
+  let (train_x, train_y) = load("train.csv")?
+  let (test_x, test_y) = load("test.csv")?
+  let train_tokens = to_patches(train_x)
+  let test_tokens = to_patches(test_x)
+  let patch_check = item(sum(train_tokens[:, 1, :]))
+  print("patch_check={patch_check}")
+  let model_ = TinyViT(seed=0)
+  let optimizer = adam(model_, lr=0.003)
+  let n_train = rows(train_tokens)
+  for epoch in 0..20 {
+    let order = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / 50 {
+      let start = i1_ * 50
+      let idx = order[start:start + BATCH_SIZE]
+      let loss = cross_entropy(model_(train_tokens[idx]), train_y[idx])
+      step(optimizer, loss)
+    }
+  }
+  let test_acc = accuracy(model_(test_tokens), test_y)
+  print("test_acc={test_acc}")
+}

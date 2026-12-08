@@ -1,0 +1,546 @@
+[
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 45,
+  "out": 1095,
+  "ctx": 113645,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    24.35
+   ]
+  ],
+  "final": "The bug is on line 10: `\"acc=\" + <float>` concatenates a str and a float, which raises a TypeError at runtime. I'll fix it with an f-string and run the grader."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 46,
+  "out": 978,
+  "ctx": 115392,
+  "tools": 7,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    19.47
+   ]
+  ],
+  "final": "The missing-file case isn't handled. I'll load each file in a guarded loop."
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "edit-fc",
+  "dur": 51,
+  "out": 933,
+  "ctx": 165574,
+  "tools": 4,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    25.72
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "edit-fc",
+  "dur": 53,
+  "out": 1990,
+  "ctx": 212446,
+  "tools": 8,
+  "checks": 3,
+  "runs": [
+   [
+    "pass",
+    24.3
+   ]
+  ],
+  "final": "RESULT PASS runs=1\n- The bug was the classifier's input size: `fc: Linear(8*14*14 -> 10)`. After conv1 (pad 1) and the first pool the map is 8x16x16; conv2 (k=5, no pad) gives 12x12; the second pool gives 16x6x6, so the flatten is 576.\n- The static checker reported it directly (E0301: `m.fc` got 576 features, expected 1568) and suggested `Linear(576 -> 10)`. I changed the layer to `Linear(16*6*6 -> 10)`, which is the same value written in the form the spec describes; nothing else was touched.\n- The fixed file passes the checker and the single run gave `acc=1` against the required 0.9. Edited file: `<repo>\\bench\\runs\\t12-edit-fc\\kata\\edit\\solution.kata`"
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 51,
+  "out": 1579,
+  "ctx": 157474,
+  "tools": 6,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    24.02
+   ]
+  ],
+  "final": "The solution's `load()` has no error handling, so a missing CSV raises a traceback instead of printing the required `error: cannot read <filename>` line. I'll add that and make the program exit cleanly."
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 35,
+  "out": 1035,
+  "ctx": 115156,
+  "tools": 6,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    19.29
+   ]
+  ],
+  "final": "The loop bound on line 19 looks wrong: `range(0, len(xtr) + 32, 32)` runs one extra iteration with an empty slice when 800 is a multiple of 32. Fixing that and running once."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "target-broadcast",
+  "dur": 49,
+  "out": 1574,
+  "ctx": 210338,
+  "tools": 8,
+  "checks": 3,
+  "runs": [
+   [
+    "pass",
+    19.42
+   ]
+  ],
+  "final": "The checker confirms the bug: `y` is `[256]` but the model output is `[256, 1]`. I'll keep `y` as a column so both sides match."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 32,
+  "out": 800,
+  "ctx": 113303,
+  "tools": 3,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    16.65
+   ]
+  ],
+  "final": "Spatial size works out to 16 → 16 → 8 → 6 → 3, so the flatten size should be 16*3*3 = 144, not 16*4*4."
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 46,
+  "out": 1305,
+  "ctx": 114467,
+  "tools": 8,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    23.35
+   ]
+  ],
+  "final": "The bug is visible from reading the code: `train.csv` is loaded with `dtype=np.float32`, so `xtr` is float and `ytr` is float. `nn.Embedding` needs integer indices, and cross-entropy needs integer class targets. The test file is already loaded as int64. I'll change the train load to int64 to match."
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 41,
+  "out": 1165,
+  "ctx": 113803,
+  "tools": 6,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    22.24
+   ]
+  ],
+  "final": "The second conv uses padding 0, so the spatial size is 16 → 16 (conv, pad 1) → 8 (pool) → 6 (conv, pad 0) → 3 (pool). The flatten size is 16×3×3 = 144, not 16×4×4. The Linear layer has the wrong input size. I'll fix that and run the grader."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "float-token-ids",
+  "dur": 50,
+  "out": 1813,
+  "ctx": 214709,
+  "tools": 8,
+  "checks": 3,
+  "runs": [
+   [
+    "pass",
+    20.74
+   ]
+  ],
+  "final": "The checker passes now. Running the grader."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "late-type-error",
+  "dur": 47,
+  "out": 1228,
+  "ctx": 165571,
+  "tools": 7,
+  "checks": 3,
+  "runs": [
+   [
+    "pass",
+    21.05
+   ]
+  ],
+  "final": "The checker points at line 16 with the fix `str(x)`. I'll apply that minimal change."
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "target-broadcast",
+  "dur": 49,
+  "out": 1102,
+  "ctx": 154172,
+  "tools": 4,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    20.15
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 44,
+  "out": 930,
+  "ctx": 114165,
+  "tools": 7,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    24.31
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "float-token-ids",
+  "dur": 51,
+  "out": 1069,
+  "ctx": 211454,
+  "tools": 5,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    20.46
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "extra-batch",
+  "dur": 35,
+  "out": 866,
+  "ctx": 122630,
+  "tools": 3,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    18.86
+   ]
+  ],
+  "final": "The loop runs `n / bs + 1` batches. With 800 rows and a batch size of 32, the extra 26th batch slices rows 800..832, which is out of range. I'll remove the `+ 1`."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "eval-train-labels",
+  "dur": 49,
+  "out": 1547,
+  "ctx": 168275,
+  "tools": 7,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    22.03
+   ]
+  ],
+  "final": "RESULT PASS runs=1\n- The bug was in the final accuracy line: `test_acc` was computed with `accuracy(forward(m, xt), y)`, so it scored the test features against the training labels. Changed `y` to `yt` (the test labels) in `<repo>/bench/runs/t12-eval-train-labels/kata/tabular/solution.kata`.\n- Found by reading the program against the spec. The static checker passed, and the single run passed the grader: 30 epoch lines, loss 0.647977 to 0.116765, test_acc=0.92 (need at least 0.85)."
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 48,
+  "out": 1488,
+  "ctx": 154140,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    21.59
+   ]
+  ],
+  "final": "The bug is on line 3: `(X @ w).squeeze(1)` gives shape (256,), while `m(X)` is (256,1). `F.mse_loss` then broadcasts to a 256×256 comparison. The fix is to keep `y` as 256×1, as the spec says."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 37,
+  "out": 731,
+  "ctx": 113991,
+  "tools": 7,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    19.19
+   ]
+  ],
+  "final": "Train file loaded as float32, so token ids are floats (embedding needs long) and labels float."
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 46,
+  "out": 1293,
+  "ctx": 155474,
+  "tools": 7,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    24.41
+   ]
+  ],
+  "final": "The spec's input and block changes are in place, but the `fc` layer still assumes 8×14×14 features. With 32×32 input, conv1 and pool give 16×16, conv2 (kernel 5, no padding) gives 12×12, and the second pool gives 6×6 with 16 channels, so the flattened size is 16×6×6 = 576. I'll fix that and run once."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 27,
+  "out": 826,
+  "ctx": 152704,
+  "tools": 6,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    11.54
+   ]
+  ],
+  "final": "The target `y` is squeezed to shape (256,) but the model's output is (256,1), so `mse_loss` broadcasts to 256×256. I'll fix that by keeping `y` as 256×1."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "flatten-size",
+  "dur": 53,
+  "out": 1626,
+  "ctx": 210994,
+  "tools": 8,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    23.04
+   ]
+  ],
+  "final": "RESULT PASS runs=1\n- The bug was the `fc` layer size. The spec's shapes give 16x16 after the padded conv, 8x8 after the first pool, 6x6 after the unpadded conv, and 3x3 after the second pool, so the flattened size is 16*3*3 = 144. The file had `Linear(16*4*4 -> 4)`, which is 256.\n- I changed it to `fc: Linear(16*3*3 -> 4)`. This was found by working through the shapes from the spec, not from a checker error; `kata check` passed on the edited file.\n- The single grader run gave `acc=1.0` (need >= 0.9), so it passed on the first attempt. The file is at `<repo>/bench/runs/t12-flatten-size/kata/cnn/solution.kata`."
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "late-type-error",
+  "dur": 48,
+  "out": 1068,
+  "ctx": 166595,
+  "tools": 12,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    20.22
+   ]
+  ],
+  "final": "Line 16 adds a Str to a Float (`\"acc=\" + accuracy(...)`), and Kata does no implicit conversion. I'll fix it and run the checker."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 38,
+  "out": 754,
+  "ctx": 115241,
+  "tools": 6,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    20.37
+   ]
+  ],
+  "final": "Line 28 compares test predictions with `ytr` (the training labels) when it should use `yte`."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "extra-batch",
+  "dur": 54,
+  "out": 1476,
+  "ctx": 213794,
+  "tools": 8,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    21.51
+   ]
+  ],
+  "final": "The loop runs `0..n / bs + 1`, which is 26 batches for 800 rows. The last slice `xs[800..832]` is out of range and would stop the program at run time. The guide says `N / bs` drops the partial batch, and the `tot / float(n / bs)` average already assumes 25 batches. I'll remove the `+ 1` and run once."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 32,
+  "out": 890,
+  "ctx": 115246,
+  "tools": 3,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    16.58
+   ]
+  ],
+  "final": "The loop bound `len(xtr) + 32` adds an empty batch at i=800 (800 is divisible by 32). Cross-entropy on an empty batch gives NaN, which then corrupts the weights. Fixing it."
+ },
+ {
+  "trial": "t11",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 35,
+  "out": 736,
+  "ctx": 113140,
+  "tools": 7,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    17.98
+   ]
+  ],
+  "final": "Line 10 adds a str and a float, so it raises a TypeError after training finishes."
+ },
+ {
+  "trial": "t12",
+  "lang": "kata",
+  "bug": "missing-file",
+  "dur": 56,
+  "out": 2830,
+  "ctx": 311027,
+  "tools": 12,
+  "checks": 5,
+  "runs": [
+   [
+    "pass",
+    16.4
+   ]
+  ],
+  "final": "RESULT PASS runs=1\n- The bug was a non-exhaustive `match` on `load(\"val.csv\")` in `run()`. It had only an `ok(v)` arm, so a missing `val.csv` was never handled. The static checker flagged it (E0501: missing `err(e)`).\n- Fix: added `err(_) => { return err(\"cannot read val.csv\") }` to that match. `main` then prints `error: cannot read val.csv`. The first attempt was a bare `return` in the arm, which the checker rejected (E0001), so I wrapped it in a block.\n- The single graded run passed both checks: with all files it reports `best_epoch=6`, `best_val_acc=0.865`, `test_acc=0.87`; with `val.csv` missing it prints `error: cannot read val.csv` with no traceback.\n\nEdited file: `<repo>\\bench\\runs\\t12-missing-file-unhandled\\kata\\full\\solution.kata`"
+ },
+ {
+  "trial": "t12",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 40,
+  "out": 1026,
+  "ctx": 156046,
+  "tools": 7,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    21.46
+   ]
+  ],
+  "final": "The spec and solution are read. The likely bug is on the last line: `test_acc` compares predictions against `ytr` (training labels) instead of `yte`. I'll fix that and run the grader."
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "flatten-size",
+  "dur": 41,
+  "out": 905,
+  "ctx": 165320,
+  "tools": 4,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    22.53
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "missing-file",
+  "dur": 53,
+  "out": 1193,
+  "ctx": 169376,
+  "tools": 4,
+  "checks": 1,
+  "runs": [
+   [
+    "pass",
+    21.94
+   ]
+  ],
+  "final": "The val.csv load has a non-exhaustive match with no `err` arm. Error messages also need to start with \"cannot read <file>\", so I'll handle that in `load`."
+ },
+ {
+  "trial": "t11",
+  "lang": "kata",
+  "bug": "eval-train-labels",
+  "dur": 35,
+  "out": 805,
+  "ctx": 123134,
+  "tools": 3,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    18.95
+   ]
+  ],
+  "final": "The test accuracy line compares predictions to the training labels `y` instead of `yt`. I'll fix that."
+ }
+]

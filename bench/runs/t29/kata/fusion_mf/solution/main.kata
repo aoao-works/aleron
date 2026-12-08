@@ -1,0 +1,54 @@
+// Image + tabular fusion classifier: train on train.csv, report val accuracy per epoch and test accuracy.
+use "data.kata"
+use "model.kata"
+use "train.kata"
+
+const MAX_EPOCHS = 40
+const PATIENCE = 4
+const LR = 0.005
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let tr = load("train.csv")?
+  let va = load("val.csv")?
+  let te = load("test.csv")?
+
+  let f = features(tr)
+  let mu = mean(f, dim=0)
+  let sd = sqrt(mean((f - mu) * (f - mu), dim=0)) + 0.000001
+  let tr_feat = (f - mu) / sd
+  let va_feat = (features(va) - mu) / sd
+  let te_feat = (features(te) - mu) / sd
+
+  let m = FusionNet(seed=0)
+  let opt = adam(m, lr=LR)
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var since_best = 0
+  for epoch in 0..MAX_EPOCHS {
+    let loss = train_epoch(m, opt, images(tr), tr_feat, labels(tr), epoch)
+    let val_acc = accuracy(forward(m, images(va), va_feat), labels(va))
+    print("epoch=" + str(epoch) + " loss=" + str(loss) + " val_acc=" + str(val_acc))
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = epoch
+      best_test = accuracy(forward(m, images(te), te_feat), labels(te))
+      since_best = 0
+    } else {
+      since_best = since_best + 1
+    }
+    if since_best >= PATIENCE {
+      break
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(best_test))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

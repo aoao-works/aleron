@@ -1,0 +1,35 @@
+{
+ "model": "opus",
+ "kata/fusion": {
+  "tokens": 49936,
+  "seconds": 36.5
+ },
+ "kata/holdout": {
+  "tokens": 48866,
+  "seconds": 31.4
+ },
+ "kata/semi": {
+  "tokens": 51582,
+  "seconds": 55.8
+ },
+ "kata/vit": {
+  "tokens": 50704,
+  "seconds": 37.8
+ },
+ "py/fusion": {
+  "tokens": 51329,
+  "seconds": 28.6
+ },
+ "py/holdout": {
+  "tokens": 42351,
+  "seconds": 31.5
+ },
+ "py/semi": {
+  "tokens": 44762,
+  "seconds": 35.1
+ },
+ "py/vit": {
+  "tokens": 42921,
+  "seconds": 31.4
+ }
+}

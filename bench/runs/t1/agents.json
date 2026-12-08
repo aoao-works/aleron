@@ -1,0 +1,7 @@
+{"model": "opus",
+ "py/api": {"tokens": 40163, "seconds": 14.2}, "kata/api": {"tokens": 42632, "seconds": 16.3},
+ "py/regression": {"tokens": 39557, "seconds": 15.3}, "kata/regression": {"tokens": 42665, "seconds": 21.4},
+ "py/mlp": {"tokens": 39751, "seconds": 18.7}, "kata/mlp": {"tokens": 42599, "seconds": 19.4},
+ "py/cnn": {"tokens": 39948, "seconds": 21.0}, "kata/cnn": {"tokens": 42905, "seconds": 24.1},
+ "py/textcls": {"tokens": 40056, "seconds": 21.4}, "kata/textcls": {"tokens": 42797, "seconds": 22.7},
+ "py/edit": {"tokens": 40936, "seconds": 24.1}, "kata/edit": {"tokens": 43486, "seconds": 24.9}}

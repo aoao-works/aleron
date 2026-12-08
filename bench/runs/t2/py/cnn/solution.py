@@ -1,0 +1,35 @@
+import torch
+import torch.nn as nn
+
+torch.manual_seed(0)
+
+N, C, H, W = 64, 1, 16, 16
+X = torch.randn(N, C, H, W)
+Wt = torch.randn(256, 4)
+y = torch.argmax(X.reshape(N, -1) @ Wt, dim=1)
+
+model = nn.Sequential(
+    nn.Conv2d(1, 8, kernel_size=3, padding=1),
+    nn.ReLU(),
+    nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, kernel_size=3, padding=0),
+    nn.ReLU(),
+    nn.MaxPool2d(2),
+    nn.Flatten(),
+    nn.Linear(16 * 3 * 3, 4),
+)
+
+opt = torch.optim.Adam(model.parameters(), lr=0.01)
+loss_fn = nn.CrossEntropyLoss()
+
+for _ in range(200):
+    opt.zero_grad()
+    loss = loss_fn(model(X), y)
+    loss.backward()
+    opt.step()
+
+with torch.no_grad():
+    pred = model(X).argmax(dim=1)
+    acc = (pred == y).float().mean().item()
+
+print(f"acc={acc}")

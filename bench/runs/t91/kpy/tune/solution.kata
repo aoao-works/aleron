@@ -1,0 +1,78 @@
+const N_FOLDS = 5
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let x = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((x, y))
+}
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, x, y) {
+  accuracy(model_(x), y)
+}
+fn train_one_epoch(model_, opt, x, y) {
+  let order = randperm(rows(x), seed=2000)
+  for i1_ in 0..rows(x) / 32 {
+    let start = i1_ * 32
+    let idx = order[start:start + 32]
+    let loss = cross_entropy(model_(x[idx]), y[idx])
+    step(opt, loss)
+  }
+}
+fn main() {
+  let (x_train_np, y_train_np) = load("train.csv")?
+  let (x_test_np, y_test_np) = load("test.csv")?
+  let mean_ = mean(x_train_np, dim=0)
+  let std_ = std(x_train_np, dim=0)
+  let x_train_np2 = (x_train_np - mean_) / std_
+  let x_test_np2 = (x_test_np - mean_) / std_
+  let x_train = x_train_np2
+  let y_train = cast(y_train_np, i64)
+  let x_test = x_test_np2
+  let y_test = cast(y_test_np, i64)
+  let fold_size = rows(x_train) / N_FOLDS
+  let perm = cast(randperm(rows(x_train), seed=3000), i64)
+  var best_lr = 0.0
+  var best_epochs = 0
+  var best_val = -1.0
+  for lr in [0.03, 0.003] {
+    for epochs in 1..41 {
+      var val_sum = 0.0
+      for k in 0..N_FOLDS {
+        let val_idx = perm[k * fold_size:(k + 1) * fold_size]
+        let fit_idx = concat([perm[:k * fold_size], perm[(k + 1) * fold_size:]], dim=0)
+        let x_fit = x_train[fit_idx]
+        let y_fit = y_train[fit_idx]
+        let x_val = x_train[val_idx]
+        let y_val = y_train[val_idx]
+        let model_ = make_model()
+        let opt = adam(model_, lr=lr)
+        for epoch in 0..epochs {
+          train_one_epoch(model_, opt, x_fit, y_fit)
+        }
+        val_sum = val_sum + accuracy_(model_, x_val, y_val)
+      }
+      let mean_val = val_sum / float(N_FOLDS)
+      if mean_val > best_val {
+        best_val = mean_val
+        best_lr = lr
+        best_epochs = epochs
+      }
+    }
+  }
+  let model_2 = make_model()
+  let opt2 = adam(model_2, lr=best_lr)
+  for epoch2 in 0..best_epochs {
+    train_one_epoch(model_2, opt2, x_train, y_train)
+  }
+  let test_acc = accuracy_(model_2, x_test, y_test)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

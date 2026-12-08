@@ -1,0 +1,41 @@
+[project]
+name = "aileron-lang"
+version = "0.1.0"
+description = "Aileron: the language for AI-written code. Checks ML code (shapes, data leaks, method errors, safety) before it runs."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "aoao-works", email = "aoao.works@gmail.com" }]
+requires-python = ">=3.11"
+dependencies = ["numpy"]
+keywords = ["machine-learning", "pytorch", "static-analysis", "type-checker", "ai-agents", "llm", "security"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.urls]
+Homepage = "https://github.com/aoao-works/aileron"
+Issues = "https://github.com/aoao-works/aileron/issues"
+
+[project.optional-dependencies]
+torch = ["torch"]
+test = ["pytest"]
+
+[project.scripts]
+aileron = "aileron.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["aileron"]
+
+[tool.setuptools.package-data]
+aileron = ["GUIDE.md", "guide/*.md"]

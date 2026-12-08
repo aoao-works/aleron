@@ -1,0 +1,6 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy)",
+ "kpy/vit": {"tokens": 45869, "output_tokens": 5275, "seconds": 43.3, "first_submission": "pass"},
+ "kpy/holdout": {"tokens": 42770, "output_tokens": 2579, "seconds": 28.1, "first_submission": "pass", "method": "early stopping on TRAINING accuracy (not trustworthy): W0605 missed it, because accuracy was hand-written ((pred == y).float().mean()) in a helper; fixed after the run (flow: a model output compared with labels is a metric on those rows)"}
+}

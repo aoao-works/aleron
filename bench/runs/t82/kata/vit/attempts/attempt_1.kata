@@ -1,0 +1,81 @@
+const N_TOK = 4
+const D = 32
+
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+
+  fn attn(self, x) {
+    let q = self.wq(x).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let k = self.wk(x).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let v = self.wv(x).reshape([-1, 4, 2, 16]).transpose(1, 2)
+    let sc = q @ k.transpose(-2, -1) / 4.0
+    let s = softmax(sc, dim=-1)
+    let o0 = s @ v
+    let o = o0.transpose(1, 2).reshape([-1, 4, 32])
+    self.wo(o)
+  }
+
+  fn mlp(self, x) {
+    x |> self.fc1 |> gelu |> self.fc2
+  }
+
+  fn forward(self, h) {
+    let h1 = h + self.attn(self.ln1(h))
+    h1 + self.mlp(self.ln2(h1))
+  }
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+
+  fn forward(self, tok) {
+    let e = self.embed(tok)
+    let h1 = self.b1(e)
+    let h2 = self.b2(h1)
+    let n = self.norm(h2)
+    self.head(n.reshape([-1, 128]))
+  }
+}
+
+fn split(d) {
+  (cols(d, 0, 64), cast(col(d, 64), i64))
+}
+
+fn patches(x) {
+  // x: [N, 64] row-major 8x8 -> [N, 2, 4, 2, 4] = (row block, row in block, col block, col in block)
+  let p = x.reshape([-1, 2, 4, 2, 4])
+  // swap "row in block" and "col block" -> (row block, col block, row in block, col in block)
+  let q = transpose(p, 2, 3)
+  q.reshape([-1, 4, 16])
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=50, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn main() {
+  let (xtr, ytr) = split(read_csv("train.csv", cols=65, header=true)?)
+  let (xte, yte) = split(read_csv("test.csv", cols=65, header=true)?)
+  let ptr = patches(xtr)
+  let pte = patches(xte)
+  print("patch_check={item(sum(ptr[:, 1:2, :]))}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, ptr, ytr, e)
+  }
+  print("test_acc={accuracy(m(pte), yte)}")
+}

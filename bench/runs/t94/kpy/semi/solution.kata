@@ -1,0 +1,88 @@
+model AutoEncoder {
+  enc_0: Linear(20 -> 32)
+  enc_2: Linear(32 -> 8)
+  dec_0: Linear(8 -> 32)
+  dec_2: Linear(32 -> 20)
+  fn forward(self, x) {
+    self.dec_2(relu(self.dec_0(self.enc_2(relu(self.enc_0(x))))))
+  }
+  fn encode(self, x) {
+    self.enc_2(relu(self.enc_0(x)))
+  }
+}
+fn accuracy_(head, z, y) {
+  accuracy(head(z), y)
+}
+fn main() {
+  let d_unl = read_csv("unlabeled.csv", cols=20, header=true)?
+  let d_tr = read_csv("train.csv", cols=21, header=true)?
+  let d_va = read_csv("val.csv", cols=21, header=true)?
+  let d_te = read_csv("test.csv", cols=21, header=true)?
+  let x_unl = d_unl[:, :20]
+  let x_tr = d_tr[:, :20]
+  let x_va = d_va[:, :20]
+  let x_te = d_te[:, :20]
+  let y_tr = cast(d_tr[:, 20], i64)
+  let y_va = cast(d_va[:, 20], i64)
+  let y_te = cast(d_te[:, 20], i64)
+  let mean_ = mean(x_unl, dim=0)
+  let std_ = std(x_unl, dim=0)
+  let std_2 = std_ + cast(std_ == 0, f32)
+  let x_unl2 = (x_unl - mean_) / std_2
+  let x_tr2 = (x_tr - mean_) / std_2
+  let x_va2 = (x_va - mean_) / std_2
+  let x_te2 = (x_te - mean_) / std_2
+  let model_ = AutoEncoder(seed=0)
+  let opt = adam(model_, lr=0.005)
+  let n_unl = rows(x_unl2)
+  for epoch in 0..15 {
+    let perm = randperm(n_unl, seed=epoch + 2000)
+    for i1_ in 0..n_unl / 100 {
+      let start = i1_ * 100
+      let idx = perm[start:start + 100]
+      let batch = x_unl2[idx]
+      let loss = mse(model_(batch), batch)
+      step(opt, loss)
+    }
+  }
+  let recon = item(mse(model_(x_unl2), x_unl2))
+  print("recon={recon}")
+  let z_tr = model_.encode(x_tr2)
+  let z_va = model_.encode(x_va2)
+  let z_te = model_.encode(x_te2)
+  let head = Net3(seed=2)
+  let cls_opt = adam(head, lr=0.01)
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad_epochs = 0
+  let n_tr = rows(z_tr)
+  for epoch2 in 1..61 {
+    let perm2 = randperm(n_tr, seed=epoch2 + 4000)
+    for i2_ in 0..n_tr / 20 {
+      let start2 = i2_ * 20
+      let idx2 = perm2[start2:start2 + 20]
+      let loss2 = cross_entropy(head(z_tr[idx2]), y_tr[idx2])
+      step(cls_opt, loss2)
+    }
+    let val_acc = accuracy_(head, z_va, y_va)
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = epoch2
+      best_test = accuracy_(head, z_te, y_te)
+      bad_epochs = 0
+    } else {
+      bad_epochs = bad_epochs + 1
+      if bad_epochs >= 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("best_val_acc={best_val}")
+  print("test_acc={best_test}")
+}
+model Net3 {
+  l0: Linear(8 -> 4)
+  fn forward(self, x) { self.l0(x) }
+}

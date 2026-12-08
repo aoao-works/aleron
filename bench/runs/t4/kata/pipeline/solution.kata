@@ -1,0 +1,33 @@
+fn user_url(i: Int) -> Str {
+  "http://127.0.0.1:8786/user?id=" + str(i)
+}
+
+fn score_url(name: Str) -> Str {
+  "http://127.0.0.1:8786/score?name=" + name
+}
+
+fn score_attempt(url: Str) -> Result[Str, Str] uses {net("127.0.0.1")} {
+  let first = http_get(url)
+  match first {
+    ok(s) => ok(s)
+    err(_) => http_get(url)
+  }
+}
+
+fn report(i: Int) -> Unit uses {io, net("127.0.0.1")} {
+  match http_get(user_url(i)) {
+    ok(name) => {
+      match score_attempt(score_url(name)) {
+        ok(score) => print("id " + str(i) + ": " + name + " " + score)
+        err(_) => print("id " + str(i) + ": " + name + " no score")
+      }
+    }
+    err(_) => print("id " + str(i) + ": no user")
+  }
+}
+
+fn main() uses {io, net("127.0.0.1")} {
+  for i in 1..5 {
+    report(i)
+  }
+}

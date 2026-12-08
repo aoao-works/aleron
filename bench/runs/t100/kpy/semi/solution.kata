@@ -1,0 +1,89 @@
+fn main() {
+  let unlabeled_np = read_csv("unlabeled.csv", cols=20, header=true)?
+  let train_np = read_csv("train.csv", cols=21, header=true)?
+  let val_np = read_csv("val.csv", cols=21, header=true)?
+  let test_np = read_csv("test.csv", cols=21, header=true)?
+  let unlabeled = unlabeled_np[:, 0:20]
+  let x_train = train_np[:, 0:20]
+  let y_train = cast(train_np[:, 20], i64)
+  let x_val = val_np[:, 0:20]
+  let y_val = cast(val_np[:, 20], i64)
+  let x_test = test_np[:, 0:20]
+  let y_test = cast(test_np[:, 20], i64)
+  let mean_ = mean(unlabeled, dim=0)
+  let std_ = std(unlabeled, dim=0, sample=true)
+  let unlabeled2 = (unlabeled - mean_) / std_
+  let x_train2 = (x_train - mean_) / std_
+  let x_val2 = (x_val - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  let joint1_ = Joint3(seed=2)
+  let optimizer = adam(joint1_, lr=0.005)
+  let n_unlabeled = rows(unlabeled2)
+  for epoch in 0..15 {
+    let order = randperm(n_unlabeled, seed=epoch + 4000)
+    for i2_ in 0..n_unlabeled / 100 {
+      let start = i2_ * 100
+      let idx = order[start:start + 100]
+      let batch = unlabeled2[idx]
+      let recon = joint1_.m1(joint1_.m0(batch))
+      let loss = mse(recon, batch)
+      step(optimizer, loss)
+    }
+  }
+  let recon_all = joint1_.m1(joint1_.m0(unlabeled2))
+  let recon_mse = item(mean(((recon_all - unlabeled2) * (recon_all - unlabeled2))))
+  print("recon={recon_mse}")
+  let f_train = joint1_.m0(x_train2)
+  let f_val = joint1_.m0(x_val2)
+  let f_test = joint1_.m0(x_test2)
+  let head = Net5(seed=4)
+  let head_optimizer = adam(head, lr=0.01)
+  var best_val_acc = -1.0
+  var best_epoch = 0
+  var test_acc_at_best = 0.0
+  var wait = 0
+  let n_train = rows(f_train)
+  for epoch2 in 1..61 {
+    let order2 = randperm(n_train, seed=epoch2 + 6000)
+    for i3_ in 0..n_train / 20 {
+      let start2 = i3_ * 20
+      let idx2 = order2[start2:start2 + 20]
+      let loss2 = cross_entropy(head(f_train[idx2]), y_train[idx2])
+      step(head_optimizer, loss2)
+    }
+    let val_acc = accuracy(head(f_val), y_val)
+    let test_acc = accuracy(head(f_test), y_test)
+    if val_acc > best_val_acc {
+      best_val_acc = val_acc
+      best_epoch = epoch2
+      test_acc_at_best = test_acc
+      wait = 0
+    } else {
+      wait = wait + 1
+      if wait >= 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("best_val_acc={best_val_acc}")
+  print("test_acc={test_acc_at_best}")
+}
+model Net1 {
+  l0: Linear(20 -> 32)
+  l2: Linear(32 -> 8)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Net2 {
+  l0: Linear(8 -> 32)
+  l2: Linear(32 -> 20)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Joint3 {
+  m0: Net1
+  m1: Net2
+}
+model Net5 {
+  l0: Linear(8 -> 4)
+  fn forward(self, x) { self.l0(x) }
+}

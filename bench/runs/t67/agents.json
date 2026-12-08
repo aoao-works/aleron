@@ -1,0 +1,13 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core (1,566 tokens): reshape -1, for over a list",
+ "kata/tune": {
+  "tokens": 48296,
+  "seconds": 44.9
+ },
+ "py/tune": {
+  "tokens": 46002,
+  "seconds": 46.0
+ }
+}

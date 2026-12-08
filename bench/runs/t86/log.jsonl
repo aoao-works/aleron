@@ -1,0 +1,4 @@
+{"ts": 1796657251.563333, "trial": "t86", "lang": "kpy", "task": "holdout", "n": 1, "chars": 1699, "lines": 64, "codes": [], "seconds": 2.88, "grade": "test_acc=0.95 (need >= 0.85), best_epoch=5.0 (required)", "outcome": "pass"}
+{"ts": 1796657264.622412, "trial": "t86", "lang": "kpy", "task": "vit", "n": 1, "chars": 2837, "lines": 103, "codes": [], "seconds": 4.8, "grade": "test_acc=0.98 (need >= 0.9), patch_check=2625.36 (correct)", "outcome": "pass"}
+{"ts": 1796657278.4558659, "trial": "t86", "lang": "kpy", "task": "tune", "n": 1, "chars": 2191, "lines": 75, "codes": [], "seconds": 3.64, "grade": "test_acc=0.74 (need >= 0.75), lr=0.03 (0.03 or 0.003), epochs=2.0 (1..40)", "outcome": "wrong_output"}
+{"ts": 1796657302.2115119, "trial": "t86", "lang": "kpy", "task": "tune", "n": 2, "chars": 2191, "lines": 75, "codes": [], "seconds": 3.56, "grade": "test_acc=0.783333 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=35.0 (1..40)", "outcome": "pass"}

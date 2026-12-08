@@ -1,0 +1,2 @@
+{"ts": 1796444506.0198715, "trial": "t11-target-broadcast", "lang": "py", "task": "regression", "n": 1, "chars": 370, "lines": 8, "seconds": 11.54, "grade": "mse=0.008223023265600204 (need < 0.02)", "outcome": "pass"}
+{"ts": 1796444519.623847, "trial": "t11-target-broadcast", "lang": "kata", "task": "regression", "n": 1, "chars": 316, "lines": 11, "codes": [], "seconds": 20.15, "grade": "mse=0.00993227 (need < 0.02)", "outcome": "pass"}

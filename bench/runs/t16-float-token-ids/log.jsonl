@@ -1,0 +1,1 @@
+{"ts": 1796445526.831863, "trial": "t16-float-token-ids", "lang": "py", "task": "seqcls", "n": 1, "chars": 992, "lines": 33, "seconds": 11.62, "grade": "test_acc=1.0 (need >= 0.95)", "outcome": "pass"}

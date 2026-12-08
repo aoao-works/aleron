@@ -1,0 +1,21 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "full (3,908 tokens)",
+ "py/reviews": {
+  "tokens": 45601,
+  "seconds": 44.3
+ },
+ "kata/reviews": {
+  "tokens": 57940,
+  "seconds": 64.4
+ },
+ "py/holdout": {
+  "tokens": 44386,
+  "seconds": 39.1
+ },
+ "kata/holdout": {
+  "tokens": 50494,
+  "seconds": 33.1
+ }
+}

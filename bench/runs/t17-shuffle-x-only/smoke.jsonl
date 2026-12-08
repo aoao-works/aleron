@@ -1,0 +1,2 @@
+{"ts": 1796447145.9243965, "trial": "t17-shuffle-x-only", "task": "tabular", "drop": null, "rc": 0, "seconds": 7.98, "nan": false, "warning": false, "traceback": false}
+{"ts": 1796447158.529006, "trial": "t17-shuffle-x-only", "task": "tabular", "drop": null, "rc": 0, "seconds": 8.03, "nan": false, "warning": false, "traceback": false}

@@ -1,0 +1,4 @@
+{"ts": 1796444821.642399, "trial": "t14-target-broadcast", "lang": "kata", "task": "regression", "n": 1, "chars": 329, "lines": 11, "codes": ["E0301", "E0301"], "outcome": "static_error"}
+{"ts": 1796444818.9903896, "trial": "t14-target-broadcast", "lang": "py", "task": "regression", "n": 1, "chars": 380, "lines": 8, "seconds": 14.63, "grade": "mse=9.813444137573242 (need < 0.02)", "outcome": "wrong_output"}
+{"ts": 1796444842.6588788, "trial": "t14-target-broadcast", "lang": "kata", "task": "regression", "n": 2, "chars": 318, "lines": 11, "codes": [], "seconds": 18.41, "grade": "mse=0.00993227 (need < 0.02)", "outcome": "pass"}
+{"ts": 1796444848.4310796, "trial": "t14-target-broadcast", "lang": "py", "task": "regression", "n": 2, "chars": 372, "lines": 8, "seconds": 22.63, "grade": "mse=0.008223023265600204 (need < 0.02)", "outcome": "pass"}

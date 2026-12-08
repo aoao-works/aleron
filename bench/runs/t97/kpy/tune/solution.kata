@@ -1,0 +1,70 @@
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let x = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((x, y))
+}
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, x, y) {
+  let pred = argmax(model_(x), dim=1)
+  let hits = item(sum(cast(pred == y, i64)))
+  float(hits) / float(rows(x))
+}
+fn train_epoch(model_, opt, x, y) {
+  let n = rows(x)
+  let order = randperm(n, seed=2000)
+  for i1_ in 0..n / 32 {
+    let start = i1_ * 32
+    let idx = order[start:start + 32]
+    let loss = cross_entropy(model_(x[idx]), y[idx])
+    step(opt, loss)
+  }
+}
+fn main() {
+  let (x_train, y_train) = load("train.csv")?
+  let (x_test, y_test) = load("test.csv")?
+  let mean_ = mean(x_train, dim=0)
+  let std_ = std(x_train, dim=0)
+  let x_train2 = (x_train - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  let X_train = x_train2
+  let Y_train = cast(y_train, i64)
+  let X_test = x_test2
+  let Y_test = cast(y_test, i64)
+  let X_fit = X_train[:480]
+  let Y_fit = Y_train[:480]
+  let X_val = X_train[480:]
+  let Y_val = Y_train[480:]
+  var best_lr = 0.03
+  var best_epochs = 1
+  var best_val = -1.0
+  for lr in [0.03, 0.003] {
+    let model_ = make_model()
+    let opt = adam(model_, lr=lr)
+    for epoch in 0..40 {
+      train_epoch(model_, opt, X_fit, Y_fit)
+      let acc = accuracy_(model_, X_val, Y_val)
+      if acc > best_val {
+        best_val = acc
+        best_lr = lr
+        best_epochs = epoch + 1
+      }
+    }
+  }
+  let final_model = make_model()
+  let final_opt = adam(final_model, lr=best_lr)
+  for epoch2 in 0..best_epochs {
+    train_epoch(final_model, final_opt, X_train, Y_train)
+  }
+  let test_acc = accuracy_(final_model, X_test, Y_test)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

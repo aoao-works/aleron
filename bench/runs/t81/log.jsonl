@@ -1,0 +1,3 @@
+{"ts": 1796650291.7344778, "trial": "t81", "lang": "py", "task": "tune", "n": 1, "chars": 3093, "lines": 107, "seconds": 7.42, "grade": "test_acc=0.6933 (need >= 0.75), lr=0.03 (0.03 or 0.003), epochs=34.0 (1..40)", "outcome": "wrong_output"}
+{"ts": 1796650297.0664227, "trial": "t81", "lang": "kata", "task": "tune", "n": 1, "chars": 1497, "lines": 59, "codes": [], "seconds": 4.02, "grade": "test_acc=0.773333 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=17.0 (1..40)", "outcome": "pass"}
+{"ts": 1796650315.2339451, "trial": "t81", "lang": "py", "task": "tune", "n": 2, "chars": 3359, "lines": 109, "seconds": 7.18, "grade": "test_acc=0.78 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=12.0 (1..40)", "outcome": "pass"}

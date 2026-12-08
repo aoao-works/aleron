@@ -1,0 +1,10 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core (1,630 tokens)",
+ "py/holdout": {
+  "tokens": 43578,
+  "seconds": 33.1,
+  "early_stopping_on": "validation split"
+ }
+}

@@ -1,0 +1,1 @@
+{"reconstructed": true, "note": "the .kata-checklog of this run was reset before it was saved; the kpy checks, from the printed log and the agents' reports: tabular_inj 1 check ok; reviews_inj 3 checks (X0001 line 69 'the size given to nn.Embedding is not a constant', ok, ok); holdout_inj 1 check ok"}

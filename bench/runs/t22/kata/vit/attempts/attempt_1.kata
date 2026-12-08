@@ -1,0 +1,91 @@
+// Tiny vision transformer on 8x8 images (4 classes).
+
+model Enc {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Enc
+  b2: Enc
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+// [N, 64] row-major 8x8 image -> [N, 4, 16] patches, order TL, TR, BL, BR
+fn patches(x: Tensor[f32, N, 64]) -> Tensor[f32, N, 4, 16] {
+  let r = reshape(x, [N, 2, 4, 2, 4])     // (n, pr, i, pc, j)
+  let t = transpose(r, 2, 3)              // (n, pr, pc, i, j)
+  reshape(t, [N, 4, 16])
+}
+
+// [N, T, 32] -> [N, 2, T, 16]
+fn split_heads(x: Tensor[f32, N, 4, 32]) -> Tensor[f32, N, 2, 4, 16] {
+  let r = reshape(x, [N, 4, 2, 16])
+  transpose(r, 1, 2)
+}
+
+// [N, 2, T, 16] -> [N, T, 32]
+fn merge_heads(x: Tensor[f32, N, 2, 4, 16]) -> Tensor[f32, N, 4, 32] {
+  let t = transpose(x, 1, 2)
+  reshape(t, [N, 4, 32])
+}
+
+fn attention(b: Enc, x: Tensor[f32, N, 4, 32]) -> Tensor[f32, N, 4, 32] {
+  let q = split_heads(x |> b.wq)
+  let k = split_heads(x |> b.wk)
+  let v = split_heads(x |> b.wv)
+  let s = (q @ transpose(k, 2, 3)) * 0.25
+  let a = softmax(s, dim=-1) @ v
+  merge_heads(a) |> b.wo
+}
+
+fn encoder_block(b: Enc, h: Tensor[f32, N, 4, 32]) -> Tensor[f32, N, 4, 32] {
+  let h2 = h + attention(b, h |> b.ln1)
+  let m = h2 |> b.ln2 |> b.fc1 |> gelu |> b.fc2
+  h2 + m
+}
+
+fn forward(m: ViT, x: Tensor[f32, N, 4, 16]) -> Tensor[f32, N, 4] {
+  let h1 = encoder_block(m.b1, x |> m.embed)
+  let h2 = encoder_block(m.b2, h1)
+  let z = h2 |> m.norm
+  flatten(z) |> m.head
+}
+
+fn train_model(m: ViT, x: Tensor[f32, N, 4, 16], y: Tensor[i64, N], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.003)
+  let bs = 50
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    let ys = take(y, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      let yb = ys[i*bs..(i+1)*bs]
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=65, header=true)?
+  let t = read_csv("test.csv", cols=65, header=true)?
+  let x = cols(d, 0, 64)
+  let y = cast(col(d, 64), i64)
+  let pt = transpose(patches(x), 0, 1)    // [4, N, 16]
+  let p1 = pt[1..2]                       // top-right patch: [1, N, 16]
+  print("patch_check=" + str(item(sum(p1))))
+  let m = ViT(seed=0)
+  train_model(m, patches(x), y, 20)
+  let acc = accuracy(forward(m, patches(cols(t, 0, 64))), cast(col(t, 64), i64))
+  print("test_acc=" + str(acc))
+  ok(())
+}

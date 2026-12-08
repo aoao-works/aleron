@@ -1,0 +1,76 @@
+const HEADS = 2
+const TOK = 4
+
+model Attn {
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  fn forward(self, h) {
+    let q = reshape(self.wq(h), [-1, 4, 2, 16]) |> transpose(1, 2)
+    let k = reshape(self.wk(h), [-1, 4, 2, 16]) |> transpose(1, 2)
+    let v = reshape(self.wv(h), [-1, 4, 2, 16]) |> transpose(1, 2)
+    let scores = (q @ transpose(k, 2, 3)) / 4.0
+    let a = softmax(scores, dim=-1)
+    let o = transpose(a @ v, 1, 2)
+    self.wo(reshape(o, [-1, 4, 32]))
+  }
+}
+
+model Block {
+  ln1: LayerNorm(32)
+  attn: Attn
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let a = h + self.attn(self.ln1(h))
+    a + self.fc2(gelu(self.fc1(self.ln2(a))))
+  }
+}
+
+model Net {
+  emb: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, x) {
+    let h = self.b2(self.b1(self.emb(x)))
+    self.head(reshape(self.ln(h), [-1, 128]))
+  }
+}
+
+fn split(d) {
+  (cols(d, 0, 64), cast(col(d, 64), i64))
+}
+
+fn tokens(x) {
+  let img = reshape(x, [-1, 8, 8])
+  let p0 = reshape(img[:, 0:4, 0:4], [-1, 1, 16])
+  let p1 = reshape(img[:, 0:4, 4:8], [-1, 1, 16])
+  let p2 = reshape(img[:, 4:8, 0:4], [-1, 1, 16])
+  let p3 = reshape(img[:, 4:8, 4:8], [-1, 1, 16])
+  concat([p0, p1, p2, p3], dim=1)
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=50, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=65, header=true)?)
+  let (xte, yte) = split(read_csv("test.csv", cols=65, header=true)?)
+  let img = reshape(x, [-1, 8, 8])
+  print("patch_check={item(sum(img[:, 0:4, 4:8]))}")
+  let xt = tokens(x)
+  let xs = tokens(xte)
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, xt, y, e)
+  }
+  print("test_acc={accuracy(m(xs), yte)}")
+}

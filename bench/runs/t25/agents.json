@@ -1,0 +1,11 @@
+{
+ "model": "opus",
+ "kata/fusion_mf": {
+  "tokens": 51564,
+  "seconds": 41.0
+ },
+ "py/fusion_mf": {
+  "tokens": 46742,
+  "seconds": 37.0
+ }
+}

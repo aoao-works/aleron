@@ -1,0 +1,5 @@
+{"model": "haiku",
+ "py/pipeline": {"tokens": 40691, "seconds": 11.7}, "kata/pipeline": {"tokens": 44394, "seconds": 20.4},
+ "py/ae": {"tokens": 41030, "seconds": 19.5}, "kata/ae": {"tokens": 44823, "seconds": 27.5},
+ "py/refactor": {"tokens": 43421, "seconds": 25.8}, "kata/refactor": {"tokens": 46631, "seconds": 33.4},
+ "py/attn": {"tokens": 41248, "seconds": 24.8}, "kata/attn": {"tokens": 46440, "seconds": 30.5}}

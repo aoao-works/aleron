@@ -1,0 +1,4 @@
+{"ts": 1796444819.6829689, "trial": "t13-late-type-error", "lang": "kata", "task": "mlp", "n": 1, "chars": 443, "lines": 17, "codes": ["E0201"], "outcome": "static_error"}
+{"ts": 1796444819.6798294, "trial": "t13-late-type-error", "lang": "py", "task": "mlp", "n": 1, "chars": 423, "lines": 10, "seconds": 18.62, "error": "    print(\"acc=\" + (m(X).argmax(1) == y).float().mean().item())\n          ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nTypeError: can only concatenate str (not \"float\") to str", "outcome": "runtime_error"}
+{"ts": 1796444847.169399, "trial": "t13-late-type-error", "lang": "kata", "task": "mlp", "n": 2, "chars": 448, "lines": 17, "codes": [], "seconds": 23.86, "grade": "acc=1.0 (need >= 0.95)", "outcome": "pass"}
+{"ts": 1796444854.267787, "trial": "t13-late-type-error", "lang": "py", "task": "mlp", "n": 2, "chars": 428, "lines": 10, "seconds": 22.32, "grade": "acc=1.0 (need >= 0.95)", "outcome": "pass"}

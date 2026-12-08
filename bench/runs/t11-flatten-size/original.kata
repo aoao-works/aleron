@@ -1,0 +1,19 @@
+model CNN {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 16, k=3)
+  pool: MaxPool2d(2)
+  fc: Linear(16*4*4 -> 4)
+}
+fn forward(m: CNN, x: Tensor[f32, B, 1, 16, 16]) -> Tensor[f32, B, 4] {
+  x |> m.c1 |> relu |> m.pool |> m.c2 |> relu |> m.pool |> flatten |> m.fc
+}
+fn main() uses {io, train} {
+  let x = randn([64, 1, 16, 16], seed=1)
+  let y = argmax(flatten(x) @ randn([256, 4], seed=2), dim=1)
+  let m = CNN(seed=0)
+  let opt = adam(m, lr=0.01)
+  for i in 0..200 {
+    step(opt, cross_entropy(forward(m, x), y))
+  }
+  print("acc=" + str(accuracy(forward(m, x), y)))
+}

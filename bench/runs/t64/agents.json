@@ -1,0 +1,13 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core (1,508 tokens), checker names topics",
+ "kata/tune": {
+  "tokens": 52080,
+  "seconds": 43.5
+ },
+ "py/vit": {
+  "tokens": 44410,
+  "seconds": 33.5
+ }
+}

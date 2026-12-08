@@ -1,0 +1,40 @@
+model CNN {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 16, k=3, pad=1)
+  pool: MaxPool2d(2)
+  fc: Linear(16*2*2 -> 4)
+}
+
+fn forward(m: CNN, x: Tensor[f32, B, 1, 8, 8]) -> Tensor[f32, B, 4] {
+  x |> m.c1 |> relu |> m.pool |> m.c2 |> relu |> m.pool |> flatten |> m.fc
+}
+
+fn images(d: Tensor[f32, R, 65]) -> Tensor[f32, R, 1, 8, 8] {
+  reshape(cols(d, 0, 64), [R, 1, 8, 8])
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=65, header=true) {
+    ok(tr) => match read_csv("test.csv", cols=65, header=true) {
+      ok(te) => {
+        let x = images(tr)
+        let y = cast(col(tr, 64), i64)
+        let n = rows(tr)
+        let m = CNN(seed=0)
+        let opt = adam(m, lr=0.01)
+        let bs = 64
+        for e in 0..15 {
+          let p = randperm(n, seed=e)
+          let xs = take(x, p)
+          let ys = take(y, p)
+          for i in 0..n / bs {
+            step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+          }
+        }
+        print("test_acc=" + str(accuracy(forward(m, images(te)), cast(col(te, 64), i64))))
+      }
+      err(e) => print("error: " + e)
+    }
+    err(e) => print("error: " + e)
+  }
+}

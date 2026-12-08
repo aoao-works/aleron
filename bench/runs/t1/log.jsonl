@@ -1,0 +1,12 @@
+{"ts": 1796439736.8574142, "trial": "t1", "lang": "py", "task": "api", "n": 1, "chars": 1008, "lines": 42, "seconds": 0.27, "grade": "expected lines ['alice: 12', 'bob: error', 'carol: 7'], got ['alice: 12', 'bob: error', 'carol: 7']", "outcome": "pass"}
+{"ts": 1796439733.2606742, "trial": "t1", "lang": "kata", "task": "api", "n": 1, "chars": 351, "lines": 16, "codes": [], "seconds": 4.46, "grade": "expected lines ['alice: 12', 'bob: error', 'carol: 7'], got ['alice: 12', 'bob: error', 'carol: 7']", "outcome": "pass"}
+{"ts": 1796439732.3220484, "trial": "t1", "lang": "py", "task": "regression", "n": 1, "chars": 448, "lines": 22, "seconds": 6.69, "grade": "mse=0.008223023265600204 (need < 0.02)", "outcome": "pass"}
+{"ts": 1796439733.5103362, "trial": "t1", "lang": "kata", "task": "mlp", "n": 1, "chars": 527, "lines": 21, "codes": [], "seconds": 8.82, "grade": "acc=1.0 (need >= 0.95)", "outcome": "pass"}
+{"ts": 1796439733.8475378, "trial": "t1", "lang": "py", "task": "mlp", "n": 1, "chars": 699, "lines": 26, "seconds": 9.03, "grade": "acc=1.0 (need >= 0.95)", "outcome": "pass"}
+{"ts": 1796439734.849359, "trial": "t1", "lang": "kata", "task": "regression", "n": 1, "chars": 535, "lines": 22, "codes": [], "seconds": 9.19, "grade": "mse=0.00993227 (need < 0.02)", "outcome": "pass"}
+{"ts": 1796439734.3097532, "trial": "t1", "lang": "py", "task": "cnn", "n": 1, "chars": 778, "lines": 33, "seconds": 10.35, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796439735.2884185, "trial": "t1", "lang": "py", "task": "textcls", "n": 1, "chars": 1174, "lines": 46, "seconds": 9.82, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796439735.1233625, "trial": "t1", "lang": "kata", "task": "textcls", "n": 1, "chars": 632, "lines": 23, "codes": [], "seconds": 10.1, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796439735.8832688, "trial": "t1", "lang": "kata", "task": "cnn", "n": 1, "chars": 721, "lines": 24, "codes": [], "seconds": 10.67, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796439736.1442268, "trial": "t1", "lang": "kata", "task": "edit", "n": 1, "chars": 724, "lines": 27, "codes": [], "seconds": 11.28, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796439736.5821521, "trial": "t1", "lang": "py", "task": "edit", "n": 1, "chars": 1230, "lines": 45, "seconds": 11.23, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}

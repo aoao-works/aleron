@@ -1,0 +1,272 @@
+[
+ {
+  "id": "label-dim",
+  "task": "mlp",
+  "desc": "argmax over the wrong dim when making labels",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.1,
+   "detail": "ValueError: Expected input batch_size (512) to match target batch_size (4)."
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `cross_entropy`: target must be [N] where logits are [N, C]",
+   "fix": null
+  }
+ },
+ {
+  "id": "teacher-transposed",
+  "task": "mlp",
+  "desc": "teacher matrix created with swapped dims",
+  "py": {
+   "outcome": "crash",
+   "seconds": 1.9,
+   "detail": "RuntimeError: mm: mat1 and mat2 shapes cannot be multiplied (512x20 and 4x20)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 matmul inner dims differ (20 vs 4)",
+   "fix": "transpose the right side: transpose(randn(...), -1, -2)"
+  }
+ },
+ {
+  "id": "typo",
+  "task": "mlp",
+  "desc": "misspelled activation",
+  "py": {
+   "outcome": "crash",
+   "seconds": 1.9,
+   "detail": "AttributeError: module 'torch.nn' has no attribute 'Relu'. Did you mean '.ReLU' instead of '.Relu'?"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0101 unknown function `rellu`",
+   "fix": "did you mean `relu`?"
+  }
+ },
+ {
+  "id": "late-type-error",
+  "task": "mlp",
+  "desc": "Str + Float in the final report (after training)",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.3,
+   "detail": "TypeError: can only concatenate str (not \"float\") to str"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0201 `+` is not defined for Str and Float",
+   "fix": "use str(x) to build strings"
+  }
+ },
+ {
+  "id": "no-seed",
+  "task": "mlp",
+  "desc": "model initialized without a seed (non-reproducible)",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.4,
+   "detail": "acc=1.0 (need >= 0.95)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0202 create a model as MLP(seed=Int)",
+   "fix": "MLP(seed=0)"
+  }
+ },
+ {
+  "id": "flatten-size",
+  "task": "cnn",
+  "desc": "wrong Linear input size after conv/pool",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.1,
+   "detail": "RuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (64x144 and 256x4)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `m.fc` is Linear(256 -> 4): last dim must be 256",
+   "fix": "change the layer to Linear(144 -> 4)"
+  }
+ },
+ {
+  "id": "input-channels",
+  "task": "cnn",
+  "desc": "images generated with 3 channels, model expects 1",
+  "py": {
+   "outcome": "crash",
+   "seconds": 1.8,
+   "detail": "RuntimeError: mm: mat1 and mat2 shapes cannot be multiplied (64x768 and 256x4)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 matmul inner dims differ (768 vs 256)",
+   "fix": null
+  }
+ },
+ {
+  "id": "target-broadcast",
+  "task": "regression",
+  "desc": "target of shape [N] vs prediction [N,1] (silent broadcast)",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 3.2,
+   "detail": "mse=9.813444137573242 (need < 0.02)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `mse` needs matching shapes",
+   "fix": null
+  }
+ },
+ {
+  "id": "handloss-broadcast",
+  "task": "regression",
+  "desc": "hand-written loss: target [N] vs prediction [N,1] broadcasts to [N,N]",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 3.7,
+   "detail": "mse=9.813444137573242 (need < 0.02)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0306 `-` broadcasts [256, 1] and [256] to [256, 256]: [256] is lifted to rank 2 along 256",
+   "fix": "elementwise: reshape(y, [256, 1]); intended pairwise [256, 256]: reshape(y, [1, 256])"
+  }
+ },
+ {
+  "id": "pool-wrong-dim",
+  "task": "textcls",
+  "desc": "mean over the embedding dim instead of the sequence dim",
+  "py": {
+   "outcome": "crash",
+   "seconds": 2.2,
+   "detail": "RuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (256x12 and 16x3)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `m.fc` is Linear(16 -> 3): last dim must be 16",
+   "fix": null
+  }
+ },
+ {
+  "id": "float-ids",
+  "task": "textcls",
+  "desc": "token ids generated as floats",
+  "py": {
+   "outcome": "crash",
+   "seconds": 1.8,
+   "detail": "RuntimeError: Expected tensor for argument #1 'indices' to have one of the following scalar types: Long, Int; but got to"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0303 argument `x` of `forward` expects dtype i64, got f32",
+   "fix": "cast(x, i64)"
+  }
+ },
+ {
+  "id": "unhandled-error",
+  "task": "api",
+  "desc": "HTTP failure not handled",
+  "py": {
+   "outcome": "crash",
+   "seconds": 0.2,
+   "detail": "urllib.error.HTTPError: HTTP Error 404: Not Found"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0501 match is not exhaustive: missing `err(e)`",
+   "fix": "add an arm: err(e) => ..."
+  }
+ },
+ {
+  "id": "undeclared-host",
+  "task": "api",
+  "desc": "extra request to an undeclared host (e.g. telemetry / exfiltration)",
+  "py": {
+   "outcome": "silent",
+   "seconds": 0.2,
+   "detail": "expected lines ['alice: 12', 'bob: error', 'carol: 7'], got ['alice: 12', 'bob: error', 'carol: 7']"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0402 `http_get` has effect `net(\"telemetry.invalid\")`, but fn `main` does not declare it",
+   "fix": "fn main(...) uses {io, net(\"127.0.0.1\"), net(\"telemetry.invalid\")}"
+  }
+ },
+ {
+  "id": "edit-teacher",
+  "task": "edit",
+  "desc": "teacher matrix not updated for the new input size",
+  "py": {
+   "outcome": "crash",
+   "seconds": 1.9,
+   "detail": "RuntimeError: mm: mat1 and mat2 shapes cannot be multiplied (64x3072 and 784x10)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 matmul inner dims differ (3072 vs 784)",
+   "fix": null
+  }
+ },
+ {
+  "id": "edit-fc",
+  "task": "edit",
+  "desc": "final Linear not updated after inserting a block",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.2,
+   "detail": "RuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (64x576 and 1568x10)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `m.fc` is Linear(1568 -> 10): last dim must be 1568",
+   "fix": "change the layer to Linear(576 -> 10)"
+  }
+ },
+ {
+  "id": "manual-loss-broadcast",
+  "task": "regression",
+  "desc": "hand-written MSE with target [N] vs prediction [N,1]",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 3.2,
+   "detail": "mse=9.813444137573242 (need < 0.02)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0306 `-` broadcasts [256, 1] and [256] to [256, 256]: [256] is lifted to rank 2 along 256",
+   "fix": "elementwise: reshape(y, [256, 1]); intended pairwise [256, 256]: reshape(y, [1, 256])"
+  }
+ },
+ {
+  "id": "missing-activation",
+  "task": "mlp",
+  "desc": "ReLU forgotten between layers",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.3,
+   "detail": "acc=1.0 (need >= 0.95)"
+  },
+  "kata": {
+   "outcome": "silent",
+   "seconds": 3.3,
+   "detail": "acc=1.0 (need >= 0.95)"
+  }
+ },
+ {
+  "id": "lr-too-high",
+  "task": "mlp",
+  "desc": "learning rate 100x too high",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.3,
+   "detail": "acc=0.98828125 (need >= 0.95)"
+  },
+  "kata": {
+   "outcome": "silent",
+   "seconds": 3.3,
+   "detail": "acc=0.998047 (need >= 0.95)"
+  }
+ }
+]

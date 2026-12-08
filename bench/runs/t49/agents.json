@@ -1,0 +1,7 @@
+{
+ "model": "haiku",
+ "kata/vit": {
+  "tokens": 54293,
+  "seconds": 47.3
+ }
+}

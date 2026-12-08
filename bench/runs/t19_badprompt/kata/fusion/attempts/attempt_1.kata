@@ -1,0 +1,102 @@
+// Image + tabular fusion classifier: 12x12 images, 6 tabular features, 5 classes.
+
+model ImgBranch {
+  conv1: Conv2d(1 -> 8, k=3, pad=1)
+  conv2: Conv2d(8 -> 32, k=3, pad=1)
+  pool: MaxPool2d(2)
+  fc: Linear(32*3*3 -> 48)
+}
+
+model TabBranch {
+  fc1: Linear(6 -> 32)
+  fc2: Linear(32 -> 16)
+}
+
+model Fusion {
+  img: ImgBranch
+  tab: TabBranch
+  img_proj: Linear(48 -> 64)
+  tab_proj: Linear(16 -> 64)
+  head: Linear(64 -> 5)
+}
+
+fn image_features(b: ImgBranch, x: Tensor[f32, B, 1, 12, 12]) -> Tensor[f32, B, 48] {
+  x |> b.conv1 |> relu |> b.pool |> b.conv2 |> relu |> b.pool |> flatten |> b.fc |> relu
+}
+
+fn tab_features(t: TabBranch, x: Tensor[f32, B, 6]) -> Tensor[f32, B, 16] {
+  x |> t.fc1 |> relu |> t.fc2 |> relu
+}
+
+fn forward(m: Fusion, img: Tensor[f32, B, 1, 12, 12], tab: Tensor[f32, B, 6]) -> Tensor[f32, B, 5] {
+  let hi = image_features(m.img, img) |> m.img_proj
+  let ht = tab_features(m.tab, tab) |> m.tab_proj
+  relu(hi + ht) |> m.head
+}
+
+fn train_epoch(opt: Optim[Fusion], m: Fusion, img: Tensor[f32, N, 1, 12, 12], tab: Tensor[f32, N, 6], y: Tensor[i64, N], e: Int) -> Float uses {train} {
+  let bs = 40
+  let p = randperm(N, seed=e)
+  let xi = take(img, p)
+  let xt = take(tab, p)
+  let ys = take(y, p)
+  let nb = N / bs
+  var total = 0.0
+  for i in 0..nb {
+    let logits = forward(m, xi[i*bs..(i+1)*bs], xt[i*bs..(i+1)*bs])
+    total = total + step(opt, cross_entropy(logits, ys[i*bs..(i+1)*bs]))
+  }
+  total / float(nb)
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=151, header=true)?
+  let v = read_csv("val.csv", cols=151, header=true)?
+  let t = read_csv("test.csv", cols=151, header=true)?
+  let n = rows(d)
+  let nv = rows(v)
+  let nt = rows(t)
+
+  let img = reshape(cols(d, 0, 144), [n, 1, 12, 12])
+  let tab = cols(d, 144, 150)
+  let y = cast(col(d, 150), i64)
+
+  let mu = mean(tab, dim=0)
+  let sd = sqrt(mean((tab - mu) * (tab - mu), dim=0)) + 0.000001
+  let tabn = (tab - mu) / sd
+
+  let v_img = reshape(cols(v, 0, 144), [nv, 1, 12, 12])
+  let v_tab = (cols(v, 144, 150) - mu) / sd
+  let v_y = cast(col(v, 150), i64)
+
+  let t_img = reshape(cols(t, 0, 144), [nt, 1, 12, 12])
+  let t_tab = (cols(t, 144, 150) - mu) / sd
+  let t_y = cast(col(t, 150), i64)
+
+  let m = Fusion(seed=0)
+  let opt = adam(m, lr=0.005)
+
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..40 {
+    let loss = train_epoch(opt, m, img, tabn, y, e)
+    let val_acc = accuracy(forward(m, v_img, v_tab), v_y)
+    print("epoch=" + str(e) + " loss=" + str(loss) + " val_acc=" + str(val_acc))
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = e
+      best_test = accuracy(forward(m, t_img, t_tab), t_y)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 4 {
+      break
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(best_test))
+  ok(())
+}

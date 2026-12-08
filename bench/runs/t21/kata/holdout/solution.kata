@@ -1,0 +1,67 @@
+// Early stopping on training accuracy (no validation file), patience 5.
+// Kata cannot snapshot weights, so phase 1 finds best_epoch and phase 2
+// retrains deterministically (same seeds) for best_epoch + 1 epochs.
+
+model MLP {
+  fc1: Linear(8 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 8]) -> Tensor[f32, N, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn train_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, 8], y: Tensor[i64, N], e: Int) uses {train} {
+  let bs = 32
+  let p = randperm(N, seed=e)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  for i in 0..N / bs {
+    let xb = xs[i*bs..(i+1)*bs]
+    let yb = ys[i*bs..(i+1)*bs]
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=9, header=true)?
+  let t = read_csv("test.csv", cols=9, header=true)?
+  let x0 = cols(d, 0, 8)
+  let mu = mean(x0, dim=0)
+  let sd = sqrt(mean((x0 - mu) * (x0 - mu), dim=0)) + 0.000001
+  let x = (x0 - mu) / sd
+  let y = cast(col(d, 8), i64)
+  let xt = (cols(t, 0, 8) - mu) / sd
+  let yt = cast(col(t, 8), i64)
+
+  // Phase 1: find the best epoch by training accuracy with patience 5.
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_epoch = 0
+  var bad = 0
+  for e in 0..50 {
+    train_epoch(m, opt, x, y, e)
+    let acc = accuracy(forward(m, x), y)
+    if acc > best {
+      best = acc
+      best_epoch = e
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad == 5 {
+        break
+      }
+    }
+  }
+
+  // Phase 2: retrain identically up to and including best_epoch.
+  let m2 = MLP(seed=0)
+  let opt2 = adam(m2, lr=0.01)
+  for e in 0..best_epoch + 1 {
+    train_epoch(m2, opt2, x, y, e)
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(accuracy(forward(m2, xt), yt)))
+  ok(())
+}

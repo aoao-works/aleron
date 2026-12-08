@@ -1,0 +1,4 @@
+{"ts": 1796642128.811054, "trial": "t57", "lang": "py", "task": "vit", "n": 1, "chars": 3654, "lines": 128, "seconds": 5.62, "grade": "test_acc=0.955 (need >= 0.9), patch_check=2625.36084 (correct)", "outcome": "pass"}
+{"ts": 1796642135.4179292, "trial": "t57", "lang": "kata", "task": "holdout", "n": 1, "chars": 1441, "lines": 59, "codes": [], "seconds": 2.12, "grade": "test_acc=0.94 (need >= 0.85), best_epoch=3.0 (required)", "outcome": "pass"}
+{"ts": 1796642142.7546632, "trial": "t57", "lang": "kata", "task": "reviews", "n": 1, "chars": 2221, "lines": 94, "helpers": ["text.py"], "codes": [], "seconds": 2.89, "grade": "test_acc=0.84 (need >= 0.78), reload_diff=0.0 (need <= 1e-6), model file saved=True", "outcome": "pass"}
+{"ts": 1796642148.8351808, "trial": "t57", "lang": "kata", "task": "vit", "n": 1, "chars": 2483, "lines": 96, "codes": [], "seconds": 3.72, "grade": "test_acc=0.955 (need >= 0.9), patch_check=2625.36 (correct)", "outcome": "pass"}

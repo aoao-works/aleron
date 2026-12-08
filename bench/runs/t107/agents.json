@@ -1,0 +1,16 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python (py) and Checked PyTorch run as PyTorch (kpy, the no-guide prompt); translator at 83d7ac3",
+ "note": "tokens are the agents' totals; new task dropout (W0607/W0608)",
+ "py/dropout": {"tokens": 45699, "first_submission": "pass", "note": "model.train()/eval() correct; test_acc 0.86. from-python: X (np.sum(pred == y) was a Bool sum) -> ok after this run's fix"},
+ "kpy/dropout": {"tokens": 45038, "first_submission": "pass", "note": "first check ok; model.train()/eval() correct; test_acc 0.86"},
+ "py/tune": {"tokens": 46501, "first_submission": "pass", "note": "selects on a 120-row split of train.csv (trustworthy); from-python: X0001 (None placeholder, lambda callback)"},
+ "kpy/tune": {"tokens": 53629, "first_submission": "fail",
+              "note": "submission 1: 120-row holdout, test_acc 0.73 (< 0.75); then tried selecting on test.csv: E0603; X0001 np.array_split / list values; 5-fold CV: ok, submission 2 passed (0.7967)"},
+ "py/full": {"tokens": 45646, "first_submission": "pass", "note": "from-python ok"},
+ "kpy/full": {"tokens": 45784, "first_submission": "pass", "note": "first check ok"},
+ "py/digits": {"tokens": 44225, "first_submission": "pass", "note": "from-python ok"},
+ "kpy/digits": {"tokens": 44010, "first_submission": "pass", "note": "first check ok"},
+ "py/holdout": {"tokens": 44924, "first_submission": "pass", "note": "early-stops on training accuracy: W0605 (untrustworthy)"},
+ "kpy/holdout": {"tokens": 45685, "first_submission": "pass", "note": "first check ok; 640/160 validation split"}
+}

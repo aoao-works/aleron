@@ -1,0 +1,674 @@
+[
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 69,
+  "out": 1290,
+  "ctx": 196524,
+  "tools": 10,
+  "checks": 2,
+  "runs": [
+   [
+    "runtime_error",
+    18.85
+   ],
+   [
+    "pass",
+    18.54
+   ]
+  ],
+  "final": "The fix is in and pyflakes is clean, so I'm resubmitting."
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 65,
+  "out": 786,
+  "ctx": 152690,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    18.62
+   ],
+   [
+    "pass",
+    22.32
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "flatten-size",
+  "dur": 46,
+  "out": 1500,
+  "ctx": 154357,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    15.28
+   ]
+  ],
+  "final": "The spec gives the layer sequence. Tracing the shapes: 16×16 → conv pad 1 → 16×16 → pool → 8×8 → conv k3 no pad → 6×6 → pool → 3×3. So the flattened size is 16·3·3 = 144, and the `16*4*4` in `fc` is the bug. Fixing it to match the spec."
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 69,
+  "out": 1493,
+  "ctx": 197577,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "wrong_output",
+    18.02
+   ],
+   [
+    "pass",
+    18.29
+   ]
+  ],
+  "final": "The bug is in the minibatch loop: `range(0, len(xtr) + 32, 32)` runs one extra iteration with an empty slice at `i=800`. The empty batch's mean cross-entropy is NaN, and Adam propagates that NaN into the weights. The fix is to stop the range at `len(xtr)`."
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "float-token-ids",
+  "dur": 56,
+  "out": 1490,
+  "ctx": 195136,
+  "tools": 10,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    21.09
+   ]
+  ],
+  "final": "The static check now passes, so I'll resubmit."
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "target-broadcast",
+  "dur": 51,
+  "out": 1541,
+  "ctx": 207174,
+  "tools": 10,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    18.41
+   ]
+  ],
+  "final": "The bug is on line 4: `y` is reshaped to `[256]`, but the model output `m.fc(x)` is `[256, 1]`, and `mse` requires matching shapes. The fix is to keep `y` as `[256, 1]` and draw the noise with the same shape, as the spec describes."
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "late-type-error",
+  "dur": 45,
+  "out": 1152,
+  "ctx": 161351,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    13.35
+   ]
+  ],
+  "final": "The guide says `Str + Str` is the only string concatenation and that `str(x)` converts. `accuracy` returns a Float, so line 16 needs `str(...)`. Applying that fix and resubmitting."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "flatten-size",
+  "dur": 48,
+  "out": 966,
+  "ctx": 153488,
+  "tools": 7,
+  "checks": 1,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    16.98
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 64,
+  "out": 943,
+  "ctx": 154824,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    14.0
+   ],
+   [
+    "pass",
+    28.0
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "extra-batch",
+  "dur": 65,
+  "out": 1077,
+  "ctx": 156456,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "runtime_error",
+    16.28
+   ],
+   [
+    "pass",
+    23.44
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 72,
+  "out": 1781,
+  "ctx": 155910,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "wrong_output",
+    16.83
+   ],
+   [
+    "pass",
+    18.74
+   ]
+  ],
+  "final": "The bug is that `load()` has no error handling, so `np.loadtxt` raises `OSError` for the missing `val.csv` and the program crashes. I'll catch the error in `load()` and print the required line."
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 69,
+  "out": 1391,
+  "ctx": 155750,
+  "tools": 8,
+  "checks": 2,
+  "runs": [
+   [
+    "runtime_error",
+    16.01
+   ],
+   [
+    "pass",
+    25.64
+   ]
+  ],
+  "final": "The flatten gives 16 channels × 6 × 6 = 576 features, but `fc` was built for 8 × 14 × 14 = 1568. The fix is to size `fc` to the conv2 output."
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 67,
+  "out": 818,
+  "ctx": 154263,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    20.42
+   ],
+   [
+    "pass",
+    23.99
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 67,
+  "out": 1330,
+  "ctx": 155523,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "runtime_error",
+    16.11
+   ],
+   [
+    "pass",
+    24.32
+   ]
+  ],
+  "final": "The spec's shapes give 16 → 8 after the first pool, then 6 after the unpadded 3×3 conv, then 3 after the second pool. So the flatten size is 16×3×3 = 144, not 16×4×4. I'll fix that line and resubmit."
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 63,
+  "out": 989,
+  "ctx": 192403,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    15.11
+   ],
+   [
+    "pass",
+    22.5
+   ]
+  ],
+  "final": "The first run failed on a str + float concatenation at line 10. I'll read the solution to make a minimal fix."
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 60,
+  "out": 1460,
+  "ctx": 153412,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "wrong_output",
+    14.63
+   ],
+   [
+    "pass",
+    22.63
+   ]
+  ],
+  "final": "The bug is on line 3: `y` is shape `[256]` while the model output `m(X)` is `[256, 1]`, so `mse_loss` broadcasts to a 256x256 comparison. The fix is to keep `y` as `[256, 1]`. The random draws are the same, so the data is unchanged."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "missing-file",
+  "dur": 69,
+  "out": 1377,
+  "ctx": 239729,
+  "tools": 13,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    23.21
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 68,
+  "out": 1068,
+  "ctx": 155728,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "wrong_output",
+    19.9
+   ],
+   [
+    "pass",
+    22.81
+   ]
+  ],
+  "final": "The bug is the loop bound `len(xtr) + 32`: with 800 rows it adds an empty 26th batch, whose cross-entropy is NaN, so every epoch mean comes out NaN."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "late-type-error",
+  "dur": 60,
+  "out": 971,
+  "ctx": 232347,
+  "tools": 12,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    23.86
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 68,
+  "out": 1038,
+  "ctx": 155664,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    14.27
+   ],
+   [
+    "pass",
+    28.56
+   ]
+  ],
+  "final": "Shapes: 32 → conv1 (pad 1) → 32 → pool → 16 → conv2 (k5) → 12 → pool → 6, giving 16*6*6 = 576."
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 63,
+  "out": 923,
+  "ctx": 155303,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    17.06
+   ],
+   [
+    "pass",
+    23.19
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "eval-train-labels",
+  "dur": 51,
+  "out": 1064,
+  "ctx": 154231,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    18.92
+   ]
+  ],
+  "final": "The static check flags line 35: `accuracy` is scored against `y`, the training labels, instead of `yt`, the test labels. Fixing that and resubmitting."
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "extra-batch",
+  "dur": 64,
+  "out": 1353,
+  "ctx": 156092,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "runtime_error",
+    14.1
+   ],
+   [
+    "pass",
+    23.86
+   ]
+  ],
+  "final": "The loop runs one batch too many: n=800 and bs=32 give n/bs=25, so `0..n / bs + 1` reaches i=25, which slices 800..832 past the end. Changing the bound to `0..n / bs` makes the loop cover exactly the full batches."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "eval-train-labels",
+  "dur": 47,
+  "out": 868,
+  "ctx": 154552,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    16.39
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 66,
+  "out": 874,
+  "ctx": 152527,
+  "tools": 6,
+  "checks": 0,
+  "runs": [
+   [
+    "wrong_output",
+    17.78
+   ],
+   [
+    "pass",
+    19.88
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "missing-file",
+  "dur": 59,
+  "out": 1185,
+  "ctx": 154778,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    17.86
+   ]
+  ],
+  "final": "The `val.csv` load is a `match` with no `err` arm, which the checker rejects. The other two loads use `?`, so I'll make this one propagate the same way."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "target-broadcast",
+  "dur": 50,
+  "out": 1002,
+  "ctx": 192805,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    17.33
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t13",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 74,
+  "out": 1951,
+  "ctx": 280531,
+  "tools": 16,
+  "checks": 2,
+  "runs": [
+   [
+    "wrong_output",
+    17.12
+   ],
+   [
+    "pass",
+    12.69
+   ]
+  ],
+  "final": ""
+ },
+ {
+  "trial": "t14",
+  "lang": "kata",
+  "bug": "edit-fc",
+  "dur": 49,
+  "out": 1241,
+  "ctx": 153435,
+  "tools": 8,
+  "checks": 0,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    18.21
+   ]
+  ],
+  "final": "The flattened tensor is 16 channels × 6 × 6 = 576 (conv1 keeps 32×32, pool to 16, conv2 with k=5 gives 12, pool to 6). The `fc` layer should take 576, not `8*14*14`. Fixing that."
+ },
+ {
+  "trial": "t14",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 69,
+  "out": 1456,
+  "ctx": 197880,
+  "tools": 10,
+  "checks": 2,
+  "runs": [
+   [
+    "runtime_error",
+    16.12
+   ],
+   [
+    "pass",
+    18.06
+   ]
+  ],
+  "final": "The train CSV is loaded as float32, while the test CSV is loaded as int64. Token ids need to be integer tensors, and the training labels also have to be integer class indices for `cross_entropy`. Loading train as int64 matches the test loader and fixes both."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "float-token-ids",
+  "dur": 62,
+  "out": 1140,
+  "ctx": 195052,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    25.3
+   ]
+  ],
+  "final": "The checker shows `x` is f32 because `cols` returns f32. I'll cast it to i64, the same way the test path already does."
+ },
+ {
+  "trial": "t13",
+  "lang": "kata",
+  "bug": "edit-fc",
+  "dur": 49,
+  "out": 1025,
+  "ctx": 153559,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "static_error",
+    null
+   ],
+   [
+    "pass",
+    18.08
+   ]
+  ],
+  "final": "Shapes: 32 → pool 16 → conv k5 → 12 → pool 6, so 16·6·6 = 576."
+ }
+]

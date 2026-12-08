@@ -1,0 +1,59 @@
+const N_FEAT = 10
+const BATCH = 32
+const HOLD = 480                     // training rows used to choose lr and epochs; the rest validates
+
+model MLP {
+  fc1: Linear(N_FEAT -> 128)
+  fc2: Linear(128 -> 3)
+  fn forward(self, x) {
+    x |> self.fc1 |> relu |> self.fc2
+  }
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=11, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=11, header=true)?)
+  let (xs, ys) = shuffle((x, y), seed=0)
+  let trx = xs[:HOLD]
+  let tr_y = ys[:HOLD]
+  let vax = xs[HOLD:]
+  let va_y = ys[HOLD:]
+  let mu = mean(trx, dim=0)
+  let sd = std(trx, dim=0) + 0.000001
+  var best = -1.0
+  var best_lr = 0.0
+  var best_e = 0
+  for lr in [0.03, 0.003] {
+    let m = MLP(seed=0)
+    let opt = adam(m, lr=lr)
+    for e in 1..41 {
+      train_epoch(m, opt, (trx - mu) / sd, tr_y, e)
+      let acc = accuracy(m((vax - mu) / sd), va_y)
+      if acc > best {
+        best = acc
+        best_lr = lr
+        best_e = e
+      }
+    }
+  }
+  let mu2 = mean(x, dim=0)
+  let sd2 = std(x, dim=0) + 0.000001
+  let fm = MLP(seed=0)
+  let fopt = adam(fm, lr=best_lr)
+  for e in 1..best_e + 1 {
+    train_epoch(fm, fopt, (x - mu2) / sd2, y, e)
+  }
+  print("lr={best_lr}")
+  print("epochs={best_e}")
+  print("test_acc={accuracy(fm((xt - mu2) / sd2), yt)}")
+}

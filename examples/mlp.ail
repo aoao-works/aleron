@@ -1,0 +1,35 @@
+// A two-layer MLP trained on synthetic data for 3-class classification
+model MLP {
+  fc1: Linear(16 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+// Labels from a random "teacher" linear map (pure: the seed is an argument)
+fn make_labels(x: Tensor[f32, N, 16], seed: Int) -> Tensor[i64, N] {
+  let w = randn([16, 3], seed=seed)
+  argmax(x @ w, dim=1)
+}
+
+fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float uses {io, train} {
+  let opt = adam(m, lr=0.01)
+  var last = 0.0
+  for e in 0..epochs {
+    last = step(opt, cross_entropy(forward(m, x), y))
+    if e % 50 == 0 {
+      print("epoch", e, "loss", last, "acc", accuracy(forward(m, x), y))
+    }
+  }
+  last
+}
+
+fn main() uses {io, train} {
+  let x = randn([512, 16], seed=1)
+  let y = make_labels(x, 2)
+  let m = MLP(seed=0)
+  let loss = fit(m, x, y, 300)
+  print("final loss", loss, "acc", accuracy(forward(m, x), y))
+}

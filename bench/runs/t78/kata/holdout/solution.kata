@@ -1,0 +1,61 @@
+const N_FEAT = 8
+const BATCH = 32
+const PATIENCE = 5
+const MAX_EPOCHS = 50
+
+model MLP {
+  fc1: Linear(N_FEAT -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m, x) {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=9, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=9, header=true)?)
+  let (xa, ya) = shuffle((x, y), seed=0)
+  let xtr = xa[:640]
+  let ytr = ya[:640]
+  let xva = xa[640:]
+  let yva = ya[640:]
+  let mu = mean(xtr, dim=0)
+  let sd = std(xtr, dim=0) + 0.000001
+  let xs = (xtr - mu) / sd
+  let xv = (xva - mu) / sd
+  let xts = (xt - mu) / sd
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.01)
+  var best = -1.0
+  var best_e = 0
+  var bad = 0
+  var best_m = copy(m)
+  for e in 0..MAX_EPOCHS {
+    train_epoch(m, opt, xs, ytr, e)
+    let acc = accuracy(forward(m, xv), yva)
+    if acc > best {
+      best = acc
+      best_e = e
+      bad = 0
+      best_m = copy(m)
+    } else {
+      bad = bad + 1
+    }
+    if bad >= PATIENCE {
+      break
+    }
+  }
+  print("best_epoch={best_e}")
+  print("test_acc={accuracy(forward(best_m, xts), yt)}")
+}

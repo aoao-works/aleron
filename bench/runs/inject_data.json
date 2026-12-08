@@ -1,0 +1,168 @@
+[
+ {
+  "id": "label-as-feature",
+  "task": "tabular",
+  "desc": "feature columns slice includes the label column",
+  "py": {
+   "outcome": "crash",
+   "seconds": 2.6,
+   "detail": "RuntimeError: The size of tensor a (8) must match the size of tensor b (9) at non-singleton dimension 1"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 cannot broadcast [?2, 8] - [9] (dim 8 vs 9)",
+   "fix": null
+  }
+ },
+ {
+  "id": "stats-wrong-dim",
+  "task": "tabular",
+  "desc": "standardization mean taken over features instead of rows",
+  "py": {
+   "outcome": "crash",
+   "seconds": 2.1,
+   "detail": "RuntimeError: The size of tensor a (8) must match the size of tensor b (800) at non-singleton dimension 1"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 cannot broadcast [?1, 8] - [?1] (dim 8 vs ?1)",
+   "fix": null
+  }
+ },
+ {
+  "id": "batch-off-by-one",
+  "task": "tabular",
+  "desc": "label batch one row longer than the input batch",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.5,
+   "detail": "ValueError: Expected input batch_size (32) to match target batch_size (33)."
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `cross_entropy`: target must be [N] where logits are [N, C]",
+   "fix": null
+  }
+ },
+ {
+  "id": "extra-batch",
+  "task": "tabular",
+  "desc": "loop runs one batch past the end of the data",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 5.7,
+   "detail": "test_acc=0.925 (need >= 0.85), epoch lines=0 (need 30)"
+  },
+  "kata": {
+   "outcome": "crash",
+   "seconds": 3.5,
+   "detail": "  hint: a slice or index is outside the data: check the loop bounds against rows(x)"
+  }
+ },
+ {
+  "id": "eval-train-labels",
+  "task": "tabular",
+  "desc": "test predictions compared with the training labels (after training)",
+  "py": {
+   "outcome": "crash",
+   "seconds": 4.0,
+   "detail": "RuntimeError: The size of tensor a (200) must match the size of tensor b (800) at non-singleton dimension 0"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 `accuracy`: target must be [N] where logits are [N, C]",
+   "fix": null
+  }
+ },
+ {
+  "id": "pixels-with-label",
+  "task": "digits",
+  "desc": "label column included when reshaping pixels into images",
+  "py": {
+   "outcome": "crash",
+   "seconds": 2.3,
+   "detail": "RuntimeError: shape '[-1, 1, 8, 8]' is invalid for input of size 39000"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0301 reshape must keep the element count",
+   "fix": null
+  }
+ },
+ {
+  "id": "float-token-ids",
+  "task": "seqcls",
+  "desc": "token ids left as floats",
+  "py": {
+   "outcome": "crash",
+   "seconds": 3.5,
+   "detail": "RuntimeError: Expected tensor for argument #1 'indices' to have one of the following scalar types: Long, Int; but got to"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0303 argument `x` of `forward` expects dtype i64, got f32",
+   "fix": "cast(xs[..], i64)"
+  }
+ },
+ {
+  "id": "missing-file-unhandled",
+  "task": "full",
+  "desc": "file read failure not handled (val.csv missing)",
+  "py": {
+   "outcome": "crash",
+   "seconds": 2.1,
+   "detail": "val.csv missing: FileNotFoundError: val.csv not found."
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0501 match is not exhaustive: missing `err(e)`",
+   "fix": "add an arm: err(e) => ..."
+  }
+ },
+ {
+  "id": "shuffle-x-only",
+  "task": "tabular",
+  "desc": "inputs shuffled but labels taken in the original order",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 3.9,
+   "detail": "test_acc=0.44 (need >= 0.85), epoch lines=30 (need 30), loss 1.0783 -> 1.0469 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0604 rows of `forward(...)` and `y[..]` are in different orders: shuffled by randperm at line 26 vs original order, so examples are paired with the wrong targets",
+   "fix": "apply the same permutation to inputs and targets: take(x, p) and take(y, p)"
+  }
+ },
+ {
+  "id": "test-own-stats",
+  "task": "tabular",
+  "desc": "test set standardized with its own statistics",
+  "py": {
+   "outcome": "silent",
+   "seconds": 4.0,
+   "detail": "test_acc=0.91 (need >= 0.85), epoch lines=30 (need 30), loss 0.6291 -> 0.1286 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0602 `-` transforms data with a statistic of the test set (mean(..., dim=0) of test data at line 19): the test set must be preprocessed exactly like the training set",
+   "fix": "compute mean/std on the training data and reuse them: (x_test - mu_train) / sd_train"
+  }
+ },
+ {
+  "id": "report-last-epoch",
+  "task": "full",
+  "desc": "test accuracy of the last epoch reported instead of the best",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.5,
+   "detail": "run 2 (val.csv missing): needs a stdout line starting with `error: cannot read val.csv`, no traceback, no training; got "
+  },
+  "kata": {
+   "outcome": "warned",
+   "detail": "W0606 this test score uses the model as it is after the last epoch, but the loop selected a best epoch (line 44): the reported model is not the selected one",
+   "fix": "keep the selected weights: var best_m = copy(m) before the loop, best_m = copy(m) on a new best, and evaluate best_m (or record the test score when validation improves)",
+   "run": "pass"
+  }
+ }
+]

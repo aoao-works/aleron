@@ -1,0 +1,4 @@
+{"ts": 1796444820.1383197, "trial": "t14-flatten-size", "lang": "kata", "task": "cnn", "n": 1, "chars": 576, "lines": 19, "codes": ["E0301"], "outcome": "static_error"}
+{"ts": 1796444820.180016, "trial": "t14-flatten-size", "lang": "py", "task": "cnn", "n": 1, "chars": 563, "lines": 9, "seconds": 16.11, "error": "    return F.linear(input, self.weight, self.bias)\n           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (64x144 and 256x4)", "outcome": "runtime_error"}
+{"ts": 1796444839.5581162, "trial": "t14-flatten-size", "lang": "kata", "task": "cnn", "n": 2, "chars": 576, "lines": 19, "codes": [], "seconds": 15.28, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796444854.2961774, "trial": "t14-flatten-size", "lang": "py", "task": "cnn", "n": 2, "chars": 563, "lines": 9, "seconds": 24.32, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}

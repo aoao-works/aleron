@@ -1,0 +1,16 @@
+{
+ "py/cnn": 4.59,
+ "kata/cnn": 4.17,
+ "py/edit": 4.38,
+ "kata/edit": 4.35,
+ "py/full": 3.14,
+ "kata/full": 4.1,
+ "py/mlp": 4.49,
+ "kata/mlp": 4.41,
+ "py/regression": 4.11,
+ "kata/regression": 4.22,
+ "py/seqcls": 4.73,
+ "kata/seqcls": 3.37,
+ "py/tabular": 3.23,
+ "kata/tabular": 3.29
+}

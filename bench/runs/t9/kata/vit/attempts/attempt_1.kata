@@ -1,0 +1,91 @@
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+fn patches(x: Tensor[f32, B, 64]) -> Tensor[f32, B, 4, 16] {
+  // index = (4*pr + r)*8 + 4*pc + c  ->  [B, pr, r, pc, c]
+  let t = reshape(x, [B, 2, 4, 2, 4])
+  reshape(transpose(t, 2, 3), [B, 4, 16])
+}
+
+fn split_heads(t: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 2, 4, 16] {
+  transpose(reshape(t, [B, 4, 2, 16]), 1, 2)
+}
+
+fn attn(blk: Block, h: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 4, 32] {
+  let q = split_heads(blk.wq(h))
+  let k = split_heads(blk.wk(h))
+  let v = split_heads(blk.wv(h))
+  let scores = (q @ transpose(k, 2, 3)) / 4.0
+  let a = softmax(scores, dim=-1)
+  let o = a @ v
+  let merged = reshape(transpose(o, 1, 2), [B, 4, 32])
+  blk.wo(merged)
+}
+
+fn mlp(blk: Block, h: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 4, 32] {
+  h |> blk.fc1 |> gelu |> blk.fc2
+}
+
+fn block(blk: Block, h: Tensor[f32, B, 4, 32]) -> Tensor[f32, B, 4, 32] {
+  let h1 = h + attn(blk, blk.ln1(h))
+  h1 + mlp(blk, blk.ln2(h1))
+}
+
+fn forward(m: ViT, x: Tensor[f32, B, 64]) -> Tensor[f32, B, 4] {
+  let h0 = m.embed(patches(x))
+  let h2 = block(m.b2, block(m.b1, h0))
+  h2 |> m.lnf |> flatten |> m.head
+}
+
+fn train(m: ViT, x: Tensor[f32, N, 64], y: Tensor[i64, N], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.003)
+  let bs = 50
+  for e in 0..epochs {
+    let p = randperm(N, seed=e + 100)
+    let xs = take(x, p)
+    let ys = take(y, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, cross_entropy(forward(m, xb), ys[i*bs..(i+1)*bs]))
+    }
+  }
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=65, header=true) {
+    ok(d) => {
+      match read_csv("test.csv", cols=65, header=true) {
+        ok(t) => {
+          let x = cols(d, 0, 64)
+          let y = cast(col(d, 64), i64)
+          let xt = cols(t, 0, 64)
+          let yt = cast(col(t, 64), i64)
+          let tok = patches(x)
+          let p1 = transpose(tok, 0, 1)[1..2]
+          print("patch_check=" + str(item(sum(p1))))
+          let m = ViT(seed=0)
+          train(m, x, y, 20)
+          print("test_acc=" + str(accuracy(forward(m, xt), yt)))
+        }
+        err(e) => print("error: " + e)
+      }
+    }
+    err(e) => print("error: " + e)
+  }
+}

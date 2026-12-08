@@ -1,0 +1,2 @@
+{"ts": 1796658819.7514632, "trial": "t92", "lang": "kpy", "task": "holdout", "n": 1, "chars": 1964, "lines": 78, "codes": [], "seconds": 3.51, "grade": "test_acc=0.95 (need >= 0.85), best_epoch=5.0 (required)", "outcome": "pass"}
+{"ts": 1796658864.5993266, "trial": "t92", "lang": "kpy", "task": "tune", "n": 1, "chars": 2628, "lines": 102, "codes": [], "seconds": 3.64, "grade": "test_acc=0.786667 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=4.0 (1..40)", "outcome": "pass"}

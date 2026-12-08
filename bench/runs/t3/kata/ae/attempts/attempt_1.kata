@@ -1,0 +1,50 @@
+model Encoder {
+  l1: Linear(32 -> 16)
+  l2: Linear(16 -> 4)
+}
+
+model Decoder {
+  l1: Linear(4 -> 16)
+  l2: Linear(16 -> 32)
+}
+
+model AE {
+  enc: Encoder
+  dec: Decoder
+}
+
+model Head {
+  fc: Linear(4 -> 3)
+}
+
+fn encode(e: Encoder, x: Tensor[f32, N, 32]) -> Tensor[f32, N, 4] {
+  x |> e.l1 |> relu |> e.l2
+}
+
+fn decode(d: Decoder, z: Tensor[f32, N, 4]) -> Tensor[f32, N, 32] {
+  z |> d.l1 |> relu |> d.l2
+}
+
+fn main() uses {io, train} {
+  let z = randn([512, 4], seed=1)
+  let a = randn([4, 32], seed=2)
+  let x = tanh(z @ a)
+  let c = randn([4, 3], seed=3)
+  let y = argmax(z @ c, dim=1)
+
+  let ae = AE(seed=0)
+  let opt1 = adam(ae, lr=0.01)
+  var recon = 0.0
+  for i in 0..500 {
+    recon = step(opt1, mse(decode(ae.dec, encode(ae.enc, x)), x))
+  }
+  let final_recon = item(mse(decode(ae.dec, encode(ae.enc, x)), x))
+  print("recon=" + str(final_recon))
+
+  let h = Head(seed=4)
+  let opt2 = adam(h, lr=0.05)
+  for j in 0..300 {
+    step(opt2, cross_entropy(h.fc(encode(ae.enc, x)), y))
+  }
+  print("acc=" + str(accuracy(h.fc(encode(ae.enc, x)), y)))
+}

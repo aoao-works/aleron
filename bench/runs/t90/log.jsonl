@@ -1,0 +1,2 @@
+{"ts": 1796658362.7580423, "trial": "t90", "lang": "kpy", "task": "holdout", "n": 1, "chars": 1855, "lines": 75, "codes": [], "seconds": 4.03, "grade": "test_acc=0.925 (need >= 0.85), best_epoch=33.0 (required)", "outcome": "pass"}
+{"ts": 1796658376.153456, "trial": "t90", "lang": "kpy", "task": "vit", "n": 1, "chars": 2994, "lines": 102, "codes": [], "seconds": 5.37, "grade": "test_acc=0.965 (need >= 0.9), patch_check=2625.36 (correct)", "outcome": "pass"}

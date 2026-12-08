@@ -1,0 +1,14 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); fusion names bench/starter/fusion.py in both; kpy checks logged in checks.jsonl",
+ "py/tabular": {"tokens": 44012, "output_tokens": 2837, "seconds": 43.6, "first_submission": "pass"},
+ "py/cnn": {"tokens": 41947, "output_tokens": 2176, "seconds": 30.0, "first_submission": "pass"},
+ "py/semi": {"tokens": 45616, "output_tokens": 4615, "seconds": 46.9, "first_submission": "pass"},
+ "py/fusion": {"tokens": 46477, "output_tokens": 3891, "seconds": 39.6, "first_submission": "pass"},
+ "py/tune": {"tokens": 46410, "output_tokens": 5968, "seconds": 68.7, "first_submission": "wrong_output (test_acc 0.723: one 120-row validation split)", "final": "pass (5-fold CV)"},
+ "kpy/tabular": {"tokens": 46473, "output_tokens": 4747, "seconds": 45.8, "first_submission": "pass", "friction": ["rows = [] csv loader (for line in f)"]},
+ "kpy/cnn": {"tokens": 43738, "output_tokens": 3426, "seconds": 38.9, "first_submission": "pass", "friction": ["F.max_pool2d"]},
+ "kpy/semi": {"tokens": 73005, "output_tokens": 24120, "seconds": 139.5, "first_submission": "pass", "friction": ["csv loader in try", "file list/dict", "torch.where", "one optimizer over two modules", "nn.Sequential(encoder, decoder)", "freezing autoencoder[0]", "nn.ModuleList([a, b])", "add_param_group"]},
+ "kpy/fusion": {"tokens": 47399, "output_tokens": 4658, "seconds": 45.9, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 64476, "output_tokens": 16693, "seconds": 188.0, "first_submission": "wrong_output (test_acc 0.737: one 120-row validation split)", "final": "pass (5-fold CV)", "friction": ["history list", "std[std == 0] = 1.0", "np.arange/torch.arange", "boolean mask x[folds != k]"]}
+}

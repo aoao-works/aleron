@@ -1,0 +1,114 @@
+model Enc {
+  fc1: Linear(20 -> 32)
+  fc2: Linear(32 -> 8)
+}
+model Dec {
+  fc1: Linear(8 -> 32)
+  fc2: Linear(32 -> 20)
+}
+model AE {
+  enc: Enc
+  dec: Dec
+}
+model Clf {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(e: Enc, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 8] {
+  x |> e.fc1 |> relu |> e.fc2
+}
+fn decode(d: Dec, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 20] {
+  z |> d.fc1 |> relu |> d.fc2
+}
+fn reconstruct(a: AE, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 20] {
+  decode(a.dec, encode(a.enc, x))
+}
+fn classify(e: Enc, c: Clf, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 4] {
+  encode(e, x) |> c.fc
+}
+
+fn pretrain(a: AE, x: Tensor[f32, N, 20]) uses {train} {
+  let opt = adam(a, lr=0.005)
+  let bs = 100
+  for ep in 0..15 {
+    let p = randperm(N, seed=1000 + ep)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(reconstruct(a, xb), xb))
+    }
+  }
+}
+
+fn finetune(e: Enc, c: Clf,
+            xtr: Tensor[f32, A, 20], ytr: Tensor[i64, A],
+            xva: Tensor[f32, V, 20], yva: Tensor[i64, V],
+            xte: Tensor[f32, T, 20], yte: Tensor[i64, T]) uses {io, train} {
+  let opt = adam(c, lr=0.01)
+  let bs = 20
+  var best = -1.0
+  var best_ep = 0
+  var best_test = 0.0
+  var bad = 0
+  for ep in 0..60 {
+    let p = randperm(A, seed=5000 + ep)
+    let xs = take(xtr, p)
+    let ys = take(ytr, p)
+    for i in 0..A / bs {
+      step(opt, cross_entropy(classify(e, c, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+    }
+    let va = accuracy(classify(e, c, xva), yva)
+    if va > best {
+      best = va
+      best_ep = ep + 1
+      best_test = accuracy(classify(e, c, xte), yte)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  print("best_epoch=" + str(best_ep))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(best_test))
+}
+
+fn run(u: Tensor[f32, U, 20], tr: Tensor[f32, A, 21], va: Tensor[f32, V, 21], te: Tensor[f32, T, 21]) uses {io, train} {
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let xu = (u - mu) / sd
+  let xtr = (cols(tr, 0, 20) - mu) / sd
+  let ytr = cast(col(tr, 20), i64)
+  let xva = (cols(va, 0, 20) - mu) / sd
+  let yva = cast(col(va, 20), i64)
+  let xte = (cols(te, 0, 20) - mu) / sd
+  let yte = cast(col(te, 20), i64)
+  let a = AE(seed=0)
+  pretrain(a, xu)
+  let r = item(mse(reconstruct(a, xu), xu))
+  print("recon=" + str(r))
+  let c = Clf(seed=1)
+  finetune(a.enc, c, xtr, ytr, xva, yva, xte, yte)
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("unlabeled.csv", cols=20, header=true) {
+    err(e) => print("error: cannot read unlabeled.csv (" + e + ")")
+    ok(u) => {
+      match read_csv("train.csv", cols=21, header=true) {
+        err(e1) => print("error: cannot read train.csv (" + e1 + ")")
+        ok(tr) => {
+          match read_csv("val.csv", cols=21, header=true) {
+            err(e2) => print("error: cannot read val.csv (" + e2 + ")")
+            ok(va) => {
+              match read_csv("test.csv", cols=21, header=true) {
+                err(e3) => print("error: cannot read test.csv (" + e3 + ")")
+                ok(te) => run(u, tr, va, te)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

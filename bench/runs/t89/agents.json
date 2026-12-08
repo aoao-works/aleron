@@ -1,0 +1,7 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy)",
+ "kpy/vit": {"tokens": 45817, "output_tokens": 5294, "seconds": 37.2, "first_submission": "pass", "notes": "images = [] -> X0001, switched to np.loadtxt"},
+ "kpy/tune": {"tokens": 47685, "output_tokens": 6542, "seconds": 54.5, "first_submission": "pass", "method": "validation rows, train statistics (trustworthy)"},
+ "kpy/holdout": {"tokens": 47942, "output_tokens": 5659, "seconds": 44.9, "first_submission": "pass", "method": "first draft early-stopped on training accuracy; W0605 through translation made it hold out 160 validation rows (trustworthy)"}
+}

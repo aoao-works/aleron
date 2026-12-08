@@ -1,0 +1,89 @@
+const MAX_EPOCHS = 40
+const BATCH_SIZE = 32
+const N_VAL = 120
+fn load_csv(path) {
+  let raw = read_csv(path, cols=11, header=true)?
+  let data = raw
+  let features = data[:, :10]
+  let labels = cast(data[:, 10], i64)
+  ok((features, labels))
+}
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, features, labels) {
+  let logits = model_(features)
+  let predictions = argmax(logits, dim=1)
+  let correct = cast(predictions == labels, f32)
+  item(mean(correct))
+}
+fn train_one_epoch(model_, optimizer, features, labels) {
+  let n = rows(features)
+  let order = randperm(n, seed=2000)
+  for i1_ in 0..n / 32 {
+    let start = i1_ * 32
+    let idx = order[start:start + BATCH_SIZE]
+    let loss = cross_entropy(model_(features[idx]), labels[idx])
+    step(optimizer, loss)
+  }
+}
+fn best_epoch_for(lr, train_x, train_y, val_x, val_y) {
+  let model_ = make_model()
+  let optimizer = adam(model_, lr=lr)
+  var best_acc = -1.0
+  var best_ep = 1
+  for epoch in 1..MAX_EPOCHS + 1 {
+    train_one_epoch(model_, optimizer, train_x, train_y)
+    let acc = accuracy_(model_, val_x, val_y)
+    if acc > best_acc {
+      best_acc = acc
+      best_ep = epoch
+    }
+  }
+  (best_acc, best_ep)
+}
+fn train_final(lr, epochs, features, labels) {
+  let model_ = make_model()
+  let optimizer = adam(model_, lr=lr)
+  for epoch in 0..epochs {
+    train_one_epoch(model_, optimizer, features, labels)
+  }
+  model_
+}
+fn main() {
+  let (train_x, train_y) = load_csv("train.csv")?
+  let (test_x, test_y) = load_csv("test.csv")?
+  let mean_ = mean(train_x, dim=0)
+  let std_ = std(train_x, dim=0)
+  let train_x2 = (train_x - mean_) / std_
+  let test_x2 = (test_x - mean_) / std_
+  let fit_x = train_x2[:rows(train_x2) - 120]
+  let fit_y = train_y[:rows(train_y) - 120]
+  let val_x = train_x2[rows(train_x2) - 120:]
+  let val_y = train_y[rows(train_y) - 120:]
+  var best_acc = -1.0
+  var best_lr = 0.03
+  var best_epochs = 1
+  let (acc_a, ep_a) = best_epoch_for(0.03, fit_x, fit_y, val_x, val_y)
+  if acc_a > best_acc {
+    best_acc = acc_a
+    best_lr = 0.03
+    best_epochs = ep_a
+  }
+  let (acc_b, ep_b) = best_epoch_for(0.003, fit_x, fit_y, val_x, val_y)
+  if acc_b > best_acc {
+    best_acc = acc_b
+    best_lr = 0.003
+    best_epochs = ep_b
+  }
+  let final_model = train_final(best_lr, best_epochs, train_x2, train_y)
+  let test_acc = accuracy_(final_model, test_x2, test_y)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

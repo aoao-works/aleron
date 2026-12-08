@@ -1,0 +1,3 @@
+{"ts": 1796447135.0547621, "trial": "t18-handloss-broadcast", "lang": "kata", "task": "regression", "n": 1, "chars": 369, "lines": 11, "codes": ["E0306", "E0306", "E0306", "E0306"], "outcome": "static_error"}
+{"ts": 1796447141.1179972, "trial": "t18-handloss-broadcast", "lang": "kata", "task": "regression", "n": 2, "chars": 356, "lines": 11, "codes": [], "seconds": 6.9, "grade": "mse=0.00993227 (need < 0.02)", "outcome": "pass"}
+{"ts": 1796447160.1731253, "trial": "t18-handloss-broadcast", "lang": "py", "task": "regression", "n": 1, "chars": 380, "lines": 8, "seconds": 6.63, "grade": "mse=0.008223023265600204 (need < 0.02)", "outcome": "pass"}

@@ -1,0 +1,68 @@
+model Net {
+  fc1: Linear(6 -> 32)
+  fc2: Linear(32 -> 32)
+  fc3: Linear(32 -> 4)
+}
+
+fn forward(m: Net, x: Tensor[f32, B, 6]) -> Tensor[f32, B, 4] {
+  x |> m.fc1 |> relu |> m.fc2 |> relu |> m.fc3
+}
+
+fn load(path: Str) -> Result[Tensor[f32, ?, 7], Str] uses {fs} {
+  read_csv(path, cols=7, header=true)
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let tr = load("train.csv")?
+  let va = match load("val.csv") {
+    ok(v) => v
+    err(_) => { return err("cannot read val.csv") }
+  }
+  let te = load("test.csv")?
+  let x = cols(tr, 0, 6)
+  let y = cast(col(tr, 6), i64)
+  let mu = mean(x, dim=0)
+  let sd = sqrt(mean((x - mu) * (x - mu), dim=0)) + 0.000001
+  let xn = (x - mu) / sd
+  let xv = (cols(va, 0, 6) - mu) / sd
+  let yv = cast(col(va, 6), i64)
+  let xt = (cols(te, 0, 6) - mu) / sd
+  let yt = cast(col(te, 6), i64)
+  let n = rows(tr)
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.005)
+  let bs = 50
+  var best = -1.0
+  var best_epoch = -1
+  var test_at_best = 0.0
+  var bad = 0
+  for e in 0..40 {
+    let p = randperm(n, seed=e)
+    let xs = take(xn, p)
+    let ys = take(y, p)
+    for i in 0..n / bs {
+      step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+    }
+    let acc = accuracy(forward(m, xv), yv)
+    if acc > best {
+      best = acc
+      best_epoch = e
+      test_at_best = accuracy(forward(m, xt), yt)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 3 { break }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(test_at_best))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

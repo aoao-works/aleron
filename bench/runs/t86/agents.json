@@ -1,0 +1,8 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch, kpy)",
+ "guide": "kata guide pytorch (subset guide, about 900 tokens)",
+ "kpy/vit": {"tokens": 51622, "output_tokens": 9319, "seconds": 57.6, "first_submission": "pass", "notes": "2 checks: E0201 rebinding h after a loop with another shape; W0108 on unused B, T, C = x.shape"},
+ "kpy/tune": {"tokens": 57815, "output_tokens": 13927, "seconds": 95.3, "first_submission": "wrong_output (test_acc 0.74: 120-row validation picked epoch 2)", "final": "pass", "method": "selects on validation rows, train statistics", "notes": "E0201 reassigning model = nn.Sequential(...) in a loop"},
+ "kpy/holdout": {"tokens": 48504, "seconds": 42.9, "first_submission": "pass", "method": "early stopping on validation rows (trustworthy)"}
+}

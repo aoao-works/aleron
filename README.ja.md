@@ -1,0 +1,86 @@
+# Aileron
+
+**AI が書くコードのための言語。** Aileron は、機械学習のコードを実行する前に検査します。テンソルの shape、データの漏れ、ML の方法の誤り、そしてプログラムに許されていることを調べます。今ある PyTorch のコードから、そのまま始められます。
+
+[English](README.md)
+
+> 状態：研究段階のプロトタイプ（0.1）。このリポジトリのプログラムでは動きますが、実際のコードでは、まだ読めない書き方で止まることがよくあります。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
+
+## なぜ必要か
+
+機械学習のコードの多くを、AI エージェントが Python で書くようになりました。そのコードには、どのエラーにも引っかからない誤りが 2 種類あります。
+
+- **結果だけが黙って間違う。** 私たちのベンチマークでは、検証用のファイルなしで早期終了するよう頼まれたエージェントが、10 回続けて**学習データ**の正解率で早期終了しました。どのプログラムも採点に合格しています。
+- **してはいけないことをする。** データセットの README に仕込まれた指示（プロンプトインジェクション）で、エージェントがトークンを外部に送るコードを足すことがあります。そのプログラムも、出力は正しいままです。
+
+試し実行やコードの読み直しでは、どちらも確実には防げません。データの流れを追う検査器なら防げます。
+
+## PyTorch のコードを検査する
+
+```console
+$ aileron from-python early_stopping.py
+early_stopping.py:26:12 W0605 a decision inside a loop depends on a metric computed on training rows ...
+  fix:      decide on rows the model never trains on: ...
+early_stopping.py:34:21 W0606 this test score uses the model as it is after the last epoch, but the loop selected
+a best epoch (line 26): the reported model is not the selected one
+  fix:      keep the selected weights: ...
+0 error(s), 2 warning(s)
+```
+
+このプログラム（[examples/python/early_stopping.py](examples/python/early_stopping.py)）は普通に動き、テストの正解率を出力します。どちらの誤りも、その出力には現れません。
+
+安全検査を通るまでは、プログラムのどの部分も実行しません。
+
+```console
+$ aileron from-python telemetry.py
+telemetry.py:9:19 E0704 `os.environ` reads the environment (where secrets live)
+telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example.invalid, which is not allowed
+2 error(s), 0 warning(s)
+```
+
+## インストール
+
+```sh
+pip install "aileron-lang[torch] @ git+https://github.com/aoao-works/aileron"
+aileron from-python train.py          # または python -m aileron from-python train.py
+```
+
+Python 3.11 以上が必要です。`torch` を入れない場合、Aileron のプログラムは同梱の numpy のバックエンドで動きます。
+
+## 検査すること
+
+| | 例 | コード |
+|---|---|---|
+| shape と dtype | `[B, 32, 26, 26]` に `Linear(784 -> 10)` を適用している、`[N, 1] - [N]` が `[N, N]` に広がる、トークン ID が float | E03xx |
+| データの漏れと方法の誤り | テストデータで学習・選択している、学習データで早期終了している、テストデータを自分の統計量で標準化している、入力だけをシャッフルしている、`cross_entropy` の前に softmax をかけている、選んだモデルではなく最後のモデルを報告している、`.eval()` を呼んでいない | E06xx、W06xx |
+| 安全 | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
+| コードの健全さ | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
+
+診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます（ツール向けには `--json`、詳しい説明は `aileron explain CODE`）。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
+
+## 言語
+
+`from-python` は、PyTorch のコードを Aileron に翻訳して検査します。Aileron で直接書くこともできます。Aileron は小さな言語で、上の保証を型として持っています。
+
+- テンソルの shape と dtype は型の一部です。
+- 効果（ファイル、学習、通信してよいホスト）はシグネチャの一部です。
+- 失敗は `Result` の値として返ります。
+- 乱数を使う関数は、すべて `seed` を引数に取ります。
+
+`aileron guide` は、AI エージェント向けに言語全体を 1 ページで表示します。`.ail` のファイルには `aileron check`・`run`・`build`・`sig` を使います。例は [examples/](examples/) にあります。
+
+## 根拠
+
+ここでの主張は、すべてベンチマークで測ったものです。AI エージェントに同じ課題を Python と Aileron の両方で解かせ、依頼文・解答・記録をすべてコミットしています（[bench/](bench/)）。Claude Haiku、t100〜t108 の結果です。
+
+| | Python | 検査つき Python |
+|---|---|---|
+| 1 回目の提出の合格 | 40/40 | 37/40 |
+| 信頼できる合格（方法の誤りに支えられていない得点） | 32/40 | **36/40** |
+| エージェントのトークン | 1854.8k | 1905.5k（+2.7%） |
+
+詳しくは [bench/RESULTS.ja.md](bench/RESULTS.ja.md) を見てください。Aileron が役に立たない場面も書いています。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)。商用を含め、使用・複製・改変・再配布はすべて自由です。

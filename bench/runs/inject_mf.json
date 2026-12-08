@@ -1,0 +1,15 @@
+{
+ "what": "fusion_mf reference solution with one file reverted to the starter version (stale file)",
+ "kata": {
+  "data":  {"outcome": "static_error", "seconds": 0.1, "errors": 6, "first": "main.kata:25:36 E0301 argument `img` of `train_epoch` has the wrong shape"},
+  "model": {"outcome": "static_error", "seconds": 0.1, "errors": 6, "first": "main.kata:26:38 E0301 argument `img` of `forward` has the wrong shape"},
+  "train": {"outcome": "static_error", "seconds": 0.1, "errors": 4, "first": "main.kata:25:36 E0301 argument `img` of `train_epoch` has the wrong shape"},
+  "main":  {"outcome": "ran", "seconds": 4.7, "note": "no early stopping; grader fails (no best_epoch)"}
+ },
+ "py": {
+  "data":  {"outcome": "runtime_error", "seconds": 3.1, "error": "RuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (40x128 and 288x48)", "note": "raised in model.py; the stale file is data.py"},
+  "model": {"outcome": "runtime_error", "seconds": 3.1, "error": "RuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (40x144 and 64x32)"},
+  "train": {"outcome": "ran", "seconds": 4.3, "note": "BATCH stays 32 (spec says 40); grader passes, test_acc=0.915"},
+  "main":  {"outcome": "ran", "seconds": 4.5, "note": "no early stopping; grader fails (no best_epoch)"}
+ }
+}

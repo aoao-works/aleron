@@ -1,0 +1,4 @@
+{"ts": 1796444821.4214137, "trial": "t13-edit-fc", "lang": "kata", "task": "edit", "n": 1, "chars": 695, "lines": 26, "codes": ["E0301"], "outcome": "static_error"}
+{"ts": 1796444819.3800132, "trial": "t13-edit-fc", "lang": "py", "task": "edit", "n": 1, "chars": 1190, "lines": 45, "seconds": 14.27, "error": "    return F.linear(input, self.weight, self.bias)\n           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: addmm: mat1 and mat2 shapes cannot be multiplied (64x576 and 1568x10)", "outcome": "runtime_error"}
+{"ts": 1796444841.0910327, "trial": "t13-edit-fc", "lang": "kata", "task": "edit", "n": 2, "chars": 694, "lines": 26, "codes": [], "seconds": 18.08, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796444849.0282679, "trial": "t13-edit-fc", "lang": "py", "task": "edit", "n": 2, "chars": 1189, "lines": 45, "seconds": 28.56, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}

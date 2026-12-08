@@ -1,0 +1,2 @@
+{"ts": 1796445512.770425, "trial": "t16-target-broadcast", "task": "regression", "drop": null, "rc": 0, "seconds": 12.03, "nan": false, "warning": true, "traceback": false}
+{"ts": 1796445529.7748647, "trial": "t16-target-broadcast", "task": "regression", "drop": null, "rc": 0, "seconds": 11.37, "nan": false, "warning": false, "traceback": false}

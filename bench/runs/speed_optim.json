@@ -1,0 +1,74 @@
+{
+ "tabular": {
+  "kata_old": 3.39,
+  "kata_old_out": "test_acc=0.92",
+  "kata_new": 2.11,
+  "kata_new_out": "test_acc=0.92",
+  "python": 3.32,
+  "python_out": "test_acc=0.9250"
+ },
+ "digits": {
+  "kata_old": 3.31,
+  "kata_old_out": "test_acc=0.965",
+  "kata_new": 2.05,
+  "kata_new_out": "test_acc=0.965",
+  "python": 3.2,
+  "python_out": "test_acc=0.9750"
+ },
+ "seqcls": {
+  "kata_old": 3.27,
+  "kata_old_out": "test_acc=1",
+  "kata_new": 1.99,
+  "kata_new_out": "test_acc=1",
+  "python": 3.19,
+  "python_out": "test_acc=1.0000"
+ },
+ "full": {
+  "kata_old": 3.19,
+  "kata_old_out": "test_acc=0.87",
+  "kata_new": 1.93,
+  "kata_new_out": "test_acc=0.87",
+  "python": 3.11,
+  "python_out": "test_acc=0.8550"
+ },
+ "fusion": {
+  "kata_old": 3.89,
+  "kata_old_out": "test_acc=0.91",
+  "kata_new": 2.59,
+  "kata_new_out": "test_acc=0.91",
+  "python": 4.01,
+  "python_out": "test_acc=0.9300"
+ },
+ "semi": {
+  "kata_old": 3.32,
+  "kata_old_out": "test_acc=0.783333",
+  "kata_new": 2.05,
+  "kata_new_out": "test_acc=0.783333",
+  "python": 3.24,
+  "python_out": "test_acc=0.7767"
+ },
+ "holdout": {
+  "kata_old": 3.18,
+  "kata_old_out": "test_acc=0.955",
+  "kata_new": 1.88,
+  "kata_new_out": "test_acc=0.955",
+  "python": 3.14,
+  "python_out": "test_acc=0.9449999928474426"
+ },
+ "vit": {
+  "kata_old": 4.32,
+  "kata_old_out": "test_acc=0.955",
+  "kata_new": 2.81,
+  "kata_new_out": "test_acc=0.955",
+  "python": 4.24,
+  "python_out": "test_acc=0.9550"
+ },
+ "fusion_mf": {
+  "kata_old": 3.99,
+  "kata_old_out": "test_acc=0.91",
+  "kata_new": 2.72,
+  "kata_new_out": "test_acc=0.91",
+  "python": 4.08,
+  "python_out": "test_acc=0.9300"
+ }
+}

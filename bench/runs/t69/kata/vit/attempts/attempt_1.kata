@@ -1,0 +1,85 @@
+const N_PIX = 64
+const BATCH = 50
+const EPOCHS = 20
+
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+}
+
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+}
+
+fn split(d) {
+  (cols(d, 0, N_PIX), cast(col(d, N_PIX), i64))
+}
+
+fn patches(x) {
+  // [N, 64] -> [N, 4, 16]; tokens ordered TL, TR, BL, BR
+  let img = reshape(x, [-1, 2, 4, 2, 4])          // (N, py, ry, px, rx)
+  reshape(transpose(img, 2, 3), [-1, 4, 16])      // (N, py, px, ry, rx) -> (N, 4, 16)
+}
+
+fn attn(b, h) {
+  let q = h |> b.wq
+  let k = h |> b.wk
+  let v = h |> b.wv
+  let qh = transpose(reshape(q, [-1, 4, 2, 16]), 1, 2)   // (N, heads, tokens, 16)
+  let kh = transpose(reshape(k, [-1, 4, 2, 16]), 1, 2)
+  let vh = transpose(reshape(v, [-1, 4, 2, 16]), 1, 2)
+  let scores = (qh @ transpose(kh, 2, 3)) / 4.0   // sqrt(16) = 4
+  let s = softmax(scores, dim=-1)
+  let o = transpose(s @ vh, 1, 2)                  // (N, tokens, heads, 16)
+  let flat = reshape(o, [-1, 4, 32])
+  flat |> b.wo
+}
+
+fn mlp(b, h) {
+  h |> b.fc1 |> gelu |> b.fc2
+}
+
+fn block(b, h) {
+  let a = h + attn(b, h |> b.ln1)
+  a + mlp(b, a |> b.ln2)
+}
+
+fn forward(m, x) {
+  let tok = patches(x)
+  let h = tok |> m.embed
+  let h1 = block(m.b1, h)
+  let h2 = block(m.b2, h1)
+  let z = h2 |> m.ln
+  let f = reshape(z, [-1, 128])
+  f |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=65, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=65, header=true)?)
+  let tok = patches(x)
+  let pc = item(sum(tok[:, 1]))
+  print("patch_check={pc}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, x, y, e)
+  }
+  print("test_acc={accuracy(forward(m, xt), yt)}")
+}

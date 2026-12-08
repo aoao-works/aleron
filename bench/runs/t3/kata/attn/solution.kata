@@ -1,0 +1,44 @@
+model AttnNet {
+  emb: Embedding(30 -> 32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln: LayerNorm(32)
+  head: Linear(32 -> 3)
+}
+
+fn split_heads(x: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, 8] {
+  transpose(reshape(x, [B, T, 4, 8]), 1, 2)
+}
+
+fn attn_weights(m: AttnNet, h: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, T] {
+  let q = split_heads(m.wq(h))
+  let k = split_heads(m.wk(h))
+  let scores = (q @ transpose(k, 2, 3)) / 2.8284271247461903
+  softmax(scores, dim=-1)
+}
+
+fn forward(m: AttnNet, x: Tensor[i64, B, T]) -> Tensor[f32, B, 3] {
+  let h = m.emb(x)
+  let w = attn_weights(m, h)
+  let v = split_heads(m.wv(h))
+  let ctx = transpose(w @ v, 1, 2)
+  let merged = reshape(ctx, [B, T, 32])
+  let y = m.ln(m.wo(merged) + h)
+  mean(y, dim=1) |> m.head
+}
+
+fn main() uses {io, train} {
+  let x = randint([256, 10], 0, 30, seed=1)
+  let teacher = AttnNet(seed=10)
+  let student = AttnNet(seed=20)
+  let y = argmax(forward(teacher, x), dim=1)
+  let opt = adam(student, lr=0.01)
+  for i in 0..300 {
+    let loss = step(opt, cross_entropy(forward(student, x), y))
+    if i % 100 == 0 { print("step", i, "loss", loss) }
+  }
+  print("attn_shape=" + shape(attn_weights(student, student.emb(x))))
+  print("acc=" + str(accuracy(forward(student, x), y)))
+}

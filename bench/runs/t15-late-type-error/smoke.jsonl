@@ -1,0 +1,2 @@
+{"ts": 1796445512.449412, "trial": "t15-late-type-error", "task": "mlp", "drop": null, "rc": 1, "seconds": 12.73, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445527.815567, "trial": "t15-late-type-error", "task": "mlp", "drop": null, "rc": 0, "seconds": 11.18, "nan": false, "warning": false, "traceback": false}

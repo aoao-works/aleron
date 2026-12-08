@@ -1,0 +1,2 @@
+{"ts": 1796644836.7506008, "trial": "t76", "lang": "kata", "task": "holdout", "n": 1, "chars": 1311, "lines": 59, "codes": [], "seconds": 2.64, "grade": "test_acc=0.935 (need >= 0.85), best_epoch=3.0 (required)", "outcome": "pass"}
+{"ts": 1796644835.0224838, "trial": "t76", "lang": "py", "task": "holdout", "n": 1, "chars": 2397, "lines": 91, "seconds": 4.63, "grade": "test_acc=0.945 (need >= 0.85), best_epoch=4.0 (required)", "outcome": "pass"}

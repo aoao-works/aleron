@@ -1,0 +1,84 @@
+const BATCH_SIZE = 50
+model Attention {
+  q: Linear(32 -> 32)
+  k: Linear(32 -> 32)
+  v: Linear(32 -> 32)
+  out: Linear(32 -> 32)
+  fn forward(self, h) {
+    let n = rows(h)
+    let q = transpose(reshape(self.q(h), [n, 4, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.k(h), [n, 4, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.v(h), [n, 4, 2, 16]), 1, 2)
+    let scores = q @ transpose(k, -2, -1) / 4.0
+    let weights = softmax(scores, dim=-1)
+    let mixed = weights @ v
+    let mixed2 = reshape(transpose(mixed, 1, 2), [n, 4, 32])
+    self.out(mixed2)
+  }
+}
+model Block {
+  ln1: LayerNorm(32)
+  attn: Attention
+  ln2: LayerNorm(32)
+  mlp_0: Linear(32 -> 64)
+  mlp_2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let h2 = h + self.attn(self.ln1(h))
+    let h3 = h2 + self.mlp_2(gelu(self.mlp_0(self.ln2(h2))))
+    h3
+  }
+}
+model TinyViT {
+  embed: Linear(16 -> 32)
+  block1: Block
+  block2: Block
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, patches) {
+    let n = rows(patches)
+    let h = self.embed(patches)
+    let h2 = self.block1(h)
+    let h3 = self.block2(h2)
+    let h4 = reshape(self.ln(h3), [n, 128])
+    self.head(h4)
+  }
+}
+fn load(path) {
+  let rows_reader = read_csv(path, cols=65, header=true)?
+  let rows_ = rows_reader[:, :64]
+  let labels = cast(rows_reader[:, 64], i64)
+  let x = reshape(rows_, [rows(rows_), 8, 8])
+  let y = cast(labels, i64)
+  ok((x, y))
+}
+fn to_patches(x) {
+  let n = rows(x)
+  let p = transpose(reshape(x, [n, 2, 4, 2, 4]), 2, 3)
+  reshape(p, [n, 4, 16])
+}
+fn main() {
+  let (x_train, y_train) = load("train.csv")?
+  let (x_test, y_test) = load("test.csv")?
+  let patches_train = to_patches(x_train)
+  let patch_sum = item(sum(patches_train[:, 1, :]))
+  print("patch_check={patch_sum}")
+  let patches_test = to_patches(x_test)
+  let model_ = TinyViT(seed=0)
+  let optimizer = adam(model_, lr=0.003)
+  let n_train = rows(patches_train)
+  for epoch in 0..20 {
+    let order = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / 50 {
+      let start = i1_ * 50
+      let idx = order[start:start + BATCH_SIZE]
+      let logits = model_(patches_train[idx])
+      let loss = cross_entropy(logits, y_train[idx])
+      step(optimizer, loss)
+    }
+  }
+  let logits2 = model_(patches_test)
+  let pred = argmax(logits2, dim=1)
+  let correct = item(sum(cast((pred == y_test), i64)))
+  let acc = float(correct) / float(rows(patches_test))
+  print("test_acc={acc}")
+}

@@ -1,0 +1,67 @@
+const MAX_EPOCHS = 40
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let X = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((X, y))
+}
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn run(lr, X_train, y_train, X_val, y_val, X_test, y_test, max_epochs) {
+  let model_ = Net1(seed=0)
+  let opt = adam(model_, lr=lr)
+  let n = rows(X_train)
+  var best_val = -1.0
+  var best_epochs = 0
+  var best_test = 0.0
+  for epoch in 0..max_epochs {
+    let perm = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = perm[start:start + 32]
+      let loss = cross_entropy(model_(X_train[idx]), y_train[idx])
+      step(opt, loss)
+    }
+    let val_acc = accuracy_(model_, X_val, y_val)
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epochs = epoch + 1
+      best_test = accuracy_(model_, X_test, y_test)
+    }
+  }
+  (best_val, best_epochs, best_test)
+}
+fn main() {
+  let (X_all, y_all) = load("train.csv")?
+  let (X_test, y_test) = load("test.csv")?
+  let order = randperm(rows(X_all), seed=3000)
+  let X_all2 = X_all[order]
+  let y_all2 = y_all[order]
+  let mean_ = mean(X_all2, dim=0)
+  let std_ = std(X_all2, dim=0)
+  let X_all3 = (X_all2 - mean_) / std_
+  let X_test2 = (X_test - mean_) / std_
+  let X_train = X_all3[:480]
+  let y_train = y_all2[:480]
+  let X_val = X_all3[480:]
+  let y_val = y_all2[480:]
+  let (val_a, epochs_a, test_a) = run(0.03, X_train, y_train, X_val, y_val, X_test2, y_test, MAX_EPOCHS)
+  let (val_b, epochs_b, test_b) = run(0.003, X_train, y_train, X_val, y_val, X_test2, y_test, MAX_EPOCHS)
+  var best_lr = 0.03
+  var best_epochs = epochs_a
+  var best_test = test_a
+  if val_b > val_a {
+    best_lr = 0.003
+    best_epochs = epochs_b
+    best_test = test_b
+  }
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={best_test}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

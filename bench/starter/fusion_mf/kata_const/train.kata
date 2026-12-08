@@ -1,0 +1,19 @@
+// One epoch of minibatch training.
+use "model.kata"
+
+const BATCH = 32
+
+fn train_epoch(m: FusionNet, opt: Optim[FusionNet], img: Tensor[f32, N, 1, SIDE, SIDE], feat: Tensor[f32, N, N_FEAT],
+               y: Tensor[i64, N], seed: Int) -> Float uses {train} {
+  let p = randperm(N, seed=seed)
+  let xi = take(img, p)
+  let xf = take(feat, p)
+  let ys = take(y, p)
+  var total = 0.0
+  for i in 0..N / BATCH {
+    let a = i * BATCH
+    let b = a + BATCH
+    total = total + step(opt, cross_entropy(forward(m, xi[a..b], xf[a..b]), ys[a..b]))
+  }
+  total / float(N / BATCH)
+}

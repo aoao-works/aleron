@@ -1,0 +1,135 @@
+// Autoencoder pretraining on unlabeled.csv, then a frozen-encoder classifier head.
+
+model AE {
+  e1: Linear(20 -> 32)
+  e2: Linear(32 -> 8)
+  d1: Linear(8 -> 32)
+  d2: Linear(32 -> 20)
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(m: AE, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 8] {
+  x |> m.e1 |> relu |> m.e2
+}
+
+fn decode(m: AE, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 20] {
+  z |> m.d1 |> relu |> m.d2
+}
+
+fn classify(h: Head, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 4] {
+  z |> h.fc
+}
+
+fn pretrain(m: AE, x: Tensor[f32, N, 20], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(decode(m, encode(m, xb)), xb))
+    }
+  }
+}
+
+// One epoch of head training over precomputed (frozen) encoder features.
+fn head_epoch(opt: Optim[Head], h: Head, z: Tensor[f32, M, 8], y: Tensor[i64, M], e: Int) uses {train} {
+  let p = randperm(M, seed=e)
+  let zs = take(z, p)
+  let ys = take(y, p)
+  let bs = 20
+  for i in 0..M / bs {
+    step(opt, cross_entropy(classify(h, zs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+  }
+}
+
+// Early-stopping search on validation accuracy. Returns (best epoch count, best val acc).
+fn search(h: Head, z: Tensor[f32, A, 8], y: Tensor[i64, A], zv: Tensor[f32, B, 8], yv: Tensor[i64, B]) -> (Int, Float) uses {train} {
+  let opt = adam(h, lr=0.01)
+  var best = -1.0
+  var best_e = 0
+  var bad = 0
+  for e in 0..60 {
+    head_epoch(opt, h, z, y, e)
+    let acc = accuracy(classify(h, zv), yv)
+    if acc > best {
+      best = acc
+      best_e = e + 1
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 {
+      break
+    }
+  }
+  (best_e, best)
+}
+
+// Retrain a fresh head for exactly `epochs` epochs (same seeds as search, so it reproduces the best state).
+fn fit(h: Head, z: Tensor[f32, A, 8], y: Tensor[i64, A], epochs: Int) uses {train} {
+  let opt = adam(h, lr=0.01)
+  for e in 0..epochs {
+    head_epoch(opt, h, z, y, e)
+  }
+}
+
+fn load_u(path: Str) -> Result[Tensor[f32, ?, 20], Str] uses {fs} {
+  match read_csv(path, cols=20, header=true) {
+    ok(t) => ok(t)
+    err(_) => err(path)
+  }
+}
+
+fn load_l(path: Str) -> Result[Tensor[f32, ?, 21], Str] uses {fs} {
+  match read_csv(path, cols=21, header=true) {
+    ok(t) => ok(t)
+    err(_) => err(path)
+  }
+}
+
+fn experiment(u: Tensor[f32, U, 20], tr: Tensor[f32, A, 21], va: Tensor[f32, B, 21], te: Tensor[f32, C, 21]) uses {io, train} {
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let xu = (u - mu) / sd
+
+  let ae = AE(seed=0)
+  pretrain(ae, xu, 15)
+  print("recon=" + str(item(mse(decode(ae, encode(ae, xu)), xu))))
+
+  let ztr = encode(ae, (cols(tr, 0, 20) - mu) / sd)
+  let zva = encode(ae, (cols(va, 0, 20) - mu) / sd)
+  let zte = encode(ae, (cols(te, 0, 20) - mu) / sd)
+  let ytr = cast(col(tr, 20), i64)
+  let yva = cast(col(va, 20), i64)
+  let yte = cast(col(te, 20), i64)
+
+  let h1 = Head(seed=0)
+  let (be, bv) = search(h1, ztr, ytr, zva, yva)
+
+  let h2 = Head(seed=0)
+  fit(h2, ztr, ytr, be)
+  print("best_epoch=" + str(be))
+  print("best_val_acc=" + str(bv))
+  print("test_acc=" + str(accuracy(classify(h2, zte), yte)))
+}
+
+fn main() uses {io, fs, train} {
+  match load_u("unlabeled.csv") {
+    err(_) => print("error: cannot read unlabeled.csv")
+    ok(u) => match load_l("train.csv") {
+      err(_) => print("error: cannot read train.csv")
+      ok(tr) => match load_l("val.csv") {
+        err(_) => print("error: cannot read val.csv")
+        ok(va) => match load_l("test.csv") {
+          err(_) => print("error: cannot read test.csv")
+          ok(te) => experiment(u, tr, va, te)
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,86 @@
+model Attention {
+  q: Linear(32 -> 32)
+  k: Linear(32 -> 32)
+  v: Linear(32 -> 32)
+  out: Linear(32 -> 32)
+  fn forward(self, h) {
+    let B = size(h, 0)
+    let T = size(h, 1)
+    let C = size(h, 2)
+    let q = transpose(reshape(self.q(h), [B, T, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.k(h), [B, T, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.v(h), [B, T, 2, 16]), 1, 2)
+    let scores = (q @ transpose(k, 2, 3)) / 4.0
+    let w = softmax(scores, dim=3)
+    let o = reshape(transpose(w @ v, 1, 2), [B, T, C])
+    self.out(o)
+  }
+}
+model Block {
+  ln1: LayerNorm(32)
+  attn: Attention
+  ln2: LayerNorm(32)
+  mlp_0: Linear(32 -> 64)
+  mlp_2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let h2 = h + self.attn(self.ln1(h))
+    let h3 = h2 + self.mlp_2(gelu(self.mlp_0(self.ln2(h2))))
+    h3
+  }
+}
+model ViT {
+  embed: Linear(16 -> 32)
+  blocks_0: Block
+  blocks_1: Block
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, x) {
+    var h = self.embed(x)
+    h = self.blocks_0(h)
+    h = self.blocks_1(h)
+    h = self.norm(h)
+    let B = rows(h)
+    let flat = reshape(h, [B, 128])
+    self.head(flat)
+  }
+}
+fn patches(x) {
+  let N = rows(x)
+  let img = reshape(x, [N, 2, 4, 2, 4])
+  let p = transpose(img, 2, 3)
+  reshape(p, [N, 4, 16])
+}
+fn train(model_, x, y) {
+  let opt = adam(model_, lr=0.003)
+  let n = rows(x)
+  for epoch in 0..20 {
+    let perm = randperm(n, seed=epoch + 1000)
+    for i1_ in 0..n / 50 {
+      let i = i1_ * 50
+      let idx = perm[i:i + 50]
+      let xb = x[idx]
+      let yb = y[idx]
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+  }
+}
+fn accuracy_(model_, x, y) {
+  let logits = model_(x)
+  accuracy(logits, y)
+}
+fn main() {
+  let d = read_csv("train.csv", cols=65, header=true)?
+  let x = d[:, :64]
+  let y = cast(d[:, 64], i64)
+  let d2 = read_csv("test.csv", cols=65, header=true)?
+  let xt = d2[:, :64]
+  let yt = cast(d2[:, 64], i64)
+  let ptr = patches(x)
+  let v2_ = item(sum(ptr[:, 1, :]))
+  print("patch_check={v2_}")
+  let model_ = ViT(seed=1)
+  train(model_, ptr, y)
+  let acc = accuracy_(model_, patches(xt), yt)
+  print("test_acc={acc}")
+}

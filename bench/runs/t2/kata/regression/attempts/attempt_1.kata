@@ -1,0 +1,21 @@
+model Reg {
+  fc: Linear(8 -> 1)
+}
+
+fn forward(m: Reg, x: Tensor[f32, N, 8]) -> Tensor[f32, N, 1] {
+  x |> m.fc
+}
+
+fn main() uses {io, train} {
+  let m = Reg(seed=0)
+  let X = randn([256, 8], seed=1)
+  let w_true = randn([8, 1], seed=2)
+  let noise = randn([256, 1], seed=3) * 0.1
+  let y = X @ w_true + noise
+  let opt = sgd(m, lr=0.05)
+  for i in 0..300 {
+    step(opt, mse(forward(m, X), y))
+  }
+  let final_loss = mse(forward(m, X), y)
+  print("mse=" + str(item(final_loss)))
+}

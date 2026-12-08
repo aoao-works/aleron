@@ -1,0 +1,107 @@
+// Image + tabular fusion classifier.
+// Data: train.csv / val.csv / test.csv, a header line, then per row:
+//   144 pixel columns p0..p143 (a 12x12 image, row-major), 6 tabular features f0..f5, label (0..4).
+
+model ImageBranch {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 32, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(32*3*3 -> 48)
+}
+
+model TabBranch {
+  fc1: Linear(6 -> 32)
+  fc2: Linear(32 -> 16)
+}
+
+model FusionNet {
+  image: ImageBranch
+  tab: TabBranch
+  img_proj: Linear(48 -> 64)
+  tab_proj: Linear(16 -> 64)
+  head: Linear(64 -> 5)
+}
+
+fn image_features(b: ImageBranch, x: Tensor[f32, B, 1, 12, 12]) -> Tensor[f32, B, 48] {
+  x |> b.c1 |> relu |> b.pool |> b.c2 |> relu |> b.pool |> flatten |> b.out |> relu
+}
+
+fn tab_features(b: TabBranch, f: Tensor[f32, B, 6]) -> Tensor[f32, B, 16] {
+  f |> b.fc1 |> relu |> b.fc2 |> relu
+}
+
+fn forward(m: FusionNet, img: Tensor[f32, B, 1, 12, 12], feat: Tensor[f32, B, 6]) -> Tensor[f32, B, 5] {
+  relu(m.img_proj(image_features(m.image, img)) + m.tab_proj(tab_features(m.tab, feat))) |> m.head
+}
+
+fn load(path: Str) -> Result[Tensor[f32, ?, 151], Str] uses {fs} {
+  read_csv(path, cols=151, header=true)
+}
+
+fn images(d: Tensor[f32, R, 151]) -> Tensor[f32, R, 1, 12, 12] {
+  reshape(cols(d, 0, 144), [R, 1, 12, 12])
+}
+
+fn labels(d: Tensor[f32, R, 151]) -> Tensor[i64, R] {
+  cast(col(d, 150), i64)
+}
+
+fn train_epoch(m: FusionNet, opt: Optim[FusionNet], img: Tensor[f32, N, 1, 12, 12], feat: Tensor[f32, N, 6],
+               y: Tensor[i64, N], seed: Int) -> Float uses {train} {
+  let bs = 40
+  let p = randperm(N, seed=seed)
+  let xi = take(img, p)
+  let xf = take(feat, p)
+  let ys = take(y, p)
+  var total = 0.0
+  for i in 0..N / bs {
+    total = total + step(opt, cross_entropy(forward(m, xi[i*bs..(i+1)*bs], xf[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+  }
+  total / float(N / bs)
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let tr = load("train.csv")?
+  let va = load("val.csv")?
+  let te = load("test.csv")?
+
+  let f = cols(tr, 144, 150)
+  let mu = mean(f, dim=0)
+  let sd = sqrt(mean((f - mu) * (f - mu), dim=0)) + 0.000001
+  let tr_feat = (f - mu) / sd
+  let va_feat = (cols(va, 144, 150) - mu) / sd
+  let te_feat = (cols(te, 144, 150) - mu) / sd
+
+  let m = FusionNet(seed=0)
+  let opt = adam(m, lr=0.005)
+  var best = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var stale = 0
+  for epoch in 0..40 {
+    let loss = train_epoch(m, opt, images(tr), tr_feat, labels(tr), epoch)
+    let va_acc = accuracy(forward(m, images(va), va_feat), labels(va))
+    print("epoch=" + str(epoch) + " loss=" + str(loss) + " val_acc=" + str(va_acc))
+    if va_acc > best {
+      best = va_acc
+      best_epoch = epoch
+      best_test = accuracy(forward(m, images(te), te_feat), labels(te))
+      stale = 0
+    } else {
+      stale = stale + 1
+    }
+    if stale >= 4 {
+      break
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(best_test))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

@@ -1,0 +1,42 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); kpy checks of t96 and t97 logged together in t96/checks.jsonl",
+ "translator": "after 1ce01a7 (joint models), 68e3146/af57456 (select/arange, histories)",
+ "py/semi": {
+  "tokens": 48640,
+  "output_tokens": 5985,
+  "seconds": 48.8,
+  "first_submission": "pass"
+ },
+ "py/tune": {
+  "tokens": 48879,
+  "output_tokens": 8177,
+  "seconds": 64.0,
+  "first_submission": "wrong_output (test_acc 0.700: one 20% validation split)",
+  "final": "pass, NOT trustworthy: attempt 2 selected lr/epochs on test.csv accuracy (the agent said so); Kata reports this as E0603"
+ },
+ "kpy/semi": {
+  "tokens": 57526,
+  "output_tokens": 13576,
+  "seconds": 87.9,
+  "first_submission": "pass",
+  "friction": [
+   "csv.reader / os.path.exists",
+   "list of file names",
+   "# cols=N (csv not next to the .py)"
+  ]
+ },
+ "kpy/tune": {
+  "tokens": 79006,
+  "output_tokens": 30274,
+  "seconds": 187.6,
+  "first_submission": "wrong_output (test_acc 0.733: one 480/120 split)",
+  "final": "pass (5-fold CV, submission 2)",
+  "friction": [
+   "mask of 600 rows vs ? rows (select)",
+   "lrs[li] of a constant list",
+   "# cols=N",
+   "history list returned alone"
+  ]
+ }
+}

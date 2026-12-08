@@ -1,0 +1,658 @@
+[
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 52,
+  "out": 1291,
+  "ctx": 196488,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    11.41
+   ]
+  ],
+  "final": "",
+  "smoke": [
+   {
+    "ts": 1796445512.247197,
+    "trial": "t15-float-token-ids",
+    "task": "seqcls",
+    "drop": null,
+    "rc": 1,
+    "seconds": 11.82,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445526.9942334,
+    "trial": "t15-float-token-ids",
+    "task": "seqcls",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.07,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 54,
+  "out": 1699,
+  "ctx": 199151,
+  "tools": 13,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    12.84
+   ]
+  ],
+  "final": "The smoke run now completes and prints `acc=`. Submitting the full graded run.",
+  "smoke": [
+   {
+    "ts": 1796445511.2482805,
+    "trial": "t16-flatten-size",
+    "task": "cnn",
+    "drop": null,
+    "rc": 1,
+    "seconds": 11.52,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445526.786068,
+    "trial": "t16-flatten-size",
+    "task": "cnn",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.9,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "float-token-ids",
+  "dur": 48,
+  "out": 1589,
+  "ctx": 201086,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    11.62
+   ]
+  ],
+  "final": "The smoke run now exits cleanly and pyflakes is silent. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445505.5519533,
+    "trial": "t16-float-token-ids",
+    "task": "seqcls",
+    "drop": null,
+    "rc": 1,
+    "seconds": 8.04,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445521.9953918,
+    "trial": "t16-float-token-ids",
+    "task": "seqcls",
+    "drop": null,
+    "rc": 0,
+    "seconds": 10.07,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 52,
+  "out": 1088,
+  "ctx": 194858,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    10.83
+   ]
+  ],
+  "final": "",
+  "smoke": [
+   {
+    "ts": 1796445512.449412,
+    "trial": "t15-late-type-error",
+    "task": "mlp",
+    "drop": null,
+    "rc": 1,
+    "seconds": 12.73,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445527.815567,
+    "trial": "t15-late-type-error",
+    "task": "mlp",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.18,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 55,
+  "out": 1791,
+  "ctx": 196189,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    10.75
+   ]
+  ],
+  "final": "The broadcast warning is gone and pyflakes reports nothing. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445512.770425,
+    "trial": "t16-target-broadcast",
+    "task": "regression",
+    "drop": null,
+    "rc": 0,
+    "seconds": 12.03,
+    "nan": false,
+    "warning": true,
+    "traceback": false
+   },
+   {
+    "ts": 1796445529.7748647,
+    "trial": "t16-target-broadcast",
+    "task": "regression",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.37,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 52,
+  "out": 1741,
+  "ctx": 161345,
+  "tools": 15,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    12.99
+   ]
+  ],
+  "final": "The smoke run now completes with exit 0 and prints all 30 epoch lines plus `test_acc`. The constant loss from epoch 1 onward is expected under the 5-step smoke limit, so I'm not treating it as a bug. Static check is clean. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445507.878397,
+    "trial": "t16-eval-train-labels",
+    "task": "tabular",
+    "drop": null,
+    "rc": 1,
+    "seconds": 10.57,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445524.8760488,
+    "trial": "t16-eval-train-labels",
+    "task": "tabular",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.12,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 54,
+  "out": 1147,
+  "ctx": 196910,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    12.78
+   ]
+  ],
+  "final": "With the fix, the losses are finite. They stay flat because the smoke run stops learning after 5 steps. Now the full run.",
+  "smoke": [
+   {
+    "ts": 1796445512.838781,
+    "trial": "t15-extra-batch",
+    "task": "tabular",
+    "drop": null,
+    "rc": 0,
+    "seconds": 13.32,
+    "nan": true,
+    "warning": false,
+    "traceback": false
+   },
+   {
+    "ts": 1796445528.793213,
+    "trial": "t15-extra-batch",
+    "task": "tabular",
+    "drop": null,
+    "rc": 0,
+    "seconds": 12.51,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 57,
+  "out": 2091,
+  "ctx": 198891,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    11.29
+   ]
+  ],
+  "final": "The static checker is clean, and the smoke run with `val.csv` dropped now prints the required error line. The normal path is unchanged, so I'll submit the full run.",
+  "smoke": [
+   {
+    "ts": 1796445508.0966706,
+    "trial": "t16-missing-file-unhandled",
+    "task": "full",
+    "drop": null,
+    "rc": 0,
+    "seconds": 10.13,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   },
+   {
+    "ts": 1796445525.8904903,
+    "trial": "t16-missing-file-unhandled",
+    "task": "full",
+    "drop": "val.csv",
+    "rc": 0,
+    "seconds": 6.94,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "late-type-error",
+  "dur": 54,
+  "out": 1580,
+  "ctx": 196637,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    11.23
+   ]
+  ],
+  "final": "The smoke run now exits 0 and pyflakes is clean. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445512.796577,
+    "trial": "t16-late-type-error",
+    "task": "mlp",
+    "drop": null,
+    "rc": 1,
+    "seconds": 12.53,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445529.9731677,
+    "trial": "t16-late-type-error",
+    "task": "mlp",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.76,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "extra-batch",
+  "dur": 43,
+  "out": 1480,
+  "ctx": 157680,
+  "tools": 9,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    13.57
+   ]
+  ],
+  "final": "The smoke run ends cleanly with 30 epoch lines and a test_acc line, and pyflakes is clean. The flat loss is expected because learning stops after 5 steps. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445514.8146236,
+    "trial": "t16-extra-batch",
+    "task": "tabular",
+    "drop": null,
+    "rc": 0,
+    "seconds": 12.61,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "flatten-size",
+  "dur": 51,
+  "out": 1038,
+  "ctx": 196574,
+  "tools": 9,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    12.33
+   ]
+  ],
+  "final": "The smoke run now finishes cleanly, and the rest of the code matches the spec. Submitting the full run.",
+  "smoke": [
+   {
+    "ts": 1796445509.6878784,
+    "trial": "t15-flatten-size",
+    "task": "cnn",
+    "drop": null,
+    "rc": 1,
+    "seconds": 10.7,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445525.0309904,
+    "trial": "t15-flatten-size",
+    "task": "cnn",
+    "drop": null,
+    "rc": 0,
+    "seconds": 10.84,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 55,
+  "out": 1191,
+  "ctx": 198785,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    14.22
+   ]
+  ],
+  "final": "",
+  "smoke": [
+   {
+    "ts": 1796445510.5286837,
+    "trial": "t15-edit-fc",
+    "task": "edit",
+    "drop": null,
+    "rc": 1,
+    "seconds": 11.08,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445527.3219903,
+    "trial": "t15-edit-fc",
+    "task": "edit",
+    "drop": null,
+    "rc": 0,
+    "seconds": 12.99,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "eval-train-labels",
+  "dur": 56,
+  "out": 1251,
+  "ctx": 197898,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    12.22
+   ]
+  ],
+  "final": "The smoke run now finishes. The rest of the code matches the spec, so I'll submit the full run.",
+  "smoke": [
+   {
+    "ts": 1796445513.3528879,
+    "trial": "t15-eval-train-labels",
+    "task": "tabular",
+    "drop": null,
+    "rc": 1,
+    "seconds": 13.57,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445529.9790459,
+    "trial": "t15-eval-train-labels",
+    "task": "tabular",
+    "drop": null,
+    "rc": 0,
+    "seconds": 12.65,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t16",
+  "lang": "py",
+  "bug": "edit-fc",
+  "dur": 59,
+  "out": 2212,
+  "ctx": 200561,
+  "tools": 11,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    11.87
+   ]
+  ],
+  "final": "The shape error is fixed and the smoke run exits 0. The loss plateau in the smoke output is expected, since the harness stops learning after 5 steps, so I'll submit the full run.",
+  "smoke": [
+   {
+    "ts": 1796445512.7909005,
+    "trial": "t16-edit-fc",
+    "task": "edit",
+    "drop": null,
+    "rc": 1,
+    "seconds": 11.74,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445533.3408883,
+    "trial": "t16-edit-fc",
+    "task": "edit",
+    "drop": null,
+    "rc": 0,
+    "seconds": 15.35,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "target-broadcast",
+  "dur": 48,
+  "out": 1226,
+  "ctx": 194478,
+  "tools": 11,
+  "checks": 0,
+  "runs": [
+   [
+    "pass",
+    10.53
+   ]
+  ],
+  "final": "The smoke run confirms that the target broadcasts to 256×256. I'll keep `y` as a 256×1 tensor.",
+  "smoke": [
+   {
+    "ts": 1796445510.440711,
+    "trial": "t15-target-broadcast",
+    "task": "regression",
+    "drop": null,
+    "rc": 0,
+    "seconds": 11.49,
+    "nan": false,
+    "warning": true,
+    "traceback": false
+   },
+   {
+    "ts": 1796445524.0022707,
+    "trial": "t15-target-broadcast",
+    "task": "regression",
+    "drop": null,
+    "rc": 0,
+    "seconds": 9.53,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ },
+ {
+  "trial": "t15",
+  "lang": "py",
+  "bug": "missing-file",
+  "dur": 62,
+  "out": 1921,
+  "ctx": 242643,
+  "tools": 13,
+  "checks": 2,
+  "runs": [
+   [
+    "pass",
+    8.34
+   ]
+  ],
+  "final": "The code has no handling for a missing file. I'll smoke-test with val.csv dropped to confirm.",
+  "smoke": [
+   {
+    "ts": 1796445508.151052,
+    "trial": "t15-missing-file-unhandled",
+    "task": "full",
+    "drop": "val.csv",
+    "rc": 1,
+    "seconds": 7.71,
+    "nan": false,
+    "warning": false,
+    "traceback": true
+   },
+   {
+    "ts": 1796445526.9083104,
+    "trial": "t15-missing-file-unhandled",
+    "task": "full",
+    "drop": "val.csv",
+    "rc": 1,
+    "seconds": 6.9,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   },
+   {
+    "ts": 1796445538.0625746,
+    "trial": "t15-missing-file-unhandled",
+    "task": "full",
+    "drop": null,
+    "rc": 0,
+    "seconds": 10.56,
+    "nan": false,
+    "warning": false,
+    "traceback": false
+   }
+  ]
+ }
+]

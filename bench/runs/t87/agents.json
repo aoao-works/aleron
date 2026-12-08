@@ -1,0 +1,8 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch, kpy)",
+ "guide": "kata guide pytorch after t86 fixes (no_grad/__main__/rebinding lines, validation split recipe)",
+ "kpy/vit": {"tokens": 50412, "output_tokens": 8715, "seconds": 51.7, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 49431, "output_tokens": 7892, "seconds": 50.2, "first_submission": "pass", "method": "selects on validation rows, train statistics (trustworthy)"},
+ "kpy/holdout": {"tokens": 47364, "output_tokens": 5426, "seconds": 42.5, "first_submission": "pass", "method": "early stopping on validation rows (trustworthy)"}
+}

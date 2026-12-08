@@ -1,0 +1,62 @@
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn train_epochs(model_, X, y, lr, epochs, X_eval, y_eval) {
+  let opt = adam(model_, lr=lr)
+  var accs: Tensor[f32, ?] = zeros([0])
+  for epoch in 0..epochs {
+    let perm = randperm(rows(X), seed=epoch + 2000)
+    for i1_ in 0..rows(X) / 32 {
+      let start = i1_ * 32
+      let idx = perm[start:start + 32]
+      let loss = cross_entropy(model_(X[idx]), y[idx])
+      step(opt, loss)
+    }
+    accs = concat([accs, zeros([1]) + accuracy_(model_, X_eval, y_eval)], dim=0)
+  }
+  reshape(accs, [epochs])
+}
+fn main() {
+  let train_np = read_csv("train.csv", cols=11, header=true)?
+  let test_np = read_csv("test.csv", cols=11, header=true)?
+  let X_all = train_np[:, :10]
+  let y_all = cast(train_np[:, 10], i64)
+  let X_test = test_np[:, :10]
+  let y_test = cast(test_np[:, 10], i64)
+  let mean_ = mean(X_all, dim=0)
+  let std_ = std(X_all, dim=0, sample=true)
+  let X_all2 = (X_all - mean_) / std_
+  let X_test2 = (X_test - mean_) / std_
+  let X_tr = X_all2[:480]
+  let y_tr = y_all[:480]
+  let X_va = X_all2[480:]
+  let y_va = y_all[480:]
+  var best_lr = 0.03
+  var best_epochs = 1
+  var best_acc = -1.0
+  for lr in [0.03, 0.003] {
+    let model_ = make_model()
+    let accs = train_epochs(model_, X_tr, y_tr, lr, 40, X_va, y_va)
+    for e in 0..40 {
+      if item(accs[e]) > best_acc {
+        best_acc = item(accs[e])
+        best_lr = lr
+        best_epochs = e + 1
+      }
+    }
+  }
+  let final_model = make_model()
+  train_epochs(final_model, X_all2, y_all, best_lr, best_epochs, X_test2, y_test)
+  let test_acc = accuracy_(final_model, X_test2, y_test)
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

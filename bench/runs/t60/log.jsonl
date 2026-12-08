@@ -1,0 +1,2 @@
+{"ts": 1796643364.3808234, "trial": "t60", "lang": "kata", "task": "tune", "n": 1, "chars": 1638, "lines": 68, "codes": [], "seconds": 3.66, "grade": "test_acc=0.803333 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=17.0 (1..40)", "outcome": "pass"}
+{"ts": 1796643363.6831646, "trial": "t60", "lang": "py", "task": "tune", "n": 1, "chars": 3380, "lines": 106, "seconds": 5.88, "grade": "test_acc=0.8 (need >= 0.75), lr=0.003 (0.03 or 0.003), epochs=5.0 (1..40)", "outcome": "pass"}

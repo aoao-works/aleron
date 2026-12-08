@@ -1,0 +1,122 @@
+model Encoder {
+  fc1: Linear(20 -> 32)
+  fc2: Linear(32 -> 8)
+}
+model Decoder {
+  fc1: Linear(8 -> 32)
+  fc2: Linear(32 -> 20)
+}
+model AE {
+  enc: Encoder
+  dec: Decoder
+}
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(e: Encoder, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 8] {
+  x |> e.fc1 |> relu |> e.fc2
+}
+fn decode(d: Decoder, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 20] {
+  z |> d.fc1 |> relu |> d.fc2
+}
+fn recon(m: AE, x: Tensor[f32, B, 20]) -> Tensor[f32, B, 20] {
+  decode(m.dec, encode(m.enc, x))
+}
+fn classify(h: Head, z: Tensor[f32, B, 8]) -> Tensor[f32, B, 4] {
+  z |> h.fc
+}
+
+fn load_unl(p: Str) -> Result[Tensor[f32, ?, 20], Str] uses {fs} {
+  match read_csv(p, cols=20, header=true) {
+    ok(d) => ok(d)
+    err(_) => err("cannot read " + p)
+  }
+}
+fn load_lab(p: Str) -> Result[Tensor[f32, ?, 21], Str] uses {fs} {
+  match read_csv(p, cols=21, header=true) {
+    ok(d) => ok(d)
+    err(_) => err("cannot read " + p)
+  }
+}
+
+fn standardize(x: Tensor[f32, N, 20], mu: Tensor[f32, 20], sd: Tensor[f32, 20]) -> Tensor[f32, N, 20] {
+  (x - mu) / sd
+}
+
+fn pretrain(m: AE, x: Tensor[f32, N, 20]) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..15 {
+    let p = randperm(N, seed=100 + e)
+    let xs = take(x, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(recon(m, xb), xb))
+    }
+  }
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let u = load_unl("unlabeled.csv")?
+  let tr = load_lab("train.csv")?
+  let va = load_lab("val.csv")?
+  let te = load_lab("test.csv")?
+
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let ux = standardize(u, mu, sd)
+  let trx = standardize(cols(tr, 0, 20), mu, sd)
+  let try_ = cast(col(tr, 20), i64)
+  let vax = standardize(cols(va, 0, 20), mu, sd)
+  let vay = cast(col(va, 20), i64)
+  let tex = standardize(cols(te, 0, 20), mu, sd)
+  let tey = cast(col(te, 20), i64)
+
+  let ae = AE(seed=0)
+  pretrain(ae, ux)
+  print("recon=" + str(item(mse(recon(ae, ux), ux))))
+
+  // frozen encoder: only the head has an optimizer
+
+  let zva = encode(ae.enc, vax)
+  let zte = encode(ae.enc, tex)
+
+  let head = Head(seed=1)
+  let opt = adam(head, lr=0.01)
+  let n = rows(trx)
+  let bs = 20
+  var best_acc = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad = 0
+  for e in 0..60 {
+    let p = randperm(n, seed=1000 + e)
+    let xs = take(trx, p)
+    let ys = take(try_, p)
+    for i in 0..n / bs {
+      step(opt, cross_entropy(classify(head, encode(ae.enc, xs[i*bs..(i+1)*bs])), ys[i*bs..(i+1)*bs]))
+    }
+    let va_acc = accuracy(classify(head, zva), vay)
+    if va_acc > best_acc {
+      best_acc = va_acc
+      best_epoch = e + 1
+      best_test = accuracy(classify(head, zte), tey)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best_acc))
+  print("test_acc=" + str(best_test))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

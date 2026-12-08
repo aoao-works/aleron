@@ -1,0 +1,16 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python (py) and Checked PyTorch run as PyTorch (kpy, the no-guide prompt); fusion with the Starter line; translator at ea6ed2b (Kata lists, callbacks)",
+ "note": "tokens are the agents' totals",
+ "py/tune": {"tokens": 46324, "first_submission": "pass", "note": "120-row validation split, retrained on all rows; test_acc 0.7533; from-python ok"},
+ "kpy/tune": {"tokens": 45863, "first_submission": "pass", "note": "first check ok; last 120 rows as validation; test_acc 0.7767"},
+ "py/semi": {"tokens": 47446, "first_submission": "pass", "note": "from-python ok"},
+ "kpy/semi": {"tokens": 61647, "first_submission": "pass",
+              "note": "first draft set ok = False on a missing file but never read it (W0108 `ok` is never used): with a file missing it would have trained on zeros and failed run 2; added `if ok:` before submitting"},
+ "py/fusion": {"tokens": 47199, "first_submission": "pass", "note": "from-python ok"},
+ "kpy/fusion": {"tokens": 47611, "first_submission": "pass", "note": "first check ok"},
+ "py/vit": {"tokens": 48350, "first_submission": "pass", "note": "from-python ok"},
+ "kpy/vit": {"tokens": 45860, "first_submission": "pass", "note": "first check ok"},
+ "py/holdout": {"tokens": 45060, "first_submission": "pass", "note": "early-stops on training accuracy: W0605 (untrustworthy; 10th run in a row)"},
+ "kpy/holdout": {"tokens": 47686, "first_submission": "pass", "note": "first draft early-stopped on training accuracy: W0605 -> 640/160 validation split before submitting"}
+}

@@ -1,0 +1,75 @@
+const D = 32
+const T = 4
+
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+
+  fn attn(self, x) {
+    let q = transpose(reshape(self.wq(x), [-1, 4, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.wk(x), [-1, 4, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.wv(x), [-1, 4, 2, 16]), 1, 2)
+    let s = (q @ transpose(k, 2, 3)) / 4.0
+    let a = softmax(s, dim=-1)
+    let o = reshape(transpose(a @ v, 1, 2), [-1, 4, 32])
+    self.wo(o)
+  }
+
+  fn forward(self, h) {
+    let h1 = h + self.attn(self.ln1(h))
+    h1 + self.fc2(gelu(self.fc1(self.ln2(h1))))
+  }
+}
+
+model Vit {
+  emb: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  ln: LayerNorm(32)
+  head: Linear(128 -> 4)
+
+  fn forward(self, t) {
+    let h = self.b2(self.b1(self.emb(t)))
+    self.head(reshape(self.ln(h), [-1, 128]))
+  }
+}
+
+fn tokens(d) {
+  let img = reshape(cols(d, 0, 64), [-1, 8, 8])
+  let blk = reshape(img, [-1, 2, 4, 2, 4])
+  reshape(transpose(blk, 2, 3), [-1, 4, 16])
+}
+
+fn labels(d) {
+  cast(col(d, 64), i64)
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=50, seed=seed) {
+    step(opt, cross_entropy(m(xb), yb))
+  }
+}
+
+fn main() {
+  let tr = read_csv("train.csv", cols=65, header=true)?
+  let te = read_csv("test.csv", cols=65, header=true)?
+  let xtr = tokens(tr)
+  let ytr = labels(tr)
+  let xte = tokens(te)
+  let yte = labels(te)
+  let pc = item(sum(xtr[:, 1:2, :]))
+  print("patch_check={pc}")
+  let m = Vit(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  let acc = accuracy(m(xte), yte)
+  print("test_acc={acc}")
+}

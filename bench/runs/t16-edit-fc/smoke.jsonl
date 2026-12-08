@@ -1,0 +1,2 @@
+{"ts": 1796445512.7909005, "trial": "t16-edit-fc", "task": "edit", "drop": null, "rc": 1, "seconds": 11.74, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445533.3408883, "trial": "t16-edit-fc", "task": "edit", "drop": null, "rc": 0, "seconds": 15.35, "nan": false, "warning": false, "traceback": false}

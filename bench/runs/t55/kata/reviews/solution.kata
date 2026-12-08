@@ -1,0 +1,40 @@
+const L = 16
+const D = 32
+const BATCH = 32
+const EPOCHS = 20
+
+extern "text.py" {
+  fn fit(train: Str) -> Result[(Tensor[i64, ?A, 16], Tensor[i64, ?A], Int), Str] uses {fs}
+  fn encode_test(train: Str, test: Str) -> Result[(Tensor[i64, ?B, 16], Tensor[i64, ?B]), Str] uses {fs}
+}
+
+model Bag(vocab: Int) {
+  emb: Embedding(vocab -> 32)
+  head: Linear(32 -> 2)
+}
+
+fn forward(m, x) {
+  x |> m.emb |> mean(dim=1) |> m.head
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() {
+  let (xtr, ytr, v) = fit("train.tsv")?
+  let (xte, yte) = encode_test("train.tsv", "test.tsv")?
+  let m = Bag(vocab=v, seed=0)
+  let opt = adam(m, lr=0.01)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, xtr, ytr, e)
+  }
+  save_model(m, "model.npz")?
+  let logits = forward(m, xte)
+  let loaded = load_model(Bag, "model.npz", vocab=v)?
+  let logits2 = forward(loaded, xte)
+  print("reload_diff={max(abs(logits - logits2))}")
+  print("test_acc={accuracy(logits2, yte)}")
+}

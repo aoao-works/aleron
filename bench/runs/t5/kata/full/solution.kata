@@ -1,0 +1,64 @@
+model MLP {
+  fc1: Linear(6 -> 32)
+  fc2: Linear(32 -> 32)
+  fc3: Linear(32 -> 4)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 6]) -> Tensor[f32, N, 4] {
+  x |> m.fc1 |> relu |> m.fc2 |> relu |> m.fc3
+}
+
+fn run(xtr: Tensor[f32, N, 6], ytr: Tensor[i64, N], xv: Tensor[f32, V, 6], yv: Tensor[i64, V], xt: Tensor[f32, T, 6], yt: Tensor[i64, T]) uses {io, train} {
+  let m = MLP(seed=0)
+  let opt = adam(m, lr=0.005)
+  let bs = 50
+  var best = -1.0
+  var best_epoch = 0
+  var test_at_best = 0.0
+  var bad = 0
+  for e in 0..40 {
+    let p = randperm(N, seed=e)
+    let xs = take(xtr, p)
+    let ys = take(ytr, p)
+    for i in 0..N / bs {
+      step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+    }
+    let va = accuracy(forward(m, xv), yv)
+    if va > best {
+      best = va
+      best_epoch = e
+      test_at_best = accuracy(forward(m, xt), yt)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 3 { break }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("best_val_acc=" + str(best))
+  print("test_acc=" + str(test_at_best))
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=7, header=true) {
+    ok(dtr) => {
+      match read_csv("val.csv", cols=7, header=true) {
+        ok(dv) => {
+          match read_csv("test.csv", cols=7, header=true) {
+            ok(dt) => {
+              let x = cols(dtr, 0, 6)
+              let mu = mean(x, dim=0)
+              let sd = sqrt(mean((x - mu) * (x - mu), dim=0)) + 0.000001
+              run((x - mu) / sd, cast(col(dtr, 6), i64),
+                  (cols(dv, 0, 6) - mu) / sd, cast(col(dv, 6), i64),
+                  (cols(dt, 0, 6) - mu) / sd, cast(col(dt, 6), i64))
+            }
+            err(e) => print("error: cannot read test.csv " + e)
+          }
+        }
+        err(e) => print("error: cannot read val.csv " + e)
+      }
+    }
+    err(e) => print("error: cannot read train.csv " + e)
+  }
+}

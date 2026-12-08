@@ -1,0 +1,71 @@
+const N_FEAT = 10
+const HID = 128
+const BATCH = 32
+const NTR = 480
+
+model Net {
+  fc1: Linear(N_FEAT -> HID)
+  fc2: Linear(HID -> 3)
+}
+
+fn forward(m, x) {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn split(d) {
+  (cols(d, 0, N_FEAT), cast(col(d, N_FEAT), i64))
+}
+
+fn train_epoch(m, opt, x, y, seed) {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn run(lr, xtr, ytr, xva, yva, xte, yte) {
+  let m = Net(seed=0)
+  let opt = adam(m, lr=lr)
+  var best_acc = -1.0
+  var best_e = 0
+  var best_test = 0.0
+  for e in 1..41 {
+    train_epoch(m, opt, xtr, ytr, e)
+    let acc = accuracy(forward(m, xva), yva)
+    let te = accuracy(forward(m, xte), yte)
+    if acc > best_acc {
+      best_acc = acc
+      best_e = e
+      best_test = te
+    }
+  }
+  (best_acc, best_e, best_test)
+}
+
+fn main() {
+  let (x, y) = split(read_csv("train.csv", cols=11, header=true)?)
+  let (xt, yt) = split(read_csv("test.csv", cols=11, header=true)?)
+  let (xs, ys) = shuffle((x, y), seed=0)
+  let n = rows(x)
+  let xtr = xs[0..NTR]
+  let ytr = ys[0..NTR]
+  let xva = xs[NTR..n]
+  let yva = ys[NTR..n]
+  let mu = mean(xtr, dim=0)
+  let sd = std(xtr, dim=0) + 0.000001
+  let xtr_n = (xtr - mu) / sd
+  let xva_n = (xva - mu) / sd
+  let xte_n = (xt - mu) / sd
+  let (a1, e1, t1) = run(0.03, xtr_n, ytr, xva_n, yva, xte_n, yt)
+  let (a2, e2, t2) = run(0.003, xtr_n, ytr, xva_n, yva, xte_n, yt)
+  var lr = 0.03
+  var ep = e1
+  var tacc = t1
+  if a2 > a1 {
+    lr = 0.003
+    ep = e2
+    tacc = t2
+  }
+  print("lr={lr}")
+  print("epochs={ep}")
+  print("test_acc={tacc}")
+}

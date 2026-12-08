@@ -1,0 +1,2 @@
+{"ts": 1796444511.1570475, "trial": "t12-edit-fc", "lang": "py", "task": "edit", "n": 1, "chars": 1189, "lines": 45, "seconds": 24.41, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796444517.7897825, "trial": "t12-edit-fc", "lang": "kata", "task": "edit", "n": 1, "chars": 694, "lines": 26, "codes": [], "seconds": 24.3, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}

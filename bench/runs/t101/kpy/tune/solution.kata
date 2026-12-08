@@ -1,0 +1,72 @@
+fn make_tensors(d) {
+  let x = d[:, :10]
+  let y = cast(d[:, 10], i64)
+  (x, y)
+}
+fn standardize(x_fit, x_other) {
+  let mean_ = mean(x_fit, dim=0)
+  let std_ = std(x_fit, dim=0, sample=true)
+  ((x_fit - mean_) / std_, (x_other - mean_) / std_)
+}
+fn accuracy_(model_, x, y) {
+  accuracy(model_(x), y)
+}
+fn curve(x_fit, y_fit, lr, n_epochs, x_eval, y_eval) {
+  let model_ = Net1(seed=0)
+  let opt = adam(model_, lr=lr)
+  let n = rows(x_fit)
+  var accs: Tensor[f32, ?] = zeros([0])
+  for epoch in 0..n_epochs {
+    let perm = randperm(n, seed=epoch + 2000)
+    for i1_ in 0..n / 32 {
+      let start = i1_ * 32
+      let idx = perm[start:start + 32]
+      let loss = cross_entropy(model_(x_fit[idx]), y_fit[idx])
+      step(opt, loss)
+    }
+    accs = concat([accs, zeros([1]) + accuracy_(model_, x_eval, y_eval)], dim=0)
+  }
+  reshape(accs, [n_epochs])
+}
+fn main() {
+  let train = read_csv("train.csv", cols=11, header=true)?
+  let test = read_csv("test.csv", cols=11, header=true)?
+  let p = randperm(rows(train), seed=3000)
+  let shuffled = train[p]
+  let fold_id = arange(rows(shuffled)) % 5
+  var best_cv = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  for lr in [0.03, 0.003] {
+    var sums = zeros([40])
+    for f in 0..5 {
+      let tr = select(shuffled, fold_id != f)
+      let va = select(shuffled, fold_id == f)
+      let (x_tr, y_tr) = make_tensors(tr)
+      let (x_va, y_va) = make_tensors(va)
+      let (x_tr2, x_va2) = standardize(x_tr, x_va)
+      sums = sums + curve(x_tr2, y_tr, lr, 40, x_va2, y_va)
+    }
+    let means = sums / 5.0
+    for e in 0..40 {
+      if item(means[e]) > best_cv {
+        best_cv = item(means[e])
+        best_lr = lr
+        best_epochs = e + 1
+      }
+    }
+  }
+  let (x_all, y_all) = make_tensors(train)
+  let (x_test, y_test) = make_tensors(test)
+  let (x_all2, x_test2) = standardize(x_all, x_test)
+  let final_accs = curve(x_all2, y_all, best_lr, best_epochs, x_test2, y_test)
+  let test_acc = item(final_accs[rows(final_accs) - 1])
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

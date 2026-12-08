@@ -1,0 +1,99 @@
+const SIDE = 12
+const N_PIX = 144
+const N_TAB = 6
+const N_CLASSES = 5
+const BATCH = 40
+const MAX_EPOCHS = 40
+const PATIENCE = 4
+const LR = 0.005
+model ImageBranch {
+  conv1: Conv2d(1 -> 8, k=3, pad=1)
+  conv2: Conv2d(8 -> 32, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(1152 -> 48)
+  fn forward(self, x) {
+    let x2 = relu(self.conv1(x))
+    let x3 = relu(self.conv2(x2))
+    let x4 = self.pool(x3)
+    let x5 = flatten(x4)
+    relu(self.out(x5))
+  }
+}
+model TabularBranch {
+  fc1: Linear(N_TAB -> 32)
+  fc2: Linear(32 -> 16)
+  fn forward(self, x) {
+    let x2 = relu(self.fc1(x))
+    relu(self.fc2(x2))
+  }
+}
+model FusionNet {
+  image: ImageBranch
+  tabular: TabularBranch
+  img_proj: Linear(48 -> 64)
+  head: Linear(80 -> N_CLASSES)
+  fn forward(self, img, tab) {
+    let img_feat = self.image(img)
+    let tab_feat = self.tabular(tab)
+    let fused = concat([relu(self.img_proj(img_feat)), tab_feat], dim=1)
+    self.head(fused)
+  }
+}
+fn load_csv(path) {
+  let data = read_csv(path, cols=151, header=true)?
+  let images = reshape(data[:, :N_PIX], [-1, 1, SIDE, SIDE])
+  let tabular = data[:, N_PIX:N_PIX + N_TAB]
+  let y = cast(data[:, N_PIX + N_TAB], i64)
+  ok((images, tabular, y))
+}
+fn accuracy_(model_, img, tab, y) {
+  let logits = model_(img, tab)
+  accuracy(logits, y)
+}
+fn main() {
+  let (train_img, train_tab, train_y) = load_csv("train.csv")?
+  let (val_img, val_tab, val_y) = load_csv("val.csv")?
+  let (test_img, test_tab, test_y) = load_csv("test.csv")?
+  let mean_ = mean(train_tab, dim=0)
+  let std_ = std(train_tab, dim=0)
+  let train_tab2 = (train_tab - mean_) / std_
+  let val_tab2 = (val_tab - mean_) / std_
+  let test_tab2 = (test_tab - mean_) / std_
+  let model_ = FusionNet(seed=0)
+  let optimizer = adam(model_, lr=LR)
+  let n_train = rows(train_img)
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad_epochs = 0
+  for epoch in 1..MAX_EPOCHS + 1 {
+    let perm = randperm(n_train, seed=epoch + 2000)
+    var loss_sum = 0.0
+    var n_batches = 0
+    for i1_ in 0..n_train / 40 {
+      let start = i1_ * 40
+      let idx = perm[start:start + BATCH]
+      let logits = model_(train_img[idx], train_tab2[idx])
+      let loss = cross_entropy(logits, train_y[idx])
+      step(optimizer, loss)
+      loss_sum = loss_sum + item(loss)
+      n_batches = n_batches + 1
+    }
+    let mean_loss = loss_sum / float(n_batches)
+    let val_acc = accuracy_(model_, val_img, val_tab2, val_y)
+    print((((("epoch=" + str(epoch)) + " loss=") + str(mean_loss)) + " val_acc=") + str(val_acc))
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = epoch
+      best_test = accuracy_(model_, test_img, test_tab2, test_y)
+      bad_epochs = 0
+    } else {
+      bad_epochs = bad_epochs + 1
+      if bad_epochs >= PATIENCE {
+        break
+      }
+    }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(best_test))
+}

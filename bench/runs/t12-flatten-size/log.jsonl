@@ -1,0 +1,2 @@
+{"ts": 1796444511.1831448, "trial": "t12-flatten-size", "lang": "py", "task": "cnn", "n": 1, "chars": 563, "lines": 9, "seconds": 22.24, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}
+{"ts": 1796444518.6967318, "trial": "t12-flatten-size", "lang": "kata", "task": "cnn", "n": 1, "chars": 576, "lines": 19, "codes": [], "seconds": 23.04, "grade": "acc=1.0 (need >= 0.9)", "outcome": "pass"}

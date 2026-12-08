@@ -1,0 +1,88 @@
+const PIX = 64
+const COLS = 65
+const IMG = 8
+const PD = 16
+const NT = 4
+const EMB = 32
+const HEADS = 2
+const HD = 16
+const MLPD = 64
+const NCLS = 4
+const BATCH = 50
+const EPOCHS = 20
+
+model TBlock {
+  ln1: LayerNorm(EMB)
+  wq: Linear(EMB -> EMB)
+  wk: Linear(EMB -> EMB)
+  wv: Linear(EMB -> EMB)
+  wo: Linear(EMB -> EMB)
+  ln2: LayerNorm(EMB)
+  fc1: Linear(EMB -> MLPD)
+  fc2: Linear(MLPD -> EMB)
+}
+
+model ViT {
+  embed: Linear(PD -> EMB)
+  b1: TBlock
+  b2: TBlock
+  lnf: LayerNorm(EMB)
+  head: Linear(NT * EMB -> NCLS)
+}
+
+fn split(d: Tensor[f32, R, COLS]) {
+  (cols(d, 0, PIX), cast(col(d, PIX), i64))
+}
+
+// [N, 64] -> [N, 4, 16]; patches ordered TL, TR, BL, BR, each row-major
+fn patches(x: Tensor[f32, N, PIX]) {
+  let img = reshape(x, [N, IMG, IMG])
+  let p0 = flatten(img[.., 0..4, 0..4])
+  let p1 = flatten(img[.., 0..4, 4..8])
+  let p2 = flatten(img[.., 4..8, 0..4])
+  let p3 = flatten(img[.., 4..8, 4..8])
+  concat([reshape(p0, [N, 1, PD]), reshape(p1, [N, 1, PD]), reshape(p2, [N, 1, PD]), reshape(p3, [N, 1, PD])], dim=1)
+}
+
+fn attention(blk: TBlock, x: Tensor[f32, B, NT, EMB]) {
+  let qh = transpose(reshape(x |> blk.wq, [B, NT, HEADS, HD]), 1, 2)
+  let kh = transpose(reshape(x |> blk.wk, [B, NT, HEADS, HD]), 1, 2)
+  let vh = transpose(reshape(x |> blk.wv, [B, NT, HEADS, HD]), 1, 2)
+  let scores = (qh @ transpose(kh, 2, 3)) / 4.0
+  let att = scores |> softmax
+  let mixed = transpose(att @ vh, 1, 2)
+  reshape(mixed, [B, NT, EMB]) |> blk.wo
+}
+
+fn tblock(blk: TBlock, h: Tensor[f32, B, NT, EMB]) {
+  let h1 = h + attention(blk, h |> blk.ln1)
+  h1 + (h1 |> blk.ln2 |> blk.fc1 |> gelu |> blk.fc2)
+}
+
+fn forward(m: ViT, x: Tensor[f32, B, NT, PD]) {
+  let h0 = x |> m.embed
+  let h1 = tblock(m.b1, h0)
+  let h2 = tblock(m.b2, h1)
+  h2 |> m.lnf |> flatten |> m.head
+}
+
+fn train_epoch(m: ViT, opt: Optim[ViT], x: Tensor[f32, N, NT, PD], y: Tensor[i64, N], seed: Int) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let (xtr, ytr) = split(read_csv("train.csv", cols=COLS, header=true)?)
+  let (xte, yte) = split(read_csv("test.csv", cols=COLS, header=true)?)
+  let ptr = patches(xtr)
+  let pte = patches(xte)
+  print("patch_check={sum(ptr[.., 1, ..])}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, ptr, ytr, e)
+  }
+  print("test_acc={accuracy(forward(m, pte), yte)}")
+  ok(())
+}

@@ -1,0 +1,74 @@
+fn load(path) {
+  let data = read_csv(path, cols=11, header=true)?
+  let X = data[:, :10]
+  let y = cast(data[:, 10], i64)
+  ok((X, y))
+}
+fn make_model() {
+  Net1(seed=0)
+}
+fn accuracy_(model_, X, y) {
+  accuracy(model_(X), y)
+}
+fn train_curve(Xtr, ytr, lr, epochs, Xev, yev, seed) {
+  let model_ = make_model()
+  let opt = adam(model_, lr=lr)
+  let n = rows(Xtr)
+  var accs: Tensor[f32, ?] = zeros([0])
+  for i1_ in 0..epochs {
+    let perm = randperm(n, seed=i1_ + 2000)
+    for i2_ in 0..n / 32 {
+      let i = i2_ * 32
+      let idx = perm[i:i + 32]
+      let loss = cross_entropy(model_(Xtr[idx]), ytr[idx])
+      step(opt, loss)
+    }
+    accs = concat([accs, zeros([1]) + accuracy_(model_, Xev, yev)], dim=0)
+  }
+  reshape(accs, [epochs])
+}
+fn main() {
+  let (Xtr_all, ytr_all) = load("train.csv")?
+  let (Xte, yte) = load("test.csv")?
+  let mean_ = mean(Xtr_all, dim=0)
+  let std_ = std(Xtr_all, dim=0)
+  let std_2 = std_ + cast(std_ == 0, f32) * (1.0 - std_)
+  let Xtr_all2 = (Xtr_all - mean_) / std_2
+  let Xte2 = (Xte - mean_) / std_2
+  let perm = randperm(rows(Xtr_all2), seed=3000)
+  let n_val = rows(Xtr_all2) / 5
+  let val_idx = perm[:n_val]
+  let fit_idx = perm[n_val:]
+  let Xfit = Xtr_all2[fit_idx]
+  let yfit = ytr_all[fit_idx]
+  let Xval = Xtr_all2[val_idx]
+  let yval = ytr_all[val_idx]
+  var best_acc = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  for lr in [0.03, 0.003] {
+    let accs = train_curve(Xfit, yfit, lr, 40, Xval, yval, 0)
+    for epochs in 1..41 {
+      let acc = item(accs[epochs - 1])
+      if acc > best_acc {
+        best_acc = acc
+        best_lr = lr
+        best_epochs = epochs
+      }
+    }
+  }
+  let Xfull = Xtr_all2
+  let yfull = ytr_all
+  let Xtest = Xte2
+  let ytest = yte
+  let test_accs = train_curve(Xfull, yfull, best_lr, best_epochs, Xtest, ytest, 0)
+  let test_acc = item(test_accs[rows(test_accs) - 1])
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={test_acc}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

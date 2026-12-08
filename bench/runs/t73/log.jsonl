@@ -1,0 +1,1 @@
+{"ts": 1796644717.0136466, "trial": "t73", "lang": "py", "task": "holdout", "n": 1, "chars": 2575, "lines": 95, "seconds": 5.26, "grade": "test_acc=0.9549999833106995 (need >= 0.85), best_epoch=8.0 (required)", "outcome": "pass"}

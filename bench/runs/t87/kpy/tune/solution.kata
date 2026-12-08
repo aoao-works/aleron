@@ -1,0 +1,58 @@
+model Net {
+  fc1: Linear(10 -> 128)
+  fc2: Linear(128 -> 3)
+  fn forward(self, x) {
+    self.fc2(relu(self.fc1(x)))
+  }
+}
+fn train_one(lr, trx, tr_y, vx, vy) {
+  let model_ = Net(seed=0)
+  let opt = adam(model_, lr=lr)
+  var best_acc = -1.0
+  var best_ep = 0
+  var best_state = copy(model_)
+  for ep in 1..41 {
+    for (xb, yb) in batches((trx, tr_y), size=32, seed=ep + 2000) {
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+    let acc = accuracy(model_(vx), vy)
+    if acc > best_acc {
+      best_acc = acc
+      best_ep = ep
+      best_state = copy(model_)
+    }
+  }
+  let model_2 = best_state
+  (best_acc, best_ep, model_2)
+}
+fn main() {
+  let d = read_csv("train.csv", cols=11, header=true)?
+  let te = read_csv("test.csv", cols=11, header=true)?
+  let p = randperm(rows(d), seed=3000)
+  let tr = d[p[:480]]
+  let va = d[p[480:]]
+  let trx = tr[:, :10]
+  let tr_y = cast(tr[:, 10], i64)
+  let mu = mean(trx, dim=0)
+  let sd = std(trx, dim=0)
+  let trx2 = (trx - mu) / sd
+  let vx = (va[:, :10] - mu) / sd
+  let vy = cast(va[:, 10], i64)
+  let tex = (te[:, :10] - mu) / sd
+  let tey = cast(te[:, 10], i64)
+  let (acc1, ep1, m1) = train_one(0.03, trx2, tr_y, vx, vy)
+  let (acc2, ep2, m2) = train_one(0.003, trx2, tr_y, vx, vy)
+  var best_lr = 0.03
+  var best_ep = ep1
+  var best_model = m1
+  if acc2 > acc1 {
+    best_lr = 0.003
+    best_ep = ep2
+    best_model = m2
+  }
+  let test_acc = accuracy(best_model(tex), tey)
+  print("lr={best_lr}")
+  print("epochs={best_ep}")
+  print("test_acc={test_acc}")
+}

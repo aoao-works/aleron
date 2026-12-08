@@ -1,0 +1,11 @@
+model Reg { fc: Linear(8 -> 1) }
+fn main() uses {io, train} {
+  let x = randn([256, 8], seed=1)
+  let y = x @ randn([8, 1], seed=2) + randn([256, 1], seed=3) * 0.1
+  let m = Reg(seed=0)
+  let opt = sgd(m, lr=0.05)
+  for i in 0..300 {
+    step(opt, mean((m.fc(x) - y) * (m.fc(x) - y)))
+  }
+  print("mse=" + str(item(mean((m.fc(x) - y) * (m.fc(x) - y)))))
+}

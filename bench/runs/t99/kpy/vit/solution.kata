@@ -1,0 +1,76 @@
+model Attention {
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  fn forward(self, h) {
+    let q = transpose(reshape(self.wq(h), [-1, 4, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.wk(h), [-1, 4, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.wv(h), [-1, 4, 2, 16]), 1, 2)
+    let scores = q @ transpose(k, -2, -1) / 4.0
+    let weights = softmax(scores, dim=-1)
+    let out = reshape(transpose(weights @ v, 1, 2), [-1, 4, 32])
+    self.wo(out)
+  }
+}
+model Block {
+  norm1: LayerNorm(32)
+  attn: Attention
+  norm2: LayerNorm(32)
+  fc1: Linear(32 -> 64)
+  fc2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let h2 = h + self.attn(self.norm1(h))
+    let h3 = h2 + self.fc2(gelu(self.fc1(self.norm2(h2))))
+    h3
+  }
+}
+model ViT {
+  embed: Linear(16 -> 32)
+  block1: Block
+  block2: Block
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, tokens) {
+    let h = self.embed(tokens)
+    let h2 = self.block1(h)
+    let h3 = self.block2(h2)
+    let h4 = self.norm(h3)
+    self.head(reshape(h4, [-1, 128]))
+  }
+}
+fn to_tokens(pixels) {
+  let img = reshape(pixels, [-1, 8, 8])
+  let tl = reshape(img[:, 0:4, 0:4], [-1, 16])
+  let tr = reshape(img[:, 0:4, 4:8], [-1, 16])
+  let bl = reshape(img[:, 4:8, 0:4], [-1, 16])
+  let br = reshape(img[:, 4:8, 4:8], [-1, 16])
+  concat([unsqueeze(tl, 1), unsqueeze(tr, 1), unsqueeze(bl, 1), unsqueeze(br, 1)], dim=1)
+}
+fn load(path) {
+  let data = read_csv(path, cols=65, header=true)?
+  let pixels = data[:, 0:64]
+  let labels = cast(data[:, 64], i64)
+  ok((to_tokens(pixels), labels))
+}
+fn main() {
+  let (train_x, train_y) = load("train.csv")?
+  let (test_x, test_y) = load("test.csv")?
+  let patch_check = item(sum(train_x[:, 1, :]))
+  print("patch_check={patch_check}")
+  let model_ = ViT(seed=0)
+  let optimizer = adam(model_, lr=0.003)
+  let n_train = rows(train_x)
+  for epoch in 0..20 {
+    let order = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / 50 {
+      let start = i1_ * 50
+      let idx = order[start:start + 50]
+      let logits = model_(train_x[idx])
+      let loss = cross_entropy(logits, train_y[idx])
+      step(optimizer, loss)
+    }
+  }
+  let acc = accuracy(model_(test_x), test_y)
+  print("test_acc={acc}")
+}

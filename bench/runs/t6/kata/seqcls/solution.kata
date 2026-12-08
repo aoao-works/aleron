@@ -1,0 +1,42 @@
+model Clf {
+  emb: Embedding(40 -> 16)
+  head: Linear(16 -> 3)
+}
+
+fn forward(m: Clf, x: Tensor[i64, B, 16]) -> Tensor[f32, B, 3] {
+  x |> m.emb |> mean(dim=1) |> m.head
+}
+
+fn train(m: Clf, x: Tensor[i64, N, 16], y: Tensor[i64, N], epochs: Int) uses {train} {
+  let opt = adam(m, lr=0.02)
+  let bs = 50
+  for e in 0..epochs {
+    let p = randperm(N, seed=e)
+    let xs = take(x, p)
+    let ys = take(y, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, cross_entropy(forward(m, xb), ys[i*bs..(i+1)*bs]))
+    }
+  }
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=17, header=true) {
+    ok(d) => {
+      match read_csv("test.csv", cols=17, header=true) {
+        ok(t) => {
+          let x = cast(cols(d, 0, 16), i64)
+          let y = cast(col(d, 16), i64)
+          let xt = cast(cols(t, 0, 16), i64)
+          let yt = cast(col(t, 16), i64)
+          let m = Clf(seed=0)
+          train(m, x, y, 20)
+          print("test_acc=" + str(accuracy(forward(m, xt), yt)))
+        }
+        err(e) => print("error: " + e)
+      }
+    }
+    err(e) => print("error: " + e)
+  }
+}

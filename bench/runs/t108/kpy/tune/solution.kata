@@ -1,0 +1,50 @@
+fn main() {
+  let data = read_csv("train.csv", cols=11, header=true)?
+  let test = read_csv("test.csv", cols=11, header=true)?
+  let fit = data[:480]
+  let val = data[480:]
+  let x_fit = fit[:, 0:10]
+  let y_fit = cast(fit[:, 10], i64)
+  let x_val = val[:, 0:10]
+  let y_val = cast(val[:, 10], i64)
+  let x_test = test[:, 0:10]
+  let y_test = cast(test[:, 10], i64)
+  let mean_ = mean(x_fit, dim=0)
+  let std_ = std(x_fit, dim=0, sample=true)
+  let x_fit2 = (x_fit - mean_) / std_
+  let x_val2 = (x_val - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  var best_val = -1.0
+  var best_lr = 0.0
+  var best_epochs = 0
+  var best_test = 0.0
+  for lr in [0.03, 0.003] {
+    let model_ = Net1(seed=0)
+    let optimizer = adam(model_, lr=lr)
+    for epoch in 1..41 {
+      let order = randperm(480, seed=epoch + 2000)
+      for i1_ in 0..480 / 32 {
+        let start = i1_ * 32
+        let idx = order[start:start + 32]
+        let loss = cross_entropy(model_(x_fit2[idx]), y_fit[idx])
+        step(optimizer, loss)
+      }
+      let val_acc = accuracy(model_(x_val2), y_val)
+      let test_acc = accuracy(model_(x_test2), y_test)
+      if val_acc > best_val {
+        best_val = val_acc
+        best_lr = lr
+        best_epochs = epoch
+        best_test = test_acc
+      }
+    }
+  }
+  print("lr={best_lr}")
+  print("epochs={best_epochs}")
+  print("test_acc={best_test}")
+}
+model Net1 {
+  l0: Linear(10 -> 128)
+  l2: Linear(128 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

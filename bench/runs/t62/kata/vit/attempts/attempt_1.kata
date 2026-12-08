@@ -1,0 +1,77 @@
+const N_TOK = 4
+const D = 32
+const HEADS = 2
+const HD = 16
+
+model Block {
+  ln1: LayerNorm(D)
+  q: Linear(D -> D)
+  k: Linear(D -> D)
+  v: Linear(D -> D)
+  o: Linear(D -> D)
+  ln2: LayerNorm(D)
+  fc1: Linear(D -> 64)
+  fc2: Linear(64 -> D)
+}
+
+model ViT {
+  emb: Linear(16 -> D)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(D)
+  head: Linear(N_TOK * D -> 4)
+}
+
+fn patches(x) {
+  let n = rows(x)
+  x |> reshape([n, 2, 4, 2, 4]) |> transpose(2, 3) |> reshape([n, N_TOK, 16])
+}
+
+fn attn(x, b) {
+  let n = rows(x)
+  let qh = transpose(reshape(x |> b.q, [n, N_TOK, HEADS, HD]), 1, 2)
+  let kh = transpose(reshape(x |> b.k, [n, N_TOK, HEADS, HD]), 1, 2)
+  let vh = transpose(reshape(x |> b.v, [n, N_TOK, HEADS, HD]), 1, 2)
+  let s = (qh @ transpose(kh, 2, 3)) / 4.0
+  let a = softmax(s, dim=-1)
+  let o = transpose(a @ vh, 1, 2)
+  reshape(o, [n, N_TOK, D]) |> b.o
+}
+
+fn block(h, b) {
+  let h1 = h + (h |> b.ln1 |> attn(b))
+  h1 + (h1 |> b.ln2 |> b.fc1 |> gelu |> b.fc2)
+}
+
+fn forward(m, x) {
+  let h = x |> m.emb |> block(m.b1) |> block(m.b2)
+  let z = h |> m.lnf
+  reshape(z, [rows(z), N_TOK * D]) |> m.head
+}
+
+fn main() {
+  let tr = read_csv("train.csv", cols=65, header=true)?
+  let te = read_csv("test.csv", cols=65, header=true)?
+  let xtr = cols(tr, 0, 64)
+  let xte = cols(te, 0, 64)
+  let ytr = cast(col(tr, 64), i64)
+  let yte = cast(col(te, 64), i64)
+
+  // patch 1 (top-right) = rows 0..4, columns 4..8 of each image
+  var pc = 0.0
+  for r in 0..4 {
+    pc = pc + item(sum(cols(xtr, r * 8 + 4, r * 8 + 8)))
+  }
+  print("patch_check={pc}")
+
+  let ttr = patches(xtr)
+  let tte = patches(xte)
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=0.003)
+  for e in 0..20 {
+    for (xb, yb) in batches((ttr, ytr), size=50, seed=e) {
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+  }
+  print("test_acc={accuracy(forward(m, tte), yte)}")
+}

@@ -1,0 +1,100 @@
+const N_COLS = 65
+const N_PIX = 64
+const N_TOK = 4
+const N_PATCH_PIX = 16
+const D_MODEL = 32
+const N_HEADS = 2
+const D_HEAD = 16
+const D_MLP = 64
+const N_CLASS = 4
+const BATCH = 50
+const EPOCHS = 20
+const LR = 0.003
+const ATTN_SCALE = 0.25
+
+model Attn {
+  q: Linear(D_MODEL -> D_MODEL)
+  k: Linear(D_MODEL -> D_MODEL)
+  v: Linear(D_MODEL -> D_MODEL)
+  o: Linear(D_MODEL -> D_MODEL)
+}
+
+model Block {
+  ln1: LayerNorm(D_MODEL)
+  attn: Attn
+  ln2: LayerNorm(D_MODEL)
+  fc1: Linear(D_MODEL -> D_MLP)
+  fc2: Linear(D_MLP -> D_MODEL)
+}
+
+model ViT {
+  embed: Linear(N_PATCH_PIX -> D_MODEL)
+  b1: Block
+  b2: Block
+  lnf: LayerNorm(D_MODEL)
+  head: Linear(N_TOK * D_MODEL -> N_CLASS)
+}
+
+// split each 8x8 image (row-major 64 pixels) into 4 patches: TL, TR, BL, BR; each flattened row-major to 16
+fn patches(x: Tensor[f32, N, N_PIX]) -> Tensor[f32, N, N_TOK, N_PATCH_PIX] {
+  let g = reshape(x, [N, 2, 4, 2, 4])     // [N, row_block, row_in, col_block, col_in]
+  let t = transpose(g, 2, 3)              // [N, row_block, col_block, row_in, col_in]
+  reshape(t, [N, N_TOK, N_PATCH_PIX])
+}
+
+fn split(d: Tensor[f32, R, N_COLS]) {
+  (cols(d, 0, N_PIX), cast(col(d, N_PIX), i64))
+}
+
+fn attend(a: Attn, x: Tensor[f32, N, N_TOK, D_MODEL]) -> Tensor[f32, N, N_TOK, D_MODEL] {
+  let qx = x |> a.q
+  let kx = x |> a.k
+  let vx = x |> a.v
+  let q = transpose(reshape(qx, [N, N_TOK, N_HEADS, D_HEAD]), 1, 2)   // [N, H, T, dh]
+  let k = transpose(reshape(kx, [N, N_TOK, N_HEADS, D_HEAD]), 1, 2)
+  let v = transpose(reshape(vx, [N, N_TOK, N_HEADS, D_HEAD]), 1, 2)
+  let scores = (q @ transpose(k, 2, 3)) * ATTN_SCALE   // [N, H, T, T]
+  let w = softmax(scores)                               // over keys
+  let o = transpose(w @ v, 1, 2)                        // [N, T, H, dh]
+  let merged = reshape(o, [N, N_TOK, D_MODEL])
+  merged |> a.o
+}
+
+fn block(b: Block, h: Tensor[f32, N, N_TOK, D_MODEL]) -> Tensor[f32, N, N_TOK, D_MODEL] {
+  let n1 = h |> b.ln1
+  let h1 = h + attend(b.attn, n1)
+  let n2 = h1 |> b.ln2
+  let mlp = n2 |> b.fc1 |> gelu |> b.fc2
+  h1 + mlp
+}
+
+fn forward(m: ViT, x: Tensor[f32, N, N_TOK, N_PATCH_PIX]) -> Tensor[f32, N, N_CLASS] {
+  let e = x |> m.embed
+  let h1 = block(m.b1, e)
+  let h2 = block(m.b2, h1)
+  let z = h2 |> m.lnf
+  z |> flatten |> m.head
+}
+
+fn train_epoch(m: ViT, opt: Optim[ViT], x: Tensor[f32, N, N_TOK, N_PATCH_PIX], y: Tensor[i64, N], seed: Int) uses {train} {
+  for (xb, yb) in batches((x, y), size=BATCH, seed=seed) {
+    step(opt, cross_entropy(forward(m, xb), yb))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let (xtr, ytr) = split(read_csv("train.csv", cols=N_COLS, header=true)?)
+  let (xte, yte) = split(read_csv("test.csv", cols=N_COLS, header=true)?)
+  let tr_tok = patches(xtr)
+  let te_tok = patches(xte)
+  let patch_check = sum(tr_tok[.., 1, ..])
+  print("patch_check={patch_check}")
+  let m = ViT(seed=0)
+  let opt = adam(m, lr=LR)
+  for e in 0..EPOCHS {
+    train_epoch(m, opt, tr_tok, ytr, e + 1)
+  }
+  let test_acc = accuracy(forward(m, te_tok), yte)
+  print("test_acc={test_acc}")
+  ok(())
+}

@@ -1,0 +1,66 @@
+// Early stopping with no validation file: the monitored accuracy is the
+// accuracy on train.csv. Test data is only used once, after the best epoch is
+// known. Pass 2 retrains with the same seeds for best_e+1 epochs, which
+// reproduces the model as of the best epoch.
+
+model MLP {
+  fc1: Linear(8 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, B, 8]) -> Tensor[f32, B, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn run_epoch(m: MLP, opt: Optim[MLP], x: Tensor[f32, N, 8], y: Tensor[i64, N], e: Int) uses {train} {
+  let p = randperm(N, seed=e)
+  let xs = take(x, p)
+  let ys = take(y, p)
+  let bs = 32
+  for i in 0..N / bs {
+    let xb = xs[i*bs..(i+1)*bs]
+    step(opt, cross_entropy(forward(m, xb), ys[i*bs..(i+1)*bs]))
+  }
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let d = read_csv("train.csv", cols=9, header=true)?
+  let t = read_csv("test.csv", cols=9, header=true)?
+  let x0 = cols(d, 0, 8)
+  let y = cast(col(d, 8), i64)
+  let mu = mean(x0, dim=0)
+  let sd = sqrt(mean((x0 - mu) * (x0 - mu), dim=0)) + 0.000001
+  let x = (x0 - mu) / sd
+  let xt = (cols(t, 0, 8) - mu) / sd
+  let yt = cast(col(t, 8), i64)
+
+  // Pass 1: choose the best epoch by training accuracy only.
+  let m1 = MLP(seed=0)
+  let o1 = adam(m1, lr=0.01)
+  var best = -1.0
+  var best_e = 0
+  var bad = 0
+  for e in 0..50 {
+    run_epoch(m1, o1, x, y, e)
+    let acc = accuracy(forward(m1, x), y)
+    if acc > best {
+      best = acc
+      best_e = e
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+
+  // Pass 2: retrain identically (same seeds) up to and including the best epoch.
+  let m2 = MLP(seed=0)
+  let o2 = adam(m2, lr=0.01)
+  let ne = best_e + 1
+  for e in 0..ne {
+    run_epoch(m2, o2, x, y, e)
+  }
+  print("best_epoch=" + str(best_e))
+  print("test_acc=" + str(accuracy(forward(m2, xt), yt)))
+  ok(())
+}

@@ -1,0 +1,20 @@
+api Scores at "http://127.0.0.1:8766" {
+  get score(name: Str) -> Result[Str, Str] = "/score"   // GET /score?name=...
+}
+
+fn fetch(n: Str) -> Result[Str, Str] uses {net("127.0.0.1")} {
+  Scores.score(name=n)
+}
+
+fn report(n: Str) uses {io, net("127.0.0.1")} {
+  match fetch(n) {
+    ok(body) => print(n + ": " + body)
+    err(e) => print(n + ": error")
+  }
+}
+
+fn main() uses {io, net("127.0.0.1")} {
+  report("alice")
+  report("bob")
+  report("carol")
+}

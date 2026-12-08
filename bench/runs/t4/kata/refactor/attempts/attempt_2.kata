@@ -1,0 +1,46 @@
+model Head {
+  fc1: Linear(512 -> 64)
+  fc2: Linear(64 -> 6)
+}
+
+model Net {
+  conv1: Conv2d(3 -> 16, k=5, stride=2, pad=2)
+  conv2: Conv2d(16 -> 32, k=3, stride=2, pad=1)
+  pool: MaxPool2d(2)
+  head: Head
+}
+
+fn head_forward(h: Head, x: Tensor[f32, B, 512]) -> Tensor[f32, B, 6] {
+  x |> h.fc1 |> relu |> h.fc2
+}
+
+fn forward(m: Net, x: Tensor[f32, B, 3, 30, 30]) -> Tensor[f32, B, 6] {
+  let f = x |> m.conv1 |> relu |> m.conv2 |> relu |> m.pool |> flatten
+  head_forward(m.head, f)
+}
+
+fn label(x: Tensor[f32, B, 3, 30, 30], teacher: Tensor[f32, 2700, 6]) -> Tensor[i64, B] {
+  argmax(flatten(x) @ teacher, dim=1)
+}
+
+fn train(m: Net, x: Tensor[f32, B, 3, 30, 30], y: Tensor[i64, B], steps: Int) uses {io, train} {
+  let opt = adam(m, lr=0.01)
+  for i in 0..steps {
+    let loss = step(opt, cross_entropy(forward(m, x), y))
+    if i % 50 == 0 {
+      print("step", i, "loss", loss)
+    }
+  }
+}
+
+fn main() uses {io, train} {
+  let teacher = randn([2700, 6], seed=2)
+  let x = randn([64, 3, 30, 30], seed=1)
+  let y = label(x, teacher)
+  let xt = randn([64, 3, 30, 30], seed=3)
+  let yt = label(xt, teacher)
+  let m = Net(seed=0)
+  train(m, x, y, 200)
+  print("test_acc=" + str(accuracy(forward(m, xt), yt)))
+  print("acc=" + str(accuracy(forward(m, x), y)))
+}

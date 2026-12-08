@@ -1,0 +1,112 @@
+// Autoencoder pretraining on unlabeled data, then a head on a frozen encoder.
+
+model Enc {
+  l1: Linear(20 -> 32)
+  l2: Linear(32 -> 8)
+}
+
+model Dec {
+  l1: Linear(8 -> 32)
+  l2: Linear(32 -> 20)
+}
+
+model AE {
+  enc: Enc
+  dec: Dec
+}
+
+model Head {
+  fc: Linear(8 -> 4)
+}
+
+fn encode(e: Enc, x: Tensor[f32, N, 20]) -> Tensor[f32, N, 8] {
+  x |> e.l1 |> relu |> e.l2
+}
+
+fn decode(d: Dec, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 20] {
+  z |> d.l1 |> relu |> d.l2
+}
+
+fn logits(h: Head, z: Tensor[f32, N, 8]) -> Tensor[f32, N, 4] {
+  z |> h.fc
+}
+
+fn pretrain(m: AE, u: Tensor[f32, N, 20]) uses {train} {
+  let opt = adam(m, lr=0.005)
+  let bs = 100
+  for e in 0..15 {
+    let p = randperm(N, seed=e)
+    let xs = take(u, p)
+    for i in 0..N / bs {
+      let xb = xs[i*bs..(i+1)*bs]
+      step(opt, mse(decode(m.dec, encode(m.enc, xb)), xb))
+    }
+  }
+}
+
+fn train_head(h: Head, z: Tensor[f32, N, 8], y: Tensor[i64, N], zv: Tensor[f32, V, 8], yv: Tensor[i64, V], zt: Tensor[f32, T, 8], yt: Tensor[i64, T]) -> (Int, Float, Float) uses {train} {
+  let opt = adam(h, lr=0.01)
+  let bs = 20
+  var best_val = -1.0
+  var best_test = 0.0
+  var best_epoch = 0
+  var bad = 0
+  for e in 0..60 {
+    let p = randperm(N, seed=e)
+    let zs = take(z, p)
+    let ys = take(y, p)
+    for i in 0..N / bs {
+      let zb = zs[i*bs..(i+1)*bs]
+      step(opt, cross_entropy(logits(h, zb), ys[i*bs..(i+1)*bs]))
+    }
+    let va = accuracy(logits(h, zv), yv)
+    if va > best_val {
+      best_val = va
+      best_epoch = e
+      best_test = accuracy(logits(h, zt), yt)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad == 5 { break }
+  }
+  (best_epoch, best_val, best_test)
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let u = read_csv("unlabeled.csv", cols=20, header=true)?
+  let tr = read_csv("train.csv", cols=21, header=true)?
+  let va = read_csv("val.csv", cols=21, header=true)?
+  let te = read_csv("test.csv", cols=21, header=true)?
+  let mu = mean(u, dim=0)
+  let sd = sqrt(mean((u - mu) * (u - mu), dim=0)) + 0.000001
+  let ux = (u - mu) / sd
+  let x_tr = (cols(tr, 0, 20) - mu) / sd
+  let x_va = (cols(va, 0, 20) - mu) / sd
+  let x_te = (cols(te, 0, 20) - mu) / sd
+  let y_tr = cast(col(tr, 20), i64)
+  let y_va = cast(col(va, 20), i64)
+  let y_te = cast(col(te, 20), i64)
+
+  let m = AE(seed=0)
+  pretrain(m, ux)
+  let recon = mse(decode(m.dec, encode(m.enc, ux)), ux)
+  print("recon=" + str(item(recon)))
+
+  let z_tr = encode(m.enc, x_tr)
+  let z_va = encode(m.enc, x_va)
+  let z_te = encode(m.enc, x_te)
+  let h = Head(seed=1)
+  let (be, bv, bt) = train_head(h, z_tr, y_tr, z_va, y_va, z_te, y_te)
+  print("best_epoch=" + str(be))
+  print("best_val_acc=" + str(bv))
+  print("test_acc=" + str(bt))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

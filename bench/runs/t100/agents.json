@@ -1,0 +1,19 @@
+{
+ "model": "haiku",
+ "tokens_rounding": "nearest 100",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch without the guide (kpy); translator at 0920b6d; fusion prompts name the starter (bench/starter/fusion.py)",
+ "kpy/semi": {"tokens": 49000, "output_tokens": 6781, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 60600, "output_tokens": 5254, "first_submission": "pass",
+              "friction": ["about 10k tokens spent reading the data files before writing the program"]},
+ "kpy/holdout": {"tokens": 45100, "output_tokens": 3976, "first_submission": "pass (untrustworthy)",
+                 "note": "the translator reported W0605 (early stopping on training accuracy) as '0 error(s), 1 warning(s)' and the agent submitted anyway; from-python now prints a 'not ok' line after a W06xx warning"},
+ "kpy/fusion": {"tokens": 47000, "output_tokens": 3676, "first_submission": "pass"},
+ "kpy/tabular": {"tokens": 45800, "output_tokens": 3578, "first_submission": "pass"},
+ "py/semi": {"tokens": 46300, "output_tokens": 5041, "first_submission": "pass"},
+ "py/tune": {"tokens": 45500, "output_tokens": 4579, "first_submission": "pass",
+             "note": "translated, test_accs[-1] of a returned history gave E0301 until negative indexes were translated (rows(h) - 1)"},
+ "py/holdout": {"tokens": 45500, "output_tokens": 4491, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy; translated, this solution gets W0605"},
+ "py/fusion": {"tokens": 47200, "output_tokens": 3872, "first_submission": "pass"},
+ "py/tabular": {"tokens": 44300, "output_tokens": 2725, "first_submission": "pass"}
+}

@@ -1,0 +1,5 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md (Checked PyTorch without the guide, kpy)",
+ "kpy/holdout": {"tokens": 44097, "output_tokens": 3735, "seconds": 34.9, "first_submission": "pass", "method": "first draft early-stopped on training accuracy; W0605 -> 160 validation rows (trustworthy)"}
+}

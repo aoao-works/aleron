@@ -1,0 +1,34 @@
+model Net {
+  emb: Embedding(40 -> 16)
+  fc: Linear(16 -> 3)
+}
+
+fn forward(m: Net, x: Tensor[i64, B, 16]) -> Tensor[f32, B, 3] {
+  mean(m.emb(x), dim=1) |> m.fc
+}
+
+fn main() uses {io, fs, train} {
+  match read_csv("train.csv", cols=17, header=true) {
+    ok(tr) => match read_csv("test.csv", cols=17, header=true) {
+      ok(te) => {
+        let x = cast(cols(tr, 0, 16), i64)
+        let y = cast(col(tr, 16), i64)
+        let n = rows(tr)
+        let m = Net(seed=0)
+        let opt = adam(m, lr=0.02)
+        let bs = 50
+        for e in 0..20 {
+          let p = randperm(n, seed=e)
+          let xs = take(x, p)
+          let ys = take(y, p)
+          for i in 0..n / bs {
+            step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+          }
+        }
+        print("test_acc=" + str(accuracy(forward(m, cast(cols(te, 0, 16), i64)), cast(col(te, 16), i64))))
+      }
+      err(e) => print("error: " + e)
+    }
+    err(e) => print("error: " + e)
+  }
+}

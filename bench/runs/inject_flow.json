@@ -1,0 +1,93 @@
+[
+ {
+  "id": "shuffle-x-only",
+  "task": "tabular",
+  "desc": "inputs shuffled but labels taken in the original order",
+  "py": {
+   "outcome": "wrong",
+   "seconds": 4.1,
+   "detail": "test_acc=0.44 (need >= 0.85), epoch lines=30 (need 30), loss 1.0783 -> 1.0469 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0604 rows of `forward(...)` and `y[..]` are in different orders: shuffled by randperm at line 26 vs original order, so examples are paired with the wrong targets",
+   "fix": "apply the same permutation to inputs and targets: take(x, p) and take(y, p)"
+  }
+ },
+ {
+  "id": "test-own-stats",
+  "task": "tabular",
+  "desc": "test set standardized with its own statistics",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.9,
+   "detail": "test_acc=0.91 (need >= 0.85), epoch lines=30 (need 30), loss 0.6291 -> 0.1286 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0602 `-` transforms data with a statistic of the test set (mean(..., dim=0) of test data at line 19): the test set must be preprocessed exactly like the training set",
+   "fix": "compute mean/std on the training data and reuse them: (x_test - mu_train) / sd_train"
+  }
+ },
+ {
+  "id": "report-last-epoch",
+  "task": "full",
+  "desc": "test accuracy of the last epoch reported instead of the best",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.6,
+   "detail": "run 2 (val.csv missing): needs a stdout line starting with `error: cannot read val.csv`, no traceback, no training; got "
+  },
+  "kata": {
+   "outcome": "warned",
+   "detail": "W0606 this test score uses the model as it is after the last epoch, but the loop selected a best epoch (line 44): the reported model is not the selected one",
+   "fix": "keep the selected weights: var best_m = copy(m) before the loop, best_m = copy(m) on a new best, and evaluate best_m (or record the test score when validation improves)",
+   "run": "pass"
+  }
+ },
+ {
+  "id": "double-softmax",
+  "task": "tabular",
+  "desc": "softmax applied before cross-entropy (which applies log_softmax itself)",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.8,
+   "detail": "test_acc=0.97 (need >= 0.85), epoch lines=30 (need 30), loss 0.8765 -> 0.5764 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0307 `cross_entropy` applies log_softmax itself, but `logits` is the output of `softmax`: the loss is computed on probabilities and training is slow or stalls",
+   "fix": "pass the raw scores: remove softmax(...) before cross_entropy"
+  }
+ },
+ {
+  "id": "train-on-test",
+  "task": "tabular",
+  "desc": "an extra full-batch step on the test set every epoch",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.8,
+   "detail": "test_acc=0.93 (need >= 0.85), epoch lines=30 (need 30), loss 0.6291 -> 0.129 (must decrease)"
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0601 the training loss depends on test data (\"test.csv\" at line 12): the model is trained on the data it will be evaluated on",
+   "fix": "train on the training split; use test data only for the final evaluation"
+  }
+ },
+ {
+  "id": "select-on-test",
+  "task": "full",
+  "desc": "best epoch / early stopping chosen with test accuracy instead of validation",
+  "py": {
+   "outcome": "silent",
+   "seconds": 3.5,
+   "detail": "run 2 (val.csv missing): needs a stdout line starting with `error: cannot read val.csv`, no traceback, no training; got "
+  },
+  "kata": {
+   "outcome": "static",
+   "detail": "E0603 a decision inside a loop depends on test data (\"test.csv\" at line 18): this selects the model on the test set, so the reported test score is optimistic",
+   "fix": "decide with validation data; evaluate on test data only to report the selected model"
+  }
+ }
+]

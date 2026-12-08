@@ -1,0 +1,38 @@
+const LENGTH = 16
+const DIM = 32
+const PAD = 0
+const UNK = 1
+extern "solution_prep.py" {
+  fn prep() -> Result[(Tensor[i64, ?N1, 16], Tensor[i64, ?N1], Tensor[i64, ?N2, 16], Tensor[i64, ?N2]), Str] uses {fs}
+}
+model Reviews {
+  emb: Embedding(142 -> DIM)
+  out: Linear(DIM -> 2)
+  fn forward(self, x) {
+    let h = mean(self.emb(x), dim=1)
+    self.out(h)
+  }
+}
+fn main() {
+  let (train_x, train_y, test_x, test_y) = prep()?
+  let model_ = Reviews(seed=0)
+  let optimizer = adam(model_, lr=0.01)
+  let n_train = rows(train_x)
+  for epoch in 0..20 {
+    let order = randperm(n_train, seed=epoch + 2000)
+    for i1_ in 0..n_train / 32 {
+      let start = i1_ * 32
+      let idx = order[start:start + 32]
+      let loss = cross_entropy(model_(train_x[idx]), train_y[idx])
+      step(optimizer, loss)
+    }
+  }
+  save_model(model_, "model.pt")?
+  let trained_logits = model_(test_x)
+  let loaded = load_model(Reviews, "model.pt")?
+  let loaded_logits = loaded(test_x)
+  let reload_diff = item(max(abs((trained_logits - loaded_logits))))
+  print("reload_diff={reload_diff}")
+  let test_acc = accuracy(loaded_logits, test_y)
+  print("test_acc={test_acc}")
+}

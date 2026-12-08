@@ -1,0 +1,19 @@
+model TextNet {
+  emb: Embedding(50 -> 16)
+  ln: LayerNorm(16)
+  fc: Linear(16 -> 3)
+}
+fn forward(m: TextNet, x: Tensor[i64, N, T]) -> Tensor[f32, N, 3] {
+  mean(m.ln(m.emb(x)), dim=1) |> m.fc
+}
+fn main() uses {io, train} {
+  let x = randint([256, 12], 0, 50, seed=1)
+  let teacher = TextNet(seed=1)
+  let y = argmax(forward(teacher, x), dim=1)
+  let s = TextNet(seed=2)
+  let opt = adam(s, lr=0.02)
+  for i in 0..300 {
+    step(opt, cross_entropy(forward(s, x), y))
+  }
+  print("acc=" + str(accuracy(forward(s, x), y)))
+}

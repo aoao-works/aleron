@@ -1,0 +1,2 @@
+{"ts": 1796527507.290476, "trial": "t28", "lang": "py", "task": "fusion_mf", "n": 1, "chars": 3888, "lines": 134, "files": 4, "seconds": 8.75, "grade": "test_acc=0.93 (need >= 0.85), best_epoch=10.0 (required), per-epoch val_acc lines=15 (need > 0)", "outcome": "pass"}
+{"ts": 1796527513.5891817, "trial": "t28", "lang": "kata", "task": "fusion_mf", "n": 1, "chars": 3398, "lines": 118, "files": 4, "codes": [], "seconds": 8.05, "grade": "test_acc=0.91 (need >= 0.85), best_epoch=7.0 (required), per-epoch val_acc lines=12 (need > 0)", "outcome": "pass"}

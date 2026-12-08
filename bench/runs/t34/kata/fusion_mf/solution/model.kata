@@ -1,0 +1,40 @@
+// The fusion network: an image branch and a tabular branch, projected and summed.
+use "data.kata"
+
+const N_CLASSES = 5
+const IMG_OUT = 48
+const TAB_HID = 32
+const TAB_OUT = 16
+const FUSE = 64
+
+model ImageBranch {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 32, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(32 * (SIDE / 4) * (SIDE / 4) -> IMG_OUT)
+}
+
+model TabBranch {
+  fc1: Linear(N_FEAT -> TAB_HID)
+  fc2: Linear(TAB_HID -> TAB_OUT)
+}
+
+model FusionNet {
+  image: ImageBranch
+  tab: TabBranch
+  img_proj: Linear(IMG_OUT -> FUSE)
+  tab_proj: Linear(TAB_OUT -> FUSE)
+  head: Linear(FUSE -> N_CLASSES)
+}
+
+fn image_features(b: ImageBranch, x: Tensor[f32, B, 1, SIDE, SIDE]) -> Tensor[f32, B, IMG_OUT] {
+  x |> b.c1 |> relu |> b.pool |> b.c2 |> relu |> b.pool |> flatten |> b.out |> relu
+}
+
+fn tab_features(b: TabBranch, f: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, TAB_OUT] {
+  f |> b.fc1 |> relu |> b.fc2 |> relu
+}
+
+fn forward(m: FusionNet, img: Tensor[f32, B, 1, SIDE, SIDE], feat: Tensor[f32, B, N_FEAT]) -> Tensor[f32, B, N_CLASSES] {
+  relu(m.img_proj(image_features(m.image, img)) + m.tab_proj(tab_features(m.tab, feat))) |> m.head
+}

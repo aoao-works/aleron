@@ -1,0 +1,8 @@
+model CNN {
+  conv: Conv2d(1 -> 32, k=3)
+  fc: Linear(32*26*26 -> 10)
+}
+
+fn forward(m: CNN, x: Tensor[f32, B, 1, 28, 28]) -> Tensor[f32, B, 10] {
+  x |> m.conv |> relu |> m.fc
+}

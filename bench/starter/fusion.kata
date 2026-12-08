@@ -1,0 +1,89 @@
+// Image + tabular fusion classifier.
+// Data: train.csv / val.csv / test.csv, a header line, then per row:
+//   64 pixel columns p0..p63 (an 8x8 image, row-major), 4 tabular features f0..f3, label (0..3).
+
+model ImageBranch {
+  c1: Conv2d(1 -> 8, k=3, pad=1)
+  c2: Conv2d(8 -> 16, k=3, pad=1)
+  pool: MaxPool2d(2)
+  out: Linear(16*2*2 -> 32)
+}
+
+model TabBranch {
+  fc: Linear(4 -> 16)
+}
+
+model FusionNet {
+  image: ImageBranch
+  tab: TabBranch
+  img_proj: Linear(32 -> 64)
+  tab_proj: Linear(16 -> 64)
+  head: Linear(64 -> 4)
+}
+
+fn image_features(b: ImageBranch, x: Tensor[f32, B, 1, 8, 8]) -> Tensor[f32, B, 32] {
+  x |> b.c1 |> relu |> b.pool |> b.c2 |> relu |> b.pool |> flatten |> b.out |> relu
+}
+
+fn tab_features(b: TabBranch, f: Tensor[f32, B, 4]) -> Tensor[f32, B, 16] {
+  f |> b.fc |> relu
+}
+
+fn forward(m: FusionNet, img: Tensor[f32, B, 1, 8, 8], feat: Tensor[f32, B, 4]) -> Tensor[f32, B, 4] {
+  relu(m.img_proj(image_features(m.image, img)) + m.tab_proj(tab_features(m.tab, feat))) |> m.head
+}
+
+fn load(path: Str) -> Result[Tensor[f32, ?, 69], Str] uses {fs} {
+  read_csv(path, cols=69, header=true)
+}
+
+fn images(d: Tensor[f32, R, 69]) -> Tensor[f32, R, 1, 8, 8] {
+  reshape(cols(d, 0, 64), [R, 1, 8, 8])
+}
+
+fn labels(d: Tensor[f32, R, 69]) -> Tensor[i64, R] {
+  cast(col(d, 68), i64)
+}
+
+fn train_epoch(m: FusionNet, opt: Optim[FusionNet], img: Tensor[f32, N, 1, 8, 8], feat: Tensor[f32, N, 4],
+               y: Tensor[i64, N], seed: Int) -> Float uses {train} {
+  let bs = 32
+  let p = randperm(N, seed=seed)
+  let xi = take(img, p)
+  let xf = take(feat, p)
+  let ys = take(y, p)
+  var total = 0.0
+  for i in 0..N / bs {
+    total = total + step(opt, cross_entropy(forward(m, xi[i*bs..(i+1)*bs], xf[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+  }
+  total / float(N / bs)
+}
+
+fn run() -> Result[Unit, Str] uses {io, fs, train} {
+  let tr = load("train.csv")?
+  let va = load("val.csv")?
+  let te = load("test.csv")?
+
+  let f = cols(tr, 64, 68)
+  let mu = mean(f, dim=0)
+  let sd = sqrt(mean((f - mu) * (f - mu), dim=0)) + 0.000001
+  let tr_feat = (f - mu) / sd
+  let va_feat = (cols(va, 64, 68) - mu) / sd
+  let te_feat = (cols(te, 64, 68) - mu) / sd
+
+  let m = FusionNet(seed=0)
+  let opt = adam(m, lr=0.005)
+  for epoch in 0..20 {
+    let loss = train_epoch(m, opt, images(tr), tr_feat, labels(tr), epoch)
+    print("epoch=" + str(epoch) + " loss=" + str(loss) + " val_acc=" + str(accuracy(forward(m, images(va), va_feat), labels(va))))
+  }
+  print("test_acc=" + str(accuracy(forward(m, images(te), te_feat), labels(te))))
+  ok(())
+}
+
+fn main() uses {io, fs, train} {
+  match run() {
+    ok(_) => ()
+    err(e) => print("error: " + e)
+  }
+}

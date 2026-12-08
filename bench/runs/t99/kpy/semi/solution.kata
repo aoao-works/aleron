@@ -1,0 +1,81 @@
+fn main() {
+  let unlabeled = read_csv("unlabeled.csv", cols=20, header=true)?
+  let train = read_csv("train.csv", cols=21, header=true)?
+  let val = read_csv("val.csv", cols=21, header=true)?
+  let test = read_csv("test.csv", cols=21, header=true)?
+  let mean_ = mean(unlabeled, dim=0)
+  let std_ = std(unlabeled, dim=0)
+  let U = (unlabeled - mean_) / std_
+  let X_train = (train[:, :20] - mean_) / std_
+  let y_train = cast(train[:, 20], i64)
+  let X_val = (val[:, :20] - mean_) / std_
+  let y_val = cast(val[:, 20], i64)
+  let X_test = (test[:, :20] - mean_) / std_
+  let y_test = cast(test[:, 20], i64)
+  let joint1_ = Joint3(seed=2)
+  let opt = adam(joint1_, lr=0.005)
+  for epoch in 0..15 {
+    let perm = randperm(2000, seed=epoch + 4000)
+    for i2_ in 0..2000 / 100 {
+      let i = i2_ * 100
+      let idx = perm[i:i + 100]
+      let xb = U[idx]
+      let loss = mse(joint1_.m1(joint1_.m0(xb)), xb)
+      step(opt, loss)
+    }
+  }
+  let recon = item(mse(joint1_.m1(joint1_.m0(U)), U))
+  print("recon={recon}")
+  let Z_train = joint1_.m0(X_train)
+  let Z_val = joint1_.m0(X_val)
+  let Z_test = joint1_.m0(X_test)
+  let head = Net5(seed=4)
+  let opt2 = adam(head, lr=0.01)
+  var best_val = -1.0
+  var best_epoch = 0
+  var best_test = 0.0
+  var bad = 0
+  for epoch2 in 1..61 {
+    let perm2 = randperm(100, seed=epoch2 + 6000)
+    for i3_ in 0..100 / 20 {
+      let i2 = i3_ * 20
+      let idx2 = perm2[i2:i2 + 20]
+      let loss2 = cross_entropy(head(Z_train[idx2]), y_train[idx2])
+      step(opt2, loss2)
+    }
+    let val_acc = accuracy(head(Z_val), y_val)
+    let test_acc = accuracy(head(Z_test), y_test)
+    if val_acc > best_val {
+      best_val = val_acc
+      best_epoch = epoch2
+      best_test = test_acc
+      bad = 0
+    } else {
+      bad = bad + 1
+      if bad >= 5 {
+        break
+      }
+    }
+  }
+  print("best_epoch={best_epoch}")
+  print("best_val_acc={best_val}")
+  print("test_acc={best_test}")
+}
+model Net1 {
+  l0: Linear(20 -> 32)
+  l2: Linear(32 -> 8)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Net2 {
+  l0: Linear(8 -> 32)
+  l2: Linear(32 -> 20)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Joint3 {
+  m0: Net1
+  m1: Net2
+}
+model Net5 {
+  l0: Linear(8 -> 4)
+  fn forward(self, x) { self.l0(x) }
+}

@@ -1,0 +1,65 @@
+{
+ "tabular": {
+  "kata_auto": 0.35,
+  "kata_auto_out": "test_acc=0.93",
+  "backend": "numpy",
+  "python": 3.38,
+  "python_out": "test_acc=0.9250"
+ },
+ "digits": {
+  "kata_auto": 0.69,
+  "kata_auto_out": "test_acc=0.985",
+  "backend": "numpy",
+  "python": 3.28,
+  "python_out": "test_acc=0.9750"
+ },
+ "seqcls": {
+  "kata_auto": 0.35,
+  "kata_auto_out": "test_acc=1",
+  "backend": "numpy",
+  "python": 3.18,
+  "python_out": "test_acc=1.0000"
+ },
+ "full": {
+  "kata_auto": 0.25,
+  "kata_auto_out": "test_acc=0.845",
+  "backend": "numpy",
+  "python": 3.13,
+  "python_out": "test_acc=0.8550"
+ },
+ "fusion": {
+  "kata_auto": 2.66,
+  "kata_auto_out": "test_acc=0.91",
+  "backend": "torch",
+  "python": 4.12,
+  "python_out": "test_acc=0.9300"
+ },
+ "semi": {
+  "kata_auto": 0.37,
+  "kata_auto_out": "test_acc=0.82",
+  "backend": "numpy",
+  "python": 3.17,
+  "python_out": "test_acc=0.7767"
+ },
+ "holdout": {
+  "kata_auto": 0.25,
+  "kata_auto_out": "test_acc=0.955",
+  "backend": "numpy",
+  "python": 2.99,
+  "python_out": "test_acc=0.9449999928474426"
+ },
+ "vit": {
+  "kata_auto": 1.21,
+  "kata_auto_out": "test_acc=0.97",
+  "backend": "numpy",
+  "python": 3.84,
+  "python_out": "test_acc=0.9550"
+ },
+ "fusion_mf": {
+  "kata_auto": 2.48,
+  "kata_auto_out": "test_acc=0.91",
+  "backend": "torch",
+  "python": 3.82,
+  "python_out": "test_acc=0.9300"
+ }
+}

@@ -1,0 +1,53 @@
+fn load(name) {
+  let d = read_csv(name, cols=9, header=true)?
+  let x = d[:, :8]
+  let y = cast(d[:, 8], i64)
+  ok((x, y))
+}
+fn main() {
+  let (x_all, y_all) = load("train.csv")?
+  let (x_test, y_test) = load("test.csv")?
+  let perm = randperm(rows(x_all), seed=1000)
+  let x_tr = x_all[perm[:640]]
+  let y_tr = y_all[perm[:640]]
+  let x_va = x_all[perm[640:]]
+  let y_va = y_all[perm[640:]]
+  let mean_ = mean(x_tr, dim=0)
+  let std_ = std(x_tr, dim=0)
+  let x_tr2 = (x_tr - mean_) / std_
+  let x_va2 = (x_va - mean_) / std_
+  let x_test2 = (x_test - mean_) / std_
+  let model_ = Net2(seed=1)
+  let opt = adam(model_, lr=0.01)
+  var best = -1.0
+  var best_epoch = -1
+  var best_state = copy(model_)
+  var bad = 0
+  for epoch in 0..50 {
+    for (xb, yb) in batches((x_tr2, y_tr), size=32, seed=epoch + 3000) {
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+    let acc = accuracy(model_(x_va2), y_va)
+    if acc > best {
+      best = acc
+      best_epoch = epoch
+      best_state = copy(model_)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 {
+      break
+    }
+  }
+  let model_2 = best_state
+  let test_acc = accuracy(model_2(x_test2), y_test)
+  print("best_epoch={best_epoch}")
+  print("test_acc={test_acc}")
+}
+model Net2 {
+  l0: Linear(8 -> 64)
+  l2: Linear(64 -> 3)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}

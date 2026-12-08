@@ -1,0 +1,36 @@
+model AttnNet {
+  emb: Embedding(30 -> 32)
+  q: Linear(32 -> 32)
+  k: Linear(32 -> 32)
+  v: Linear(32 -> 32)
+  o: Linear(32 -> 32)
+  ln: LayerNorm(32)
+  fc: Linear(32 -> 3)
+}
+
+fn heads(t: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, 8] {
+  transpose(reshape(t, [B, T, 4, 8]), 1, 2)
+}
+
+fn attention(m: AttnNet, h: Tensor[f32, B, T, 32]) -> Tensor[f32, B, 4, T, T] {
+  softmax(heads(m.q(h)) @ transpose(heads(m.k(h)), 2, 3) * 0.35355339, dim=-1)
+}
+
+fn forward(m: AttnNet, x: Tensor[i64, B, T]) -> Tensor[f32, B, 3] {
+  let h = m.emb(x)
+  let ctx = reshape(transpose(attention(m, h) @ heads(m.v(h)), 1, 2), [B, T, 32])
+  mean(m.ln(h + m.o(ctx)), dim=1) |> m.fc
+}
+
+fn main() uses {io, train} {
+  let x = randint([256, 10], 0, 30, seed=0)
+  let teacher = AttnNet(seed=1)
+  let y = argmax(forward(teacher, x), dim=1)
+  let s = AttnNet(seed=2)
+  let opt = adam(s, lr=0.01)
+  for i in 0..300 {
+    step(opt, cross_entropy(forward(s, x), y))
+  }
+  print("attn_shape=" + shape(attention(s, s.emb(x))))
+  print("acc=" + str(accuracy(forward(s, x), y)))
+}

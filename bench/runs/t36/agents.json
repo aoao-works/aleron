@@ -1,0 +1,15 @@
+{
+ "model": "haiku",
+ "kata/fusion_mf": {
+  "tokens": 57768,
+  "seconds": 40.2
+ },
+ "kata/holdout": {
+  "tokens": 49938,
+  "seconds": 32.3
+ },
+ "kata/vit": {
+  "tokens": 65282,
+  "seconds": 97.1
+ }
+}

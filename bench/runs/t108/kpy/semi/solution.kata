@@ -1,0 +1,81 @@
+fn main() {
+  let ok_ = true
+  let unl_raw = read_csv("unlabeled.csv", cols=20, header=true)?
+  let train_raw = read_csv("train.csv", cols=21, header=true)?
+  let val_raw = read_csv("val.csv", cols=21, header=true)?
+  let test_raw = read_csv("test.csv", cols=21, header=true)?
+  if ok_ {
+    let unl = unl_raw[:, 0:20]
+    let mean_ = mean(unl, dim=0)
+    let std_ = std(unl, dim=0, sample=true)
+    let unl2 = (unl - mean_) / std_
+    let xtr = (train_raw[:, 0:20] - mean_) / std_
+    let ytr = cast(train_raw[:, 20], i64)
+    let xva = (val_raw[:, 0:20] - mean_) / std_
+    let yva = cast(val_raw[:, 20], i64)
+    let xte = (test_raw[:, 0:20] - mean_) / std_
+    let yte = cast(test_raw[:, 20], i64)
+    let joint1_ = Joint3(seed=2)
+    let opt = adam(joint1_, lr=0.005)
+    for epoch in 0..15 {
+      let perm = randperm(2000, seed=epoch + 4000)
+      for i2_ in 0..2000 / 100 {
+        let i = i2_ * 100
+        let idx = perm[i:i + 100]
+        let xb = unl2[idx]
+        let loss = mean(((joint1_.m1(joint1_.m0(xb)) - xb) * (joint1_.m1(joint1_.m0(xb)) - xb)))
+        step(opt, loss)
+      }
+    }
+    let recon = item(mean(((joint1_.m1(joint1_.m0(unl2)) - unl2) * (joint1_.m1(joint1_.m0(unl2)) - unl2))))
+    print("recon={recon}")
+    let head = Net5(seed=4)
+    let hopt = adam(head, lr=0.01)
+    var best_acc = -1.0
+    var best_epoch = 0
+    var best_test = 0.0
+    var bad = 0
+    for epoch2 in 0..60 {
+      let perm2 = randperm(100, seed=epoch2 + 6000)
+      for i3_ in 0..100 / 20 {
+        let i2 = i3_ * 20
+        let idx2 = perm2[i2:i2 + 20]
+        let loss2 = cross_entropy(head(joint1_.m0(xtr[idx2])), ytr[idx2])
+        step(hopt, loss2)
+      }
+      let va_acc = accuracy(head(joint1_.m0(xva)), yva)
+      if va_acc > best_acc {
+        best_acc = va_acc
+        best_epoch = epoch2 + 1
+        best_test = accuracy(head(joint1_.m0(xte)), yte)
+        bad = 0
+      } else {
+        bad = bad + 1
+        if bad >= 5 {
+          break
+        }
+      }
+    }
+    print("best_epoch={best_epoch}")
+    print("best_val_acc={best_acc}")
+    print("test_acc={best_test}")
+  }
+}
+model Net1 {
+  l0: Linear(20 -> 32)
+  l2: Linear(32 -> 8)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Net2 {
+  l0: Linear(8 -> 32)
+  l2: Linear(32 -> 20)
+  fn forward(self, x) { self.l2(relu(self.l0(x))) }
+}
+model Joint3 {
+  m0: Net1
+  m1: Net2
+}
+model Net5 {
+  l0: Linear(8 -> 4)
+  fn forward(self, x) { self.l0(x) }
+}

@@ -1,0 +1,15 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md",
+ "guide": "core without the no-validation-file advice; Python prompt with a methodology note",
+ "py/holdout": {
+  "tokens": 44698,
+  "seconds": 37.6,
+  "early_stopping_on": "validation split"
+ },
+ "kata/holdout": {
+  "tokens": 47878,
+  "seconds": 37.3,
+  "early_stopping_on": "validation split after W0605 on the first draft"
+ }
+}

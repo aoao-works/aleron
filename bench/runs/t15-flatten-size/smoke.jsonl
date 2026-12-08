@@ -1,0 +1,2 @@
+{"ts": 1796445509.6878784, "trial": "t15-flatten-size", "task": "cnn", "drop": null, "rc": 1, "seconds": 10.7, "nan": false, "warning": false, "traceback": true}
+{"ts": 1796445525.0309904, "trial": "t15-flatten-size", "task": "cnn", "drop": null, "rc": 0, "seconds": 10.84, "nan": false, "warning": false, "traceback": false}

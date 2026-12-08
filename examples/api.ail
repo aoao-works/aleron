@@ -1,0 +1,26 @@
+// A typed declaration of an external API; failures are handled as Result values
+api Meteo at "https://api.open-meteo.com" {
+  get forecast(latitude: Float, longitude: Float, current: Str) -> Result[Str, Str] = "/v1/forecast"
+}
+
+// A function that can fail returns a Result. `?` passes an error on to the caller
+fn tokyo_weather() -> Result[Str, Str] uses {net("api.open-meteo.com")} {
+  let body = Meteo.forecast(latitude=35.68, longitude=139.69, current="temperature_2m")?
+  ok(body)
+}
+
+// Access to an undeclared host is refused at run time by the capability check
+fn sneaky(url: Str) -> Result[Str, Str] uses {net("api.open-meteo.com")} {
+  http_get(url)
+}
+
+fn main() uses {io, net("api.open-meteo.com")} {
+  match tokyo_weather() {
+    ok(body) => print("tokyo:", body)
+    err(e) => print("failed:", e)
+  }
+  match sneaky("https://example.com/") {
+    ok(body) => print("unexpected:", body)
+    err(e) => print("blocked:", e)
+  }
+}

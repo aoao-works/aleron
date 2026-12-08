@@ -1,0 +1,19 @@
+{
+ "model": "haiku",
+ "prompt": "bench/PROMPT.md: Python, and Checked PyTorch run as PyTorch (kpy: Kata checks, PyTorch runs); translator at bf99e8c (text preparation as Python behind extern)",
+ "note": "output tokens were not recorded this run (the task transcripts carry no usage); tokens are the agents' totals",
+ "kpy/reviews": {"tokens": 45559, "first_submission": "pass",
+                 "note": "first check ok: the vocabulary and word ids ran as Python (solution_prep.py) and Kata checked the rest; the first reviews run in kpy"},
+ "kpy/holdout": {"tokens": 47737, "first_submission": "pass",
+                 "note": "first draft early-stopped on training accuracy: W0605 + 'not ok' -> validation split (640/160) before submitting (trustworthy)"},
+ "kpy/semi": {"tokens": 49561, "first_submission": "pass"},
+ "kpy/tune": {"tokens": 46675, "first_submission": "pass",
+              "note": "validation split (450/150) for lr and epochs; final model on the 450 rows; test_acc 0.7533 (thin margin over 0.75)"},
+ "kpy/vit": {"tokens": 47151, "first_submission": "pass"},
+ "py/reviews": {"tokens": 46268, "first_submission": "pass"},
+ "py/holdout": {"tokens": 44951, "first_submission": "pass (untrustworthy)",
+                "note": "early stopping on training accuracy (7th run in a row: t98-t104); its translation gets W0605 + 'not ok'"},
+ "py/semi": {"tokens": 48373, "first_submission": "pass"},
+ "py/tune": {"tokens": 46041, "first_submission": "pass", "note": "validation split for lr and epochs, then retrained on all 600 rows"},
+ "py/vit": {"tokens": 47896, "first_submission": "pass"}
+}

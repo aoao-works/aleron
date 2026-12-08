@@ -1,0 +1,47 @@
+model AE {
+  e1: Linear(32 -> 16)
+  e2: Linear(16 -> 4)
+  d1: Linear(4 -> 16)
+  d2: Linear(16 -> 32)
+}
+
+model Head {
+  fc: Linear(4 -> 3)
+}
+
+fn encode(m: AE, x: Tensor[f32, N, 32]) -> Tensor[f32, N, 4] {
+  x |> m.e1 |> relu |> m.e2
+}
+
+fn decode(m: AE, z: Tensor[f32, N, 4]) -> Tensor[f32, N, 32] {
+  z |> m.d1 |> relu |> m.d2
+}
+
+fn head_fwd(h: Head, z: Tensor[f32, N, 4]) -> Tensor[f32, N, 3] {
+  z |> h.fc
+}
+
+fn main() uses {io, train} {
+  let z = randn([512, 4], seed=0)
+  let a = randn([4, 32], seed=1)
+  let x = tanh(z @ a)
+  let c = randn([4, 3], seed=2)
+  let y = argmax(z @ c, dim=1)
+
+  let ae = AE(seed=3)
+  let opt1 = adam(ae, lr=0.01)
+  for i in 0..500 {
+    let loss1 = mse(decode(ae, encode(ae, x)), x)
+    let l1 = step(opt1, loss1)
+  }
+  let recon = mse(decode(ae, encode(ae, x)), x)
+  print("recon=" + str(item(recon)))
+
+  let head = Head(seed=4)
+  let opt2 = adam(head, lr=0.05)
+  for j in 0..300 {
+    let loss2 = cross_entropy(head_fwd(head, encode(ae, x)), y)
+    let l2 = step(opt2, loss2)
+  }
+  print("acc=" + str(accuracy(head_fwd(head, encode(ae, x)), y)))
+}

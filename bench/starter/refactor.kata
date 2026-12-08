@@ -1,0 +1,35 @@
+model Net {
+  conv1: Conv2d(1 -> 8, k=3, pad=1)
+  conv2: Conv2d(8 -> 16, k=3, pad=1)
+  pool: MaxPool2d(2)
+  fc: Linear(16*7*7 -> 10)
+}
+
+fn forward(m: Net, x: Tensor[f32, B, 1, 28, 28]) -> Tensor[f32, B, 10] {
+  x |> m.conv1 |> relu |> m.pool
+    |> m.conv2 |> relu |> m.pool
+    |> flatten |> m.fc
+}
+
+fn label(x: Tensor[f32, B, 1, 28, 28], teacher: Tensor[f32, 784, 10]) -> Tensor[i64, B] {
+  argmax(flatten(x) @ teacher, dim=1)
+}
+
+fn train(m: Net, x: Tensor[f32, B, 1, 28, 28], y: Tensor[i64, B], steps: Int) uses {io, train} {
+  let opt = adam(m, lr=0.01)
+  for i in 0..steps {
+    let loss = step(opt, cross_entropy(forward(m, x), y))
+    if i % 50 == 0 {
+      print("step", i, "loss", loss)
+    }
+  }
+}
+
+fn main() uses {io, train} {
+  let teacher = randn([784, 10], seed=2)
+  let x = randn([64, 1, 28, 28], seed=1)
+  let y = label(x, teacher)
+  let m = Net(seed=0)
+  train(m, x, y, 200)
+  print("acc=" + str(accuracy(forward(m, x), y)))
+}

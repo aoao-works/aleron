@@ -1,0 +1,27 @@
+{
+ "model": "opus",
+ "py/fusion": {
+  "tokens": 44868,
+  "seconds": 48.7
+ },
+ "py/vit": {
+  "tokens": 42616,
+  "seconds": 43.4
+ },
+ "py/semi": {
+  "tokens": 44804,
+  "seconds": 49.4
+ },
+ "kata/fusion": {
+  "tokens": 48916,
+  "seconds": 50.1
+ },
+ "kata/vit": {
+  "tokens": 47893,
+  "seconds": 51.8
+ },
+ "kata/semi": {
+  "tokens": 50566,
+  "seconds": 62.6
+ }
+}

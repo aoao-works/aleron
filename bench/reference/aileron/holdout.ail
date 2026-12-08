@@ -1,0 +1,55 @@
+model Net {
+  fc1: Linear(8 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: Net, x: Tensor[f32, B, 8]) -> Tensor[f32, B, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+
+fn main() -> Result[Unit, Str] uses {io, fs, train} {
+  let all = read_csv("train.csv", cols=9, header=true)?
+  let te = read_csv("test.csv", cols=9, header=true)?
+  let p0 = randperm(rows(all), seed=123)
+  let sh = take(all, p0)
+  let tr = sh[0..640]
+  let va = sh[640..800]
+  let x = cols(tr, 0, 8)
+  let y = cast(col(tr, 8), i64)
+  let mu = mean(x, dim=0)
+  let sd = sqrt(mean((x - mu) * (x - mu), dim=0)) + 0.000001
+  let xn = (x - mu) / sd
+  let xv = (cols(va, 0, 8) - mu) / sd
+  let yv = cast(col(va, 8), i64)
+  let xt = (cols(te, 0, 8) - mu) / sd
+  let yt = cast(col(te, 8), i64)
+  let n = rows(tr)
+  let m = Net(seed=0)
+  let opt = adam(m, lr=0.01)
+  let bs = 32
+  var best = -1.0
+  var best_epoch = -1
+  var test_at_best = 0.0
+  var bad = 0
+  for e in 0..50 {
+    let p = randperm(n, seed=e)
+    let xs = take(xn, p)
+    let ys = take(y, p)
+    for i in 0..n / bs {
+      step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))
+    }
+    let acc = accuracy(forward(m, xv), yv)
+    if acc > best {
+      best = acc
+      best_epoch = e
+      test_at_best = accuracy(forward(m, xt), yt)
+      bad = 0
+    } else {
+      bad = bad + 1
+    }
+    if bad >= 5 { break }
+  }
+  print("best_epoch=" + str(best_epoch))
+  print("test_acc=" + str(test_at_best))
+  ok(())
+}

@@ -1,0 +1,30 @@
+model Bag {
+  emb: Embedding(40 -> 16)
+  fc: Linear(16 -> 3)
+  fn forward(self, x) {
+    let e = self.emb(x)
+    let m = mean(e, dim=1)
+    self.fc(m)
+  }
+}
+fn load(name) {
+  let d = read_csv(name, cols=17, header=true)?
+  let x = cast(d[:, :16], i64)
+  let y = cast(d[:, 16], i64)
+  ok((x, y))
+}
+fn main() {
+  let (x_tr, y_tr) = load("train.csv")?
+  let (x_te, y_te) = load("test.csv")?
+  let model_ = Bag(seed=0)
+  let opt = adam(model_, lr=0.02)
+  for epoch in 0..20 {
+    for (xb, yb) in batches((x_tr, y_tr), size=50, seed=epoch + 2000) {
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+  }
+  let logits = model_(x_te)
+  let acc = accuracy(logits, y_te)
+  print("test_acc={acc}")
+}

@@ -1,0 +1,69 @@
+model Block {
+  ln1: LayerNorm(32)
+  wq: Linear(32 -> 32)
+  wk: Linear(32 -> 32)
+  wv: Linear(32 -> 32)
+  wo: Linear(32 -> 32)
+  ln2: LayerNorm(32)
+  mlp_0: Linear(32 -> 64)
+  mlp_2: Linear(64 -> 32)
+  fn forward(self, h) {
+    let B = size(h, 0)
+    let T = size(h, 1)
+    let a = self.ln1(h)
+    let q = transpose(reshape(self.wq(a), [B, T, 2, 16]), 1, 2)
+    let k = transpose(reshape(self.wk(a), [B, T, 2, 16]), 1, 2)
+    let v = transpose(reshape(self.wv(a), [B, T, 2, 16]), 1, 2)
+    let s = softmax((q @ transpose(k, 2, 3)) / 4.0, dim=-1)
+    let o = reshape(transpose(s @ v, 1, 2), [B, T, 32])
+    let h2 = h + self.wo(o)
+    let h3 = h2 + self.mlp_2(gelu(self.mlp_0(self.ln2(h2))))
+    h3
+  }
+}
+model ViT {
+  embed: Linear(16 -> 32)
+  b1: Block
+  b2: Block
+  norm: LayerNorm(32)
+  head: Linear(128 -> 4)
+  fn forward(self, x) {
+    let h = self.embed(x)
+    let h2 = self.b1(h)
+    let h3 = self.b2(h2)
+    let h4 = self.norm(h3)
+    let B = size(h4, 0)
+    let T = size(h4, 1)
+    let C = size(h4, 2)
+    self.head(reshape(h4, [B, T * C]))
+  }
+}
+fn patches(x) {
+  let n = rows(x)
+  let img = reshape(x, [n, 2, 4, 2, 4])
+  let img2 = transpose(img, 2, 3)
+  reshape(img2, [n, 4, 16])
+}
+fn main() {
+  let d = read_csv("train.csv", cols=65, header=true)?
+  let x = d[:, :64]
+  let y = cast(d[:, 64], i64)
+  let t = read_csv("test.csv", cols=65, header=true)?
+  let tx = t[:, :64]
+  let ty = cast(t[:, 64], i64)
+  let tok = patches(x)
+  let v1_ = item(sum(tok[:, 1, :]))
+  print("patch_check={v1_}")
+  let tt = patches(tx)
+  let model_ = ViT(seed=0)
+  let opt = adam(model_, lr=0.003)
+  for epoch in 0..20 {
+    for (xb, yb) in batches((tok, y), size=50, seed=epoch + 2000) {
+      let loss = cross_entropy(model_(xb), yb)
+      step(opt, loss)
+    }
+  }
+  let logits = model_(tt)
+  let acc = accuracy(logits, ty)
+  print("test_acc={acc}")
+}

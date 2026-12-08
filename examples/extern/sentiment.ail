@@ -1,0 +1,34 @@
+// Python makes the data (text -> token ids); Aileron checks shapes, trains, saves and reloads the model.
+const LEN = 8
+const VOCAB = 25
+
+extern "reviews.py" {
+  fn encode(n: Int, max_len: Int, seed: Int) -> (Tensor[i64, n, max_len], Tensor[i64, n]) uses {}
+  fn vocab_size() -> Int uses {}
+}
+
+model Bag {
+  emb: Embedding(VOCAB -> 16)
+  fc: Linear(16 -> 2)
+}
+
+fn forward(m, x) { mean(m.emb(x), dim=1) |> m.fc }
+
+fn main() -> Result[Unit, Str] {
+  if vocab_size() != VOCAB {
+    return err("reviews.py has {vocab_size()} tokens; set VOCAB to that")
+  }
+  let (x, y) = encode(400, LEN, 0)
+  let (xt, yt) = encode(100, LEN, 1)
+  let m = Bag(seed=0)
+  let opt = adam(m, lr=0.05)
+  for e in 0..20 {
+    for (xb, yb) in batches((x, y), size=50, seed=e) {
+      step(opt, cross_entropy(forward(m, xb), yb))
+    }
+  }
+  save_model(m, "bag.npz")?
+  let back = load_model(Bag, "bag.npz")?
+  print("test_acc={accuracy(forward(back, xt), yt)}")
+  ok(())
+}
