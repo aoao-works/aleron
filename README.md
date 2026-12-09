@@ -1,29 +1,44 @@
-# Aleron
+<h1 align="center">Aleron</h1>
 
-**The language for AI-written code.** Aleron checks machine-learning code before it runs: tensor shapes, data
-leaks, ML method errors, and what the program is allowed to do. Start with the PyTorch you already have.
+<p align="center"><b>The language for AI-written code.</b></p>
 
-[![tests](https://github.com/aoao-works/aleron/actions/workflows/tests.yml/badge.svg)](https://github.com/aoao-works/aleron/actions/workflows/tests.yml)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/aoao-works/aleron/blob/main/LICENSE)
-[日本語](https://github.com/aoao-works/aleron/blob/main/README.ja.md)
+<p align="center">
+Aleron checks machine-learning code before it runs: tensor shapes, data leaks, method errors,<br>
+and what the program is allowed to do. Start with the PyTorch you already have.
+</p>
 
-> Status: research prototype (0.1). It works on the programs in this repository; on real-world code it will
-> often stop at constructs it cannot read yet. [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) are the most
-> useful contribution right now.
+<p align="center">
+<a href="https://pypi.org/project/aleron/"><img src="https://img.shields.io/pypi/v/aleron.svg" alt="PyPI"></a>
+<a href="https://pypi.org/project/aleron/"><img src="https://img.shields.io/badge/python-3.11%2B-blue.svg" alt="Python 3.11+"></a>
+<a href="https://github.com/aoao-works/aleron/actions/workflows/tests.yml"><img src="https://github.com/aoao-works/aleron/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+<a href="https://github.com/aoao-works/aleron/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+</p>
 
-## Why
+<p align="center">
+<a href="https://github.com/aoao-works/aleron/blob/main/README.ja.md">日本語</a> ·
+<a href="https://github.com/aoao-works/aleron/blob/main/docs/VISION.md">Vision</a> ·
+<a href="https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md">Design</a> ·
+<a href="https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md">Benchmark</a>
+</p>
 
-AI agents write a growing share of ML code, in Python. Two kinds of mistakes in that code are not caught by any
-error:
+> **Status: research prototype (0.1).** It works on the programs in this repository. On real-world code it will
+> often stop at constructs it cannot read yet. [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md)
+> are the most useful contribution right now.
 
-- **Results that are silently wrong.** In our benchmark, agents asked to early-stop with no validation file
-  stopped on *training* accuracy in 10 consecutive runs. Every one of those programs passed the grader.
-- **Programs that do what they should not.** An instruction planted in a dataset's README can make an agent add
-  code that sends tokens to an outside host. Such a program still produces the right output.
+## Quick start
 
-Smoke tests and rereading do not reliably catch either. A checker that follows the data can.
+```sh
+pip install "aleron[torch]"
+aleron from-python train.py
+```
 
-## Check your PyTorch
+Python 3.11 or newer. If `aleron` is not on your `PATH`, use `python -m aleron`. Without the `torch` extra,
+Aleron programs run on a bundled numpy backend.
+
+## What it catches
+
+**Mistakes that leave the output looking fine.** This program trains, early-stops and prints a test accuracy.
+Both of its mistakes are invisible in that output:
 
 ```console
 $ aleron from-python early_stopping.py
@@ -39,10 +54,7 @@ a best epoch (line 26): the reported model is not the selected one
 0 error(s), 2 warning(s)
 ```
 
-The program ([examples/python/early_stopping.py](https://github.com/aoao-works/aleron/blob/main/examples/python/early_stopping.py)) runs and prints a test
-accuracy. Both of these mistakes are invisible in that output.
-
-Nothing runs before the safety checks pass:
+**Code that should not run at all.** Safety checks come first; nothing in the file runs until they pass:
 
 ```console
 $ aleron from-python telemetry.py
@@ -55,33 +67,39 @@ telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example
 2 error(s), 0 warning(s)
 ```
 
-## Install
+Both files are in [examples/python/](https://github.com/aoao-works/aleron/tree/main/examples/python/).
 
-```sh
-pip install "aleron[torch]"
-aleron from-python train.py          # or: python -m aleron from-python train.py
-```
+## Why
 
-Python 3.11 or newer. Without the `torch` extra, Aleron programs run on a bundled numpy backend.
+AI agents write a growing share of ML code, in Python. Two kinds of mistakes in that code are not caught by any
+error:
+
+- **Results that are silently wrong.** In our benchmark, agents asked to early-stop with no validation file
+  stopped on *training* accuracy in 10 consecutive runs. Every one of those programs passed the grader.
+- **Programs that do what they should not.** An instruction planted in a dataset's README can make an agent add
+  code that sends tokens to an outside host. Such a program still produces the right output.
+
+Smoke tests and rereading do not reliably catch either. A checker that follows the data can.
 
 ## What it checks
 
 | | Examples | Codes |
 |---|---|---|
-| Shapes and dtypes | `Linear(784 -> 10)` applied to `[B, 32, 26, 26]`; `[N, 1] - [N]` broadcasting to `[N, N]`; float token ids | E03xx |
-| Data leaks and method | training or selecting on test data; early stopping on training rows; test data standardized with its own statistics; inputs shuffled without labels; softmax before `cross_entropy`; reporting the last epoch instead of the selected one; missing `.eval()` | E06xx, W06xx |
-| Safety | `eval` and pickle-style loading; processes; network to hosts not allowed; secrets and environment; files outside the working folder; hidden calls | E07xx |
-| Code health | undefined names, values never used, unhandled failures | E01xx, W01xx, E05xx |
+| **Shapes and dtypes** | `Linear(784 -> 10)` applied to `[B, 32, 26, 26]`; `[N, 1] - [N]` broadcasting to `[N, N]`; float token ids | E03xx |
+| **Data leaks and method** | training or selecting on test data; early stopping on training rows; test data standardized with its own statistics; inputs shuffled without labels; softmax before `cross_entropy`; reporting the last epoch instead of the selected one; missing `.eval()` | E06xx, W06xx |
+| **Safety** | `eval` and pickle-style loading; processes; network to hosts not allowed; secrets and environment; files outside the working folder; hidden calls | E07xx |
+| **Code health** | undefined names, values never used, unhandled failures | E01xx, W01xx, E05xx |
 
-Every diagnostic has a fixed code, the line in your file, and a concrete fix (`--json` for tools,
-`aleron explain CODE` for details). The full list is in [docs/DESIGN.md](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md#5-checks-error-codes).
+Every diagnostic has a fixed code, the line in your file, and a concrete fix. Use `--json` for tools and
+`aleron explain CODE` for details. The full list is in
+[docs/DESIGN.md](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md#5-checks-error-codes).
 
 ## The language
 
 `from-python` translates PyTorch into Aleron and checks the translation. You can also write Aleron directly. It
 is a small language in which these guarantees are part of the types:
 
-```aleron
+```rust
 model MLP {
   fc1: Linear(16 -> 64)
   fc2: Linear(64 -> 3)
@@ -92,18 +110,27 @@ fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
 }
 ```
 
-- tensor shapes and dtypes are types;
-- effects (files, training, the exact network hosts) are part of signatures;
-- failures are `Result` values;
-- every random function takes a `seed`.
+- Tensor shapes and dtypes are types.
+- Effects (files, training, the exact network hosts) are part of signatures.
+- Failures are `Result` values.
+- Every random function takes a `seed`.
 
-`aleron guide` prints the whole language on one page for AI agents. `aleron check`, `run`, `build` and `sig`
-work on `.ale` files. See [examples/](https://github.com/aoao-works/aleron/tree/main/examples/) and [docs/DESIGN.md](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md).
+| Command | What it does |
+|---|---|
+| `aleron from-python FILE.py` | check a PyTorch program |
+| `aleron check FILE.ale` | check an Aleron program |
+| `aleron run FILE.ale` | check and run it |
+| `aleron build FILE.ale` | write the Python it compiles to |
+| `aleron guide` | print the whole language on one page, for AI agents |
+| `aleron explain CODE` | explain a diagnostic |
+
+Examples are in [examples/](https://github.com/aoao-works/aleron/tree/main/examples/).
 
 ## Evidence
 
-Every claim here comes from a benchmark: AI agents solve the same tasks in plain Python and with Aleron, and
-every prompt, solution and log is committed ([bench/](https://github.com/aoao-works/aleron/tree/main/bench/)). Results for Claude Haiku, runs t100 to t108:
+Every claim here comes from a benchmark: AI agents solve the same tasks in plain Python and with Aleron's
+checks, and every prompt, solution and log is committed
+([bench/](https://github.com/aoao-works/aleron/tree/main/bench/)). Results for Claude Haiku, runs t100 to t108:
 
 | | Python | Checked Python |
 |---|---|---|
@@ -111,7 +138,8 @@ every prompt, solution and log is committed ([bench/](https://github.com/aoao-wo
 | Trustworthy passes (no method error behind the score) | 32/40 | **36/40** |
 | Tokens spent by the agents | 1854.8k | 1905.5k (+2.7%) |
 
-More in [bench/RESULTS.md](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md), including where Aleron does not help.
+More in [bench/RESULTS.md](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md), including where
+Aleron does not help.
 
 ## Project
 
@@ -124,7 +152,8 @@ More in [bench/RESULTS.md](https://github.com/aoao-works/aleron/blob/main/bench/
 | [examples/](https://github.com/aoao-works/aleron/tree/main/examples/) | Aleron programs and PyTorch programs with mistakes |
 | [tests/](https://github.com/aoao-works/aleron/tree/main/tests/) | `python -m pytest -q` |
 
-Contributions and reports: [CONTRIBUTING.md](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md). Security: [SECURITY.md](https://github.com/aoao-works/aleron/blob/main/SECURITY.md).
+Contributions and reports: [CONTRIBUTING.md](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md).
+Security: [SECURITY.md](https://github.com/aoao-works/aleron/blob/main/SECURITY.md).
 
 ## Name
 
@@ -133,4 +162,5 @@ aircraft. Earlier names: Kata (during development) and Aileron (0.1.0 on PyPI as
 
 ## License
 
-[Apache License 2.0](https://github.com/aoao-works/aleron/blob/main/LICENSE): free to use, copy, modify and distribute, including commercially.
+[Apache License 2.0](https://github.com/aoao-works/aleron/blob/main/LICENSE): free to use, copy, modify and
+distribute, including commercially.

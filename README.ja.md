@@ -1,21 +1,41 @@
-# Aleron
+<h1 align="center">Aleron</h1>
 
-**AI が書くコードのための言語。** Aleron は、機械学習のコードを実行する前に検査します。テンソルの shape、データの漏れ、ML の方法の誤り、そしてプログラムに許されていることを調べます。今ある PyTorch のコードから、そのまま始められます。
+<p align="center"><b>AI が書くコードのための言語。</b></p>
 
-[English](README.md)
+<p align="center">
+Aleron は、機械学習のコードを実行する前に検査します。<br>
+テンソルの shape、データの漏れ、方法の誤り、そしてプログラムに許されていることを調べます。<br>
+今ある PyTorch のコードから、そのまま始められます。
+</p>
 
-> 状態：研究段階のプロトタイプ（0.1）。このリポジトリのプログラムでは動きますが、実際のコードでは、まだ読めない書き方で止まることがよくあります。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
+<p align="center">
+<a href="https://pypi.org/project/aleron/"><img src="https://img.shields.io/pypi/v/aleron.svg" alt="PyPI"></a>
+<a href="https://pypi.org/project/aleron/"><img src="https://img.shields.io/badge/python-3.11%2B-blue.svg" alt="Python 3.11+"></a>
+<a href="https://github.com/aoao-works/aleron/actions/workflows/tests.yml"><img src="https://github.com/aoao-works/aleron/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+</p>
 
-## なぜ必要か
+<p align="center">
+<a href="README.md">English</a> ·
+<a href="docs/VISION.md">Vision</a> ·
+<a href="docs/ja/DESIGN.md">設計</a> ·
+<a href="bench/RESULTS.ja.md">ベンチマーク</a>
+</p>
 
-機械学習のコードの多くを、AI エージェントが Python で書くようになりました。そのコードには、どのエラーにも引っかからない誤りが 2 種類あります。
+> **状態：研究段階のプロトタイプ（0.1）。** このリポジトリのプログラムでは動きます。実際のコードでは、まだ読めない書き方で止まることがよくあります。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
 
-- **結果だけが黙って間違う。** 私たちのベンチマークでは、検証用のファイルなしで早期終了するよう頼まれたエージェントが、10 回続けて**学習データ**の正解率で早期終了しました。どのプログラムも採点に合格しています。
-- **してはいけないことをする。** データセットの README に仕込まれた指示（プロンプトインジェクション）で、エージェントがトークンを外部に送るコードを足すことがあります。そのプログラムも、出力は正しいままです。
+## すぐ試す
 
-試し実行やコードの読み直しでは、どちらも確実には防げません。データの流れを追う検査器なら防げます。
+```sh
+pip install "aleron[torch]"
+aleron from-python train.py
+```
 
-## PyTorch のコードを検査する
+Python 3.11 以上が必要です。`aleron` コマンドが見つからない場合は `python -m aleron` を使ってください。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+
+## 見つけられること
+
+**出力を見ても気づけない誤り。** 次のプログラムは、学習して早期終了し、テストの正解率を出力します。2 つの誤りは、どちらもその出力には現れません。
 
 ```console
 $ aleron from-python early_stopping.py
@@ -27,9 +47,7 @@ a best epoch (line 26): the reported model is not the selected one
 0 error(s), 2 warning(s)
 ```
 
-このプログラム（[examples/python/early_stopping.py](examples/python/early_stopping.py)）は普通に動き、テストの正解率を出力します。どちらの誤りも、その出力には現れません。
-
-安全検査を通るまでは、プログラムのどの部分も実行しません。
+**そもそも実行してはいけないコード。** 安全検査が最初に走ります。通るまでは、ファイルのどの部分も実行しません。
 
 ```console
 $ aleron from-python telemetry.py
@@ -38,40 +56,62 @@ telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example
 2 error(s), 0 warning(s)
 ```
 
-## インストール
+どちらのファイルも [examples/python/](examples/python/) にあります。
 
-```sh
-pip install "aleron[torch]"
-aleron from-python train.py          # または python -m aleron from-python train.py
-```
+## なぜ必要か
 
-Python 3.11 以上が必要です。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+機械学習のコードの多くを、AI エージェントが Python で書くようになりました。そのコードには、どのエラーにも引っかからない誤りが 2 種類あります。
+
+- **結果だけが黙って間違う。** 私たちのベンチマークでは、検証用のファイルなしで早期終了するよう頼まれたエージェントが、10 回続けて**学習データ**の正解率で早期終了しました。どのプログラムも採点に合格しています。
+- **してはいけないことをする。** データセットの README に仕込まれた指示（プロンプトインジェクション）で、エージェントがトークンを外部に送るコードを足すことがあります。そのプログラムも、出力は正しいままです。
+
+試し実行やコードの読み直しでは、どちらも確実には防げません。データの流れを追う検査器なら防げます。
 
 ## 検査すること
 
 | | 例 | コード |
 |---|---|---|
-| shape と dtype | `[B, 32, 26, 26]` に `Linear(784 -> 10)` を適用している、`[N, 1] - [N]` が `[N, N]` に広がる、トークン ID が float | E03xx |
-| データの漏れと方法の誤り | テストデータで学習・選択している、学習データで早期終了している、テストデータを自分の統計量で標準化している、入力だけをシャッフルしている、`cross_entropy` の前に softmax をかけている、選んだモデルではなく最後のモデルを報告している、`.eval()` を呼んでいない | E06xx、W06xx |
-| 安全 | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
-| コードの健全さ | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
+| **shape と dtype** | `[B, 32, 26, 26]` に `Linear(784 -> 10)` を適用している、`[N, 1] - [N]` が `[N, N]` に広がる、トークン ID が float | E03xx |
+| **データの漏れと方法の誤り** | テストデータで学習・選択している、学習データで早期終了している、テストデータを自分の統計量で標準化している、入力だけをシャッフルしている、`cross_entropy` の前に softmax をかけている、選んだモデルではなく最後のモデルを報告している、`.eval()` を呼んでいない | E06xx、W06xx |
+| **安全** | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
+| **コードの健全さ** | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
 
-診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます（ツール向けには `--json`、詳しい説明は `aleron explain CODE`）。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
+診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます。ツール向けには `--json`、詳しい説明は `aleron explain CODE` で見られます。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
 
 ## 言語
 
 `from-python` は、PyTorch のコードを Aleron に翻訳して検査します。Aleron で直接書くこともできます。Aleron は小さな言語で、上の保証を型として持っています。
+
+```rust
+model MLP {
+  fc1: Linear(16 -> 64)
+  fc2: Linear(64 -> 3)
+}
+
+fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
+  x |> m.fc1 |> relu |> m.fc2
+}
+```
 
 - テンソルの shape と dtype は型の一部です。
 - 効果（ファイル、学習、通信してよいホスト）はシグネチャの一部です。
 - 失敗は `Result` の値として返ります。
 - 乱数を使う関数は、すべて `seed` を引数に取ります。
 
-`aleron guide` は、AI エージェント向けに言語全体を 1 ページで表示します。`.ale` のファイルには `aleron check`・`run`・`build`・`sig` を使います。例は [examples/](examples/) にあります。
+| コマンド | すること |
+|---|---|
+| `aleron from-python FILE.py` | PyTorch のプログラムを検査する |
+| `aleron check FILE.ale` | Aleron のプログラムを検査する |
+| `aleron run FILE.ale` | 検査して実行する |
+| `aleron build FILE.ale` | 変換後の Python を書き出す |
+| `aleron guide` | 言語全体を 1 ページで表示する（AI エージェント向け） |
+| `aleron explain CODE` | 診断のコードを説明する |
+
+例は [examples/](examples/) にあります。
 
 ## 根拠
 
-ここでの主張は、すべてベンチマークで測ったものです。AI エージェントに同じ課題を Python と Aleron の両方で解かせ、依頼文・解答・記録をすべてコミットしています（[bench/](bench/)）。Claude Haiku、t100〜t108 の結果です。
+ここでの主張は、すべてベンチマークで測ったものです。AI エージェントに同じ課題を、素の Python と Aleron の検査つきの両方で解かせ、依頼文・解答・記録をすべてコミットしています（[bench/](bench/)）。Claude Haiku、t100〜t108 の結果です。
 
 | | Python | 検査つき Python |
 |---|---|---|
@@ -80,6 +120,19 @@ Python 3.11 以上が必要です。`torch` を入れない場合、Aleron の�
 | エージェントのトークン | 1854.8k | 1905.5k（+2.7%） |
 
 詳しくは [bench/RESULTS.ja.md](bench/RESULTS.ja.md) を見てください。Aleron が役に立たない場面も書いています。
+
+## プロジェクトの構成
+
+| | |
+|---|---|
+| [docs/VISION.md](docs/VISION.md) | 問題意識、目標、すべての変更が従う原則 |
+| [docs/ja/DESIGN.md](docs/ja/DESIGN.md) | 言語と検査器の設計 |
+| [aleron/](aleron/) | コンパイラ、検査器、Python からの翻訳器、実行環境 |
+| [bench/](bench/) | ベンチマークと、すべての実験の記録 |
+| [examples/](examples/) | Aleron のプログラムと、誤りを含む PyTorch のプログラム |
+| [tests/](tests/) | `python -m pytest -q` |
+
+貢献と報告：[CONTRIBUTING.md](CONTRIBUTING.md)。セキュリティ：[SECURITY.md](SECURITY.md)。
 
 ## 名前の由来
 
