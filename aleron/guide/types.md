@@ -8,4 +8,4 @@
 - `Result[T, E]` (`ok(v)`, `err(e)`), `Optim[M]` (from `sgd`/`adam`; may be a parameter), tuples `(A, B)` / `(a, b)` / `let (a, _) = f(x)`.
 - Constants: `const NAME = value` at top level, UPPER_CASE (one letter is fine: `const D = 64`), a literal or `+ - * /` of literals and earlier constants. Use one for every size/setting used in more than one place (also across files); an Int constant works wherever a size does (types, layers, `read_csv(cols=)`, `cols`, shapes). W0107 warns when a dim name looks like a misspelled constant.
 - `let n = rows(x)` names a run-time row count usable in shapes (`zeros([n, 4])`). Layer sizes may be expressions of constants; unsure of a size, guess: the checker reports the right one.
-- `aileron check --types f.ail` prints every local's shape: ask it instead of tracing shapes by hand.
+- `aleron check --types f.ale` prints every local's shape: ask it instead of tracing shapes by hand.

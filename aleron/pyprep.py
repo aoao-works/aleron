@@ -1,11 +1,11 @@
-"""The last resort of `aileron from-python`: data preparation that Aileron cannot express runs as Python.
+"""The last resort of `aleron from-python`: data preparation that Aleron cannot express runs as Python.
 
 Reading text, building a vocabulary from word counts, turning words into ids: Python's strings, lists and
-dicts have no Aileron counterpart. When the translation stops (X0001) inside the statements that come before
+dicts have no Aleron counterpart. When the translation stops (X0001) inside the statements that come before
 the model (no nn.Module, optimizer or backward in them), those statements move into a function `prep()` of
-a Python file next to the .ail, declared with `extern`, which Aileron calls; everything from the model on is
-translated and checked as usual. This is how a Aileron programmer writes such a program by hand
-(bench/reference/aileron/reviews).
+a Python file next to the .ale, declared with `extern`, which Aleron calls; everything from the model on is
+translated and checked as usual. This is how a Aleron programmer writes such a program by hand
+(bench/reference/aleron/reviews).
 
 The types of the values prep() hands over are read by running those statements once, with the data files,
 when translating: as the column count of a CSV file is read from the file. Row counts stay `?`; an Int the
@@ -97,9 +97,9 @@ _TEXT_METHODS = ("lower", "upper", "casefold", "isalpha", "isalnum", "translate"
 
 
 def _textual(nodes) -> bool:
-    """Text and vocabulary work Aileron has no values for: lower-casing and other word methods, splitting into
+    """Text and vocabulary work Aleron has no values for: lower-casing and other word methods, splitting into
     words (split() / split(" ")), a vocabulary (Counter, dict.get(w, unk)). Reading numbers out of CSV lines
-    (strip().split(",")) is not: Aileron reads those itself and checks what is done with them."""
+    (strip().split(",")) is not: Aleron reads those itself and checks what is done with them."""
     for st in nodes:
         for n in ast.walk(st):
             if not isinstance(n, ast.Call):
@@ -250,11 +250,11 @@ def _data_dir(path: str, stmts) -> str:
     return best
 
 
-def _aileron_type(k, rows: dict | None) -> str | None:
+def _aleron_type(k, rows: dict | None) -> str | None:
     if k[0] in ("T", "A"):
         dt = _TORCH_DT.get(k[1])
         if k[0] == "A" and dt in ("f64", "i32"):
-            dt = {"f64": "f32", "i32": "i64"}[dt]     # numpy data: as np.loadtxt's numbers are in Aileron
+            dt = {"f64": "f32", "i32": "i64"}[dt]     # numpy data: as np.loadtxt's numbers are in Aleron
         if dt is None or not k[2]:
             return None
         if rows is None:     # not rows of a data file (torch.randn(...), a column mean): its sizes are fixed
@@ -277,13 +277,13 @@ def _probe(text: str, data: str):
     h = hashlib.sha256(text.encode("utf-8"))
     try:
         for e in sorted(os.scandir(data), key=lambda e: e.name):
-            if e.is_file() and not e.name.endswith((".py", ".ail", ".pyc")):
+            if e.is_file() and not e.name.endswith((".py", ".ale", ".pyc")):
                 st = e.stat()
                 h.update(f"{e.name}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
     except OSError:
         pass
     h.update(sys.executable.encode())
-    cache = os.path.join(tempfile.gettempdir(), "aileron_probe_cache")
+    cache = os.path.join(tempfile.gettempdir(), "aleron_probe_cache")
     hit = os.path.join(cache, h.hexdigest() + ".json")
     try:
         with open(hit, encoding="utf-8") as f:
@@ -292,7 +292,7 @@ def _probe(text: str, data: str):
         pass
     env = {k: os.environ[k] for k in _ENV_KEEP if k in os.environ}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    with tempfile.TemporaryDirectory(prefix="aileron_prep_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="aleron_prep_") as tmp:
         probe_py = os.path.join(tmp, "probe.py")
         rec = os.path.join(tmp, "rec.json")
         with open(probe_py, "w", encoding="utf-8") as f:
@@ -322,7 +322,7 @@ def plan(src: str, path: str, line: int):
     modelish = _modelish(tree)
     limit = next((i for i, st in enumerate(stmts) if modelish(st)), None)
     if limit is None:
-        return None          # no model: nothing would be left for Aileron to check
+        return None          # no model: nothing would be left for Aleron to check
     fns = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
     j = next((i for i, st in enumerate(stmts[:limit]) if st.lineno <= line <= st.end_lineno), None)
     later = next((st for st in stmts[limit:] if st.lineno <= line <= st.end_lineno), None)
@@ -400,7 +400,7 @@ def plan(src: str, path: str, line: int):
             if kd[0] == "Int" and n not in later:
                 consts[n] = kd[1]
                 continue
-            if _aileron_type(kd, {}) is None or kd[0] in ("T", "A") and kd[1] == "bool":
+            if _aleron_type(kd, {}) is None or kd[0] in ("T", "A") and kd[1] == "bool":
                 ok = False         # (a row mask: the rows it picks are taken in Python too)
                 break
             ret.append((n, kd))
@@ -448,7 +448,7 @@ def plan(src: str, path: str, line: int):
                 name += "_"
             taken2.add(name)
             rows = {}         # ?N1, ?N2, ...: a size shared within one function, numbered across all of them
-            types = [_aileron_type(kd, rows if deps is None or any(
+            types = [_aleron_type(kd, rows if deps is None or any(
                 kd[2] and kd[2][0] in (counts[f], counts[f] - 1) for f in deps.get(n, ())) else None) for n, kd in items]
             types = [re.sub(r"\?N(\d+)", lambda m: f"?N{int(m.group(1)) + seen_rows}", t) for t in types]
             seen_rows += len(rows)
@@ -528,7 +528,7 @@ class _Subst(ast.NodeTransformer):
 
 
 def _deps(region: list, defs: dict, files: set):
-    """-> (name -> the data files its value is computed from, so Aileron knows test data from the rest; the names
+    """-> (name -> the data files its value is computed from, so Aleron knows test data from the rest; the names
     set by a statement that mixes test and other files in more than one name)."""
     def consts(node, seen=()):
         out = {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and n.value in files}
@@ -582,8 +582,8 @@ def _module(tree: ast.Module, region: list, groups: list, main, script: list, pa
         idx = [names.index(n) for n in grp["names"]]
         got = f"v[{idx[0]}]" if len(idx) == 1 else "(" + ", ".join(f"v[{i}]" for i in idx) + ")"
         fns.append(f"def {grp['fn']}({params}):\n    v = _prep()\n    return {got}\n")
-    return (f"# Written by `aileron from-python` from {os.path.basename(path)}: the statements before the model,\n"
-            "# which use Python values Aileron does not have (strings, lists, dicts), run here once; Aileron calls\n"
+    return (f"# Written by `aleron from-python` from {os.path.basename(path)}: the statements before the model,\n"
+            "# which use Python values Aleron does not have (strings, lists, dicts), run here once; Aleron calls\n"
             "# the functions below with the data files each value comes from.\n"
             + "\n".join(_header(tree, script, region)) +"\n\n_done = None\n\n\ndef _prep():\n" + glob
             + "    if _done is None:\n" + (ind or "        pass") + "\n"

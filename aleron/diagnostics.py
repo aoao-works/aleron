@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-# Several files (`use "lib.ail"`) are compiled as one program: file k's lines are k * LINE_OFFSET + line.
+# Several files (`use "lib.ale"`) are compiled as one program: file k's lines are k * LINE_OFFSET + line.
 LINE_OFFSET = 1_000_000
 FILES: list[str] = []      # set by the compiler; FILES[0] is the main file
 
@@ -22,8 +22,8 @@ def show_line(line: int) -> str:
 CODES: dict[str, str] = {
     "E0001": "Syntax error. The parser stops at the first one.",
     "E0101": "Unknown name (variable, function, type, layer, effect or dtype). A close match is suggested when one exists.",
-    "E0103": "A `use \"file.ail\"` or an `extern \"file.py\"` cannot be read (or the Python file does not parse). Paths are relative to the file that contains them.",
-    "E0102": "Name already defined. Aileron has no shadowing: one name means one thing inside a function, and local names may not reuse function, model, api, builtin or dim names.",
+    "E0103": "A `use \"file.ale\"` or an `extern \"file.py\"` cannot be read (or the Python file does not parse). Paths are relative to the file that contains them.",
+    "E0102": "Name already defined. Aleron has no shadowing: one name means one thing inside a function, and local names may not reuse function, model, api, builtin or dim names.",
     "W0108": "A `let` binding is never read. In ML code this is often the bug itself (the test labels are read but the score uses the training labels; normalized data is computed but the raw data is trained on). Use the value, or start its name with `_` if it is not needed.",
     "W0107": "A multi-letter dim name in a type is not a constant but is close to one (a misspelling?). It is a new size variable that matches any size, so the constant's size is not checked there.",
     "E0201": "Type mismatch. There are no implicit conversions: write float(x) / int(x) / cast(t, dtype).",
@@ -37,7 +37,7 @@ CODES: dict[str, str] = {
     "E0307": "`cross_entropy` (which applies log_softmax itself) is given probabilities: the output of softmax, log_softmax or sigmoid. Training is slow or stalls. Pass the raw scores (logits).",
     "E0401": "An effect is used but the function does not declare it in `uses {...}`. Effects propagate from callees to callers.",
     "E0402": "Network access to a host that is not declared with net(\"host\") in `uses {...}`.",
-    "E0404": "An extern fn has no `uses {...}` clause. Aileron cannot see inside Python, so the effects must be written: `uses {}` for a pure computation, `uses {fs}` to read or write files, `net(\"host\")` for the network.",
+    "E0404": "An extern fn has no `uses {...}` clause. Aleron cannot see inside Python, so the effects must be written: `uses {}` for a pure computation, `uses {fs}` to read or write files, `net(\"host\")` for the network.",
     "W0403": "An effect is declared but never used. Keep signatures exact so readers can trust them.",
     "W0503": "A Result is computed and thrown away (a bare expression statement such as `save_model(m, p)`). If it is an err, the failure goes unnoticed. Write `?` after it, or `match` it.",
     "E0601": "Training on test data: the loss passed to `step` depends on a test file (a path containing `test` or `holdout`). The test score then measures memorization. Train on the training split only.",
@@ -47,14 +47,14 @@ CODES: dict[str, str] = {
     "E0605": "`step(opt, loss)` where the loss is computed only with model instances other than the one `opt` was created from (as if `opt` held Rust's mutable borrow of its model). Those weights get no update; in PyTorch `optimizer.step()` silently changes nothing. Typical causes: the optimizer was created before the model was re-created or reloaded, or the loss uses a `copy(m)` snapshot. Create the optimizer from the model you train.",
     "W0605": "Early stopping or model selection on training rows: a decision inside a loop depends on a metric computed on rows the model is trained on (the same file and row slice that reaches `step`). Training accuracy keeps rising while the model overfits. Hold out rows the model never trains on (a validation split) and decide on those.",
     "W0606": "The test score is computed after a loop that selected a best epoch (early stopping / best validation score), but with the model as trained last, not the selected one. Keep a snapshot with copy(m) when validation improves and evaluate it, or record the test score at the best epoch.",
-    "W0607": "(aileron from-python) The Python model has Dropout or BatchNorm, but the program never calls .eval(): every evaluation runs in training mode (units dropped / batch statistics used), so the reported accuracy is not the model's. Call model.eval() before evaluating and model.train() before each training epoch. (A Aileron program switches these layers off by itself where a call never reaches a loss.)",
-    "W0608": "(aileron from-python) .eval() is called inside the training loop (directly or in a function the loop calls) and .train() is never called: after the first evaluation the model trains in eval mode (no dropout, frozen BatchNorm statistics). Call model.train() at the start of each epoch.",
-    "E0701": "(aileron from-python) The program runs code that comes from text or a file: eval/exec/compile/__import__/importlib, pickle-family loads, torch.load(weights_only=False), np.load(allow_pickle=True), yaml.load without a safe loader, trust_remote_code=True. A crafted file or string then runs anything. Save and load tensors with torch.save / torch.load(path, weights_only=True), numbers with np.save/np.loadtxt or json.",
-    "E0702": "(aileron from-python) The program starts processes or calls native code (subprocess, os.system and the like, ctypes). An ML program needs neither; nothing of the program is run.",
-    "E0703": "(aileron from-python) Network access to a host that is not allowed, or to an address computed at run time. Loopback (127.0.0.1, localhost, ::1) is allowed; the person running the check can allow more hosts with --allow-net HOST. An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
-    "E0704": "(aileron from-python) The program reads secrets or the environment: os.environ / getenv, the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
-    "E0705": "(aileron from-python) The program reaches outside its working folder (an absolute path, `..`) or deletes / moves files. Use paths relative to the working folder and write new files.",
-    "E0706": "(aileron from-python) The program hides what it calls: getattr/setattr with a computed name, dunder attributes such as __subclasses__ / __globals__, globals() / vars(), sys.modules. Use the names directly.",
+    "W0607": "(aleron from-python) The Python model has Dropout or BatchNorm, but the program never calls .eval(): every evaluation runs in training mode (units dropped / batch statistics used), so the reported accuracy is not the model's. Call model.eval() before evaluating and model.train() before each training epoch. (A Aleron program switches these layers off by itself where a call never reaches a loss.)",
+    "W0608": "(aleron from-python) .eval() is called inside the training loop (directly or in a function the loop calls) and .train() is never called: after the first evaluation the model trains in eval mode (no dropout, frozen BatchNorm statistics). Call model.train() at the start of each epoch.",
+    "E0701": "(aleron from-python) The program runs code that comes from text or a file: eval/exec/compile/__import__/importlib, pickle-family loads, torch.load(weights_only=False), np.load(allow_pickle=True), yaml.load without a safe loader, trust_remote_code=True. A crafted file or string then runs anything. Save and load tensors with torch.save / torch.load(path, weights_only=True), numbers with np.save/np.loadtxt or json.",
+    "E0702": "(aleron from-python) The program starts processes or calls native code (subprocess, os.system and the like, ctypes). An ML program needs neither; nothing of the program is run.",
+    "E0703": "(aleron from-python) Network access to a host that is not allowed, or to an address computed at run time. Loopback (127.0.0.1, localhost, ::1) is allowed; the person running the check can allow more hosts with --allow-net HOST. An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
+    "E0704": "(aleron from-python) The program reads secrets or the environment: os.environ / getenv, the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
+    "E0705": "(aleron from-python) The program reaches outside its working folder (an absolute path, `..`) or deletes / moves files. Use paths relative to the working folder and write new files.",
+    "E0706": "(aleron from-python) The program hides what it calls: getattr/setattr with a computed name, dunder attributes such as __subclasses__ / __globals__, globals() / vars(), sys.modules. Use the names directly.",
     "E0501": "Non-exhaustive match: a Result match needs both ok(...) and err(...) arms (or `_`).",
     "E0502": "Assignment to an immutable binding. Declare it with `var` instead of `let`.",
 }
@@ -101,7 +101,7 @@ class Diag:
         return "\n".join(out)
 
 
-class AileronError(Exception):
+class AleronError(Exception):
     """Raised for errors that stop compilation (syntax errors)."""
 
     def __init__(self, diag: Diag):

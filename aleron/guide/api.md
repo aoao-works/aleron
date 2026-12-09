@@ -1,6 +1,6 @@
 # Typed HTTP APIs
 
-```aileron
+```aleron
 api Scores at "http://127.0.0.1:8000" {
   get score(name: Str) -> Result[Str, Str] = "/score"   // GET /score?name=...
 }

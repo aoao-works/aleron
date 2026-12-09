@@ -1,4 +1,4 @@
-"""`aileron run`: run-time failures are reported at the .ail line, and training stops at the first nan/inf loss."""
+"""`aleron run`: run-time failures are reported at the .ale line, and training stops at the first nan/inf loss."""
 import os
 import subprocess
 import sys
@@ -33,10 +33,10 @@ OUT_OF_RANGE = """fn main() uses {io} {
 
 
 def run(tmp_path, src, backend):
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     f.write_text(src, encoding="utf-8")
-    env = dict(os.environ, AILERON_BACKEND=backend, PYTHONPATH=str(ROOT))
-    return subprocess.run([sys.executable, "-m", "aileron", "run", str(f)], capture_output=True, text=True, env=env)
+    env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
+    return subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env)
 
 
 def test_divergence_stops_at_the_step_line(tmp_path):
@@ -44,15 +44,15 @@ def test_divergence_stops_at_the_step_line(tmp_path):
         r = run(tmp_path, DIVERGES, backend)
         assert r.returncode == 1, backend
         assert "done" not in r.stdout
-        assert "p.ail:6: runtime error: Diverged: loss is" in r.stderr, r.stderr
+        assert "p.ale:6: runtime error: Diverged: loss is" in r.stderr, r.stderr
         assert "call path: main (line 14) -> fit (line 6)" in r.stderr
         assert "Traceback" not in r.stderr
 
 
-def test_index_error_reports_the_aileron_line(tmp_path):
+def test_index_error_reports_the_aleron_line(tmp_path):
     r = run(tmp_path, OUT_OF_RANGE, "torch")
     assert r.returncode == 1
-    assert "p.ail:4: runtime error: IndexError" in r.stderr, r.stderr
+    assert "p.ale:4: runtime error: IndexError" in r.stderr, r.stderr
     assert "print(shape(take(x, randperm(n, seed=0))))" in r.stderr
     assert "call path" not in r.stderr
 
@@ -62,7 +62,7 @@ def test_index_out_of_range_on_another_dim(tmp_path):
     for backend in ("torch", "numpy"):
         r = run(tmp_path, src, backend)
         assert r.returncode == 1
-        assert "p.ail:4: runtime error: IndexError: index 4 is out of range for dim 1 of size 4" in r.stderr, r.stderr
+        assert "p.ale:4: runtime error: IndexError: index 4 is out of range for dim 1 of size 4" in r.stderr, r.stderr
 
 
 CONCAT = """const WIDTH = 3
@@ -133,9 +133,9 @@ def test_shuffle_equals_randperm_take(tmp_path):
 
 
 def test_check_types_lists_locals(tmp_path):
-    f = tmp_path / "t.ail"
+    f = tmp_path / "t.ale"
     f.write_text("fn main() {\n  let x = randn([8, 3], seed=0)\n  let _s = sum(x, dim=1)\n}\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, "-m", "aileron", "check", "--types", str(f)], capture_output=True, text=True,
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "--types", str(f)], capture_output=True, text=True,
                        env=dict(os.environ, PYTHONPATH=str(ROOT)))
     assert r.returncode == 0
     assert r.stdout.split("\n")[:4] == ["ok", "fn main -> Unit", "  2  x: Tensor[f32, 8, 3]", "  3  _s: Tensor[f32, 8]"], r.stdout

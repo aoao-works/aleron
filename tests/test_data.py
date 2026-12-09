@@ -3,8 +3,8 @@ import os
 
 import numpy as np
 
-from aileron import backend_numpy as B
-from aileron.compiler import analyze, build
+from aleron import backend_numpy as B
+from aleron.compiler import analyze, build
 
 from test_backend_numpy import check, param
 
@@ -124,7 +124,7 @@ def test_backend_grads_for_rows_and_columns():
 
 
 def test_read_csv_runtime(tmp_path):
-    from aileron import runtime as rt
+    from aleron import runtime as rt
     p = tmp_path / "d.csv"
     p.write_text("a,b\n1,2\n3,4.5\n", encoding="utf-8")
     t = rt.b_read_csv(str(p), cols=2, header=True)

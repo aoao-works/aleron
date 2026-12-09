@@ -19,7 +19,7 @@ read_csv(path, header=true) -> Result[Tensor[f32, ?, ?], Str]          // no col
                                         // err: "cannot read <path>: <reason>", "<path>:<line>: expected K columns, got J"
 rows(x) -> Int                          // `let n = rows(x)`: n IS x's row dim, usable in shapes and slices
 col(x, k) -> [R]   cols(x, a, b) -> [R, b-a]   // Ints known before running (literals, constants, `let`/loop Ints and + - * of them); b excluded
-x[a:b]  x[:, i]  x[:, a:b]  x[k:]  x[i]   // rows; per-dim parts for any rank (`:` all, `a:b` slice, `k:` to the end, index drops the dim; unwritten trailing dims are kept): `img[:, 0:4, 4:8]`, [N,4,16][:, 1] -> [N,16]. Aileron's own spelling `a..b` / `..` means the same.
+x[a:b]  x[:, i]  x[:, a:b]  x[k:]  x[i]   // rows; per-dim parts for any rank (`:` all, `a:b` slice, `k:` to the end, index drops the dim; unwritten trailing dims are kept): `img[:, 0:4, 4:8]`, [N,4,16][:, 1] -> [N,16]. Aleron's own spelling `a..b` / `..` means the same.
 x.f(a, b)                               // method form of any builtin or fn: f(x, a, b), e.g. x.mean(dim=0).item()
 take(x, idx)  randperm(n, seed=Int)     // rows by i64 index; a shuffled 0..n-1
 select(x, mask) -> [?, ...]  arange(n) -> i64 [n]   // rows where a bool [R] mask holds (`select(x, folds != k)`; the same mask gives the same row count); 0..n-1
@@ -28,4 +28,4 @@ for (xb, yb) in batches((x, y), size=K, seed=Int) { }   // minibatches of K rows
 print(args...) uses {io}   str int float ok err
 http_get(url) -> Result[Str, Str]  uses {net("host")}   read_file(p) / write_file(p, text) -> Result  uses {fs}
 ```
-An immutable Int (`let`, loop variable, Int parameter) is a dimension, so batch slices have static sizes. Out-of-range slices stop the program with a run-time error at the `.ail` line (with call path and hint); training stops at the first nan/inf loss.
+An immutable Int (`let`, loop variable, Int parameter) is a dimension, so batch slices have static sizes. Out-of-range slices stop the program with a run-time error at the `.ale` line (with call path and hint); training stops at the first nan/inf loss.

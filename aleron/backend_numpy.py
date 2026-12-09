@@ -1,7 +1,7 @@
 """Pure-numpy backend with a small reverse-mode autograd.
 
 Used when PyTorch is unavailable. It implements exactly the operations the
-Aileron builtins and layers need, so the checker's guarantees map onto it 1:1.
+Aleron builtins and layers need, so the checker's guarantees map onto it 1:1.
 """
 from __future__ import annotations
 

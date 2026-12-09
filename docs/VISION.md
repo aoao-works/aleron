@@ -69,7 +69,7 @@ it runs:
 
 The path follows TypeScript's:
 
-1. **Check existing Python** (`aileron from-python train.py`). Nothing to adopt; the program the agent wrote is
+1. **Check existing Python** (`aleron from-python train.py`). Nothing to adopt; the program the agent wrote is
    the program that runs. This is where the project is today.
 2. **Turn the checks into language features:** data provenance, effects and capabilities (network, secrets,
    processes) become types instead of conventions.

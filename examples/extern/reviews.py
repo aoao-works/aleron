@@ -1,4 +1,4 @@
-"""Python side of examples/extern/sentiment.ail: text handling, which Aileron leaves to Python."""
+"""Python side of examples/extern/sentiment.ale: text handling, which Aleron leaves to Python."""
 import random
 
 import numpy as np

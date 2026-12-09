@@ -58,7 +58,7 @@ def main() -> None:
     for lang, c in totals.items():
         print(lang, dict(c))
     print()
-    ref = {lang: sum(toks((ROOT / "reference" / {"kata": "aileron"}.get(lang, lang) / f"{t}.{ {'kata': 'ail'}.get(lang, lang)}").read_text(encoding="utf-8")) for t in tasks)
+    ref = {lang: sum(toks((ROOT / "reference" / {"kata": "aleron"}.get(lang, lang) / f"{t}.{ {'kata': 'ail'}.get(lang, lang)}").read_text(encoding="utf-8")) for t in tasks)
            for lang in ("py", "kata")}
     print("reference solution tokens (o200k):", ref)
 

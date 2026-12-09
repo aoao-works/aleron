@@ -1,4 +1,4 @@
-"""Run-time comparison of the bug-free reference programs (Python vs Aileron), run one at a time.
+"""Run-time comparison of the bug-free reference programs (Python vs Aleron), run one at a time.
 
 usage: python bench/speed.py [repeats] [task ...]     writes bench/runs/speed.json
 Reports the best of `repeats` runs (wall clock, including start-up) and the start-up time alone.
@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attempt  # noqa: E402
 
 ROOT = attempt.ROOT
-ENV = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", AILERON_BACKEND="torch", PYTHONPATH=str(ROOT))
+ENV = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch", PYTHONPATH=str(ROOT))
 DEFAULT = ["cnn", "digits", "seqcls", "full", "fusion", "vit", "semi"]
 
 
@@ -38,7 +38,7 @@ def main() -> None:
     tasks = sys.argv[2:] or DEFAULT
     py = sys.executable
     out = {"startup_py": best([py, "-c", "import torch, numpy"], ROOT, n),
-           "startup_kata": best([py, "-c", "import torch, aileron.runtime, aileron.cli"], ROOT, n)}
+           "startup_kata": best([py, "-c", "import torch, aleron.runtime, aleron.cli"], ROOT, n)}
     for task in tasks:
         d = Path(tempfile.mkdtemp())
         if task in attempt.DATA_TASKS:
@@ -46,7 +46,7 @@ def main() -> None:
                 shutil.copy(c, d / c.name)
         ref = ROOT / "bench" / "reference"
         out[task] = {"py": best([py, str(ref / "py" / f"{task}.py")], d, n),
-                     "kata": best([py, "-m", "aileron", "run", str(attempt.reference("kata", task))], d, n)}
+                     "kata": best([py, "-m", "aleron", "run", str(attempt.reference("kata", task))], d, n)}
         shutil.rmtree(d, ignore_errors=True)
         print(task, out[task], flush=True)
     (ROOT / "bench" / "runs" / "speed.json").write_text(json.dumps(out, indent=1), encoding="utf-8")

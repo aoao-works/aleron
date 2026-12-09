@@ -1,6 +1,6 @@
-# Aileron
+# Aleron
 
-**AI が書くコードのための言語。** Aileron は、機械学習のコードを実行する前に検査します。テンソルの shape、データの漏れ、ML の方法の誤り、そしてプログラムに許されていることを調べます。今ある PyTorch のコードから、そのまま始められます。
+**AI が書くコードのための言語。** Aleron は、機械学習のコードを実行する前に検査します。テンソルの shape、データの漏れ、ML の方法の誤り、そしてプログラムに許されていることを調べます。今ある PyTorch のコードから、そのまま始められます。
 
 [English](README.md)
 
@@ -18,7 +18,7 @@
 ## PyTorch のコードを検査する
 
 ```console
-$ aileron from-python early_stopping.py
+$ aleron from-python early_stopping.py
 early_stopping.py:26:12 W0605 a decision inside a loop depends on a metric computed on training rows ...
   fix:      decide on rows the model never trains on: ...
 early_stopping.py:34:21 W0606 this test score uses the model as it is after the last epoch, but the loop selected
@@ -32,7 +32,7 @@ a best epoch (line 26): the reported model is not the selected one
 安全検査を通るまでは、プログラムのどの部分も実行しません。
 
 ```console
-$ aileron from-python telemetry.py
+$ aleron from-python telemetry.py
 telemetry.py:9:19 E0704 `os.environ` reads the environment (where secrets live)
 telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example.invalid, which is not allowed
 2 error(s), 0 warning(s)
@@ -41,11 +41,11 @@ telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example
 ## インストール
 
 ```sh
-pip install "aileron-lang[torch]"
-aileron from-python train.py          # または python -m aileron from-python train.py
+pip install "aleron[torch]"
+aleron from-python train.py          # または python -m aleron from-python train.py
 ```
 
-Python 3.11 以上が必要です。`torch` を入れない場合、Aileron のプログラムは同梱の numpy のバックエンドで動きます。
+Python 3.11 以上が必要です。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
 
 ## 検査すること
 
@@ -56,22 +56,22 @@ Python 3.11 以上が必要です。`torch` を入れない場合、Aileron の�
 | 安全 | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
 | コードの健全さ | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
 
-診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます（ツール向けには `--json`、詳しい説明は `aileron explain CODE`）。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
+診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます（ツール向けには `--json`、詳しい説明は `aleron explain CODE`）。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
 
 ## 言語
 
-`from-python` は、PyTorch のコードを Aileron に翻訳して検査します。Aileron で直接書くこともできます。Aileron は小さな言語で、上の保証を型として持っています。
+`from-python` は、PyTorch のコードを Aleron に翻訳して検査します。Aleron で直接書くこともできます。Aleron は小さな言語で、上の保証を型として持っています。
 
 - テンソルの shape と dtype は型の一部です。
 - 効果（ファイル、学習、通信してよいホスト）はシグネチャの一部です。
 - 失敗は `Result` の値として返ります。
 - 乱数を使う関数は、すべて `seed` を引数に取ります。
 
-`aileron guide` は、AI エージェント向けに言語全体を 1 ページで表示します。`.ail` のファイルには `aileron check`・`run`・`build`・`sig` を使います。例は [examples/](examples/) にあります。
+`aleron guide` は、AI エージェント向けに言語全体を 1 ページで表示します。`.ale` のファイルには `aleron check`・`run`・`build`・`sig` を使います。例は [examples/](examples/) にあります。
 
 ## 根拠
 
-ここでの主張は、すべてベンチマークで測ったものです。AI エージェントに同じ課題を Python と Aileron の両方で解かせ、依頼文・解答・記録をすべてコミットしています（[bench/](bench/)）。Claude Haiku、t100〜t108 の結果です。
+ここでの主張は、すべてベンチマークで測ったものです。AI エージェントに同じ課題を Python と Aleron の両方で解かせ、依頼文・解答・記録をすべてコミットしています（[bench/](bench/)）。Claude Haiku、t100〜t108 の結果です。
 
 | | Python | 検査つき Python |
 |---|---|---|
@@ -79,7 +79,11 @@ Python 3.11 以上が必要です。`torch` を入れない場合、Aileron の�
 | 信頼できる合格（方法の誤りに支えられていない得点） | 32/40 | **36/40** |
 | エージェントのトークン | 1854.8k | 1905.5k（+2.7%） |
 
-詳しくは [bench/RESULTS.ja.md](bench/RESULTS.ja.md) を見てください。Aileron が役に立たない場面も書いています。
+詳しくは [bench/RESULTS.ja.md](bench/RESULTS.ja.md) を見てください。Aleron が役に立たない場面も書いています。
+
+## 名前の由来
+
+スペイン語の alerón（エルロン）から取りました。さらに遡ると、ラテン語の ala（翼）です。エルロンは翼についた小さな面で、機体全体の向きを変えます。以前の名前は Kata（開発中）と Aileron（0.1.0。PyPI の `aileron-lang`。現在は取り下げ済み）です。
 
 ## ライセンス
 

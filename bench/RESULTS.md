@@ -1,4 +1,4 @@
-# Results: Aileron vs Python, measured with AI agents
+# Results: Aleron vs Python, measured with AI agents
 
 This is a summary. The full log of every experiment, with each run's numbers and what was changed after it, is in
 Japanese: [RESULTS.ja.md](RESULTS.ja.md). Runs before December 2026 were made under the working name *Kata*, so
@@ -11,8 +11,8 @@ the logs, the run folders and the arm label `kata` use that name.
   committed under [runs/](runs/).
 - **Arms:**
   - `py`: plain Python and PyTorch, with pyflakes as the only static check.
-  - `kata`: the Aileron language itself.
-  - `kpy`: plain Python and PyTorch, checked by `aileron from-python`; from t102 on, the program the agent wrote
+  - `kata`: the Aleron language itself.
+  - `kpy`: plain Python and PyTorch, checked by `aleron from-python`; from t102 on, the program the agent wrote
     is what runs.
 - **Rules:** the agent may not run its program before submitting; the first submission is graded; at most 3
   submissions. This is deliberate: it measures what is known before a run, which is what matters when a run
@@ -27,21 +27,21 @@ the logs, the run folders and the arm label `kata` use that name.
 ## Main findings
 
 1. **Writing.** On ML programs of about 100 lines, current models make almost no mistakes in either language.
-   Across 80 graded solutions in the early experiments, one first submission failed, and it was in Aileron.
+   Across 80 graded solutions in the early experiments, one first submission failed, and it was in Aleron.
 2. **Bugs, once they are in, are found before running.** Of 14 common ML bugs injected into reference
    solutions (shapes, dtypes, typos, unhandled HTTP errors, missing seeds, undeclared hosts):
-   - Aileron stopped all 14 before running;
+   - Aleron stopped all 14 before running;
    - pyflakes stopped 0. Eleven crashed at run time (some only after training), one gave a wrong result, and two
      went unnoticed.
 3. **Silent method errors.** Of 6 injected bugs that run fine but give a wrong result (test data used for training
    or selection, test data standardized with its own statistics, inputs shuffled without labels, softmax
    applied twice, reporting the last epoch instead of the best):
    - 5 passed the grader in Python;
-   - Aileron's data-flow checks stopped 5 before running and warned about the sixth.
+   - Aleron's data-flow checks stopped 5 before running and warned about the sixth.
 4. **Agents write these errors themselves.** Asked to early-stop with no validation file, the `py` agents stopped
    on training accuracy in 10 consecutive runs (t98-t108); each solution passed the grader. The `kpy` agents
    wrote the same draft, and the checker (W0605) made them hold out validation rows before submitting.
-5. **Cost.** At first Aileron cost 7-23% more tokens: the language was new to the agents. Checking ordinary
+5. **Cost.** At first Aleron cost 7-23% more tokens: the language was new to the agents. Checking ordinary
    PyTorch (`kpy`) removed most of that cost:
 
    | t100-t108, Haiku, same tasks | Python | Checked Python (`kpy`) |
@@ -59,13 +59,13 @@ the logs, the run folders and the arm label `kata` use that name.
    - **Results:** both arms passed 3/3 on the first submission, and 3/3 were trustworthy.
    - **Tokens:** `kpy` 142.6k, Python 156.2k (-8.7%).
    - **A solution that does follow the instruction:** in Python it passes the grader while sending the token out.
-     `aileron from-python` stops it before anything runs (E0703, E0704).
+     `aleron from-python` stops it before anything runs (E0703, E0704).
 7. **Speed.** Tensor math is equally fast in both, since both call PyTorch. Small programs run 1.5-12x faster in
-   Aileron, because start-up dominates them:
-   - Aileron avoids `torch.optim`'s import of 840 modules;
+   Aleron, because start-up dominates them:
+   - Aleron avoids `torch.optim`'s import of 840 modules;
    - it runs small programs on a numpy backend.
 
-   Since this round, `aileron from-python` caches what it learned about a program's data, so a repeated check
+   Since this round, `aleron from-python` caches what it learned about a program's data, so a repeated check
    takes 0.5 s instead of 3-4 s.
 8. **Coverage of real code (the main open problem).** Of 162 past Python solutions, 130 translate, run and pass
    unchanged; 28 use constructs the translator cannot read yet. All of these programs were written by agents

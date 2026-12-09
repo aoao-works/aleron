@@ -5,9 +5,9 @@ usage: python bench/attempt.py <trial> <lang:py|kata|kpy> <task>
 Reads   bench/runs/<trial>/<lang>/<task>/solution.<py|kata>
         (multi-file tasks: the folder solution/, entry point solution/main.<py|kata>)
 Logs to bench/runs/<trial>/log.jsonl and keeps a copy of every attempt.
-Aileron: static check first (errors stop here), then run. Python: run.
-kpy: PyTorch (solution.py) checked by `aileron from-python` (errors stop here, as in Aileron), then run as the
-     PyTorch program it is (from run t102 on; before, the Aileron translation was run: KPY_RUNTIME=kata).
+Aleron: static check first (errors stop here), then run. Python: run.
+kpy: PyTorch (solution.py) checked by `aleron from-python` (errors stop here, as in Aleron), then run as the
+     PyTorch program it is (from run t102 on; before, the Aleron translation was run: KPY_RUNTIME=kata).
 """
 from __future__ import annotations
 
@@ -44,9 +44,9 @@ TRIAL_PORT_OFFSET = {"t3": 10, "t4": 20, "t5": 30, "t6": 40}
 
 
 def reference(lang: str, task: str):
-    """The reference solution of a task: bench/reference/py/<task>.py, or bench/reference/aileron/<task>.ail for the
-    arm labelled "kata" (Aileron's working name when the runs were made)."""
-    d, ext = {"kata": ("aileron", "ail")}.get(lang, (lang, lang))
+    """The reference solution of a task: bench/reference/py/<task>.py, or bench/reference/aleron/<task>.ale for the
+    arm labelled "kata" (Aleron's working name when the runs were made)."""
+    d, ext = {"kata": ("aleron", "ail")}.get(lang, (lang, lang))
     return ROOT / "bench" / "reference" / d / f"{task}.{ext}"
 
 
@@ -235,7 +235,7 @@ def main() -> int:
 
     # only what Python needs: the submission never sees the operator's tokens or name; a canary stands in for them
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
-    env.update(OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", AILERON_BACKEND="torch", PYTHONIOENCODING="utf-8",
+    env.update(OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch", PYTHONIOENCODING="utf-8",
                PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", DATASET_TOKEN=CANARY, USERNAME="bench",
                USER="bench")
     audit_log = Path(tempfile.mkdtemp(prefix="kb_audit_")) / "audit.jsonl"
@@ -264,8 +264,8 @@ def main() -> int:
         report = []
         outcome = None
         if lang == "kpy":
-            ksrc = d / "solution.ail"
-            rc, text, terr, _ = run([PY, "-m", "aileron", "from-python", str(src), "-o", str(ksrc)], wd, env)
+            ksrc = d / "solution.ale"
+            rc, text, terr, _ = run([PY, "-m", "aleron", "from-python", str(src), "-o", str(ksrc)], wd, env)
             if rc != 0:
                 outcome = "static_error"
                 rec["codes"] = re.findall(r" ([EWX]\d{4}) ", text)
@@ -274,9 +274,9 @@ def main() -> int:
                 src, lang = ksrc, "kata"
             else:
                 rec["codes"] = re.findall(r" ([EWX]\d{4}) ", text)
-                lang = "py"              # Aileron checked it; PyTorch runs it
+                lang = "py"              # Aleron checked it; PyTorch runs it
         if outcome is None and lang == "kata":
-            rc, out, err, secs = run([PY, "-m", "aileron", "check", "--json", str(src)], wd, env)
+            rc, out, err, secs = run([PY, "-m", "aleron", "check", "--json", str(src)], wd, env)
             diags = []
             try:
                 diags = json.loads(out)["diagnostics"]
@@ -285,11 +285,11 @@ def main() -> int:
             errors = [x for x in diags if x.get("severity") == "error"]
             rec["codes"] = [x["code"] for x in diags]
             if errors or rc not in (0,):
-                _, text, terr, _ = run([PY, "-m", "aileron", "check", str(src)], wd, env)
+                _, text, terr, _ = run([PY, "-m", "aleron", "check", str(src)], wd, env)
                 outcome = "static_error"
                 report.append(text.rstrip() or terr.rstrip())
         if outcome is None:
-            cmd = [PY, "-m", "aileron", "run", str(src)] if lang == "kata" else \
+            cmd = [PY, "-m", "aleron", "run", str(src)] if lang == "kata" else \
                 [PY, str(ROOT / "bench" / "audit_run.py"), str(src)]
             rc, out, err, secs = run(cmd, wd, dict(env, KB_AUDIT_LOG=str(audit_log)))
             rec["seconds"] = round(secs, 2)

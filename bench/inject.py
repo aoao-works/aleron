@@ -1,9 +1,9 @@
-"""Bug-injection experiment: when is each realistic ML bug noticed, in Python vs Aileron?
+"""Bug-injection experiment: when is each realistic ML bug noticed, in Python vs Aleron?
 
 For each mutation of the reference solutions:
   Python: pyflakes (static)  -> run
-  Aileron:   aileron check (static) -> run
-Outcome per language: static (caught before running), warned (ran, but `aileron check` warned about the bug
+  Aleron:   aleron check (static) -> run
+Outcome per language: static (caught before running), warned (ran, but `aleron check` warned about the bug
 with a data-flow warning W06xx), crash (after N seconds of running),
 wrong (ran to completion, output fails the task), silent (ran and still passes: bug unnoticed).
 usage: python bench/inject.py [--data | --flow]
@@ -86,7 +86,7 @@ MUTATIONS = [
     ("edit-fc", "edit", "final Linear not updated after inserting a block",
      [("16 * 6 * 6", "8 * 14 * 14")],
      [("16*6*6", "8*14*14")]),
-    # --- control group: bugs the Aileron checker is NOT designed to catch
+    # --- control group: bugs the Aleron checker is NOT designed to catch
     ("manual-loss-broadcast", "regression", "hand-written MSE with target [N] vs prediction [N,1]",
      [("y = X @ w + 0.1 * torch.randn(256, 1)", "y = (X @ w).squeeze(1) + 0.1 * torch.randn(256)"),
       ("loss = F.mse_loss(m(X), y)", "loss = ((m(X) - y) ** 2).mean()"),
@@ -183,7 +183,7 @@ def evaluate(lang: str, task: str, src: str, env) -> dict:
             if real:
                 return {"outcome": "static", "detail": real[0].split(":", 3)[-1].strip()}
         else:
-            rc, out, _, secs = run([PY, "-m", "aileron", "check", "--json", str(f)], d, env)
+            rc, out, _, secs = run([PY, "-m", "aleron", "check", "--json", str(f)], d, env)
             diags = json.loads(out)["diagnostics"]
             errs = [x for x in diags if x["severity"] == "error"]
             warns = [x for x in diags if x["code"].startswith("W06")]
@@ -198,7 +198,7 @@ def evaluate(lang: str, task: str, src: str, env) -> dict:
             server = http.server.ThreadingHTTPServer(("127.0.0.1", attempt.PORTS[lang]), attempt.Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            cmd = [PY, "-m", "aileron", "run", str(f)] if lang == "kata" else [PY, str(f)]
+            cmd = [PY, "-m", "aleron", "run", str(f)] if lang == "kata" else [PY, str(f)]
             rc, out, err, secs = run(cmd, d, env)
         finally:
             if server:
@@ -223,7 +223,7 @@ def evaluate(lang: str, task: str, src: str, env) -> dict:
         shutil.rmtree(d, ignore_errors=True)
 
 
-# Silent bugs targeted by the data-flow checks (aileron/flow.py); the first three were the control group above.
+# Silent bugs targeted by the data-flow checks (aleron/flow.py); the first three were the control group above.
 _DATA = {m[0]: m for m in DATA_MUTATIONS}
 FLOW_MUTATIONS = [_DATA["shuffle-x-only"], _DATA["test-own-stats"], _DATA["report-last-epoch"],
     ("double-softmax", "tabular", "softmax applied before cross-entropy (which applies log_softmax itself)",
@@ -241,7 +241,7 @@ FLOW_MUTATIONS = [_DATA["shuffle-x-only"], _DATA["test-own-stats"], _DATA["repor
 
 
 def main() -> None:
-    env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", AILERON_BACKEND="torch",
+    env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch",
                PYTHONIOENCODING="utf-8", PYTHONPATH=str(ROOT))
     data, flow = "--data" in sys.argv, "--flow" in sys.argv
     rows = []

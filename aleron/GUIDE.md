@@ -1,10 +1,10 @@
-# Aileron (for AI authors)
+# Aleron (for AI authors)
 
 Statically checked ML language; ops behave as in PyTorch (layers act on the last dim, `@` batches over leading dims).
-**How to work:** write the whole program at once, modeled on the example below, then run `aileron check f.ail`. It reports every shape/dtype/effect/data-flow mistake with a `fix:` line: apply it and check again. Do not trace shapes or rules in your head, and do not read the topics at the end in advance: when unsure, write it and check. `aileron run f.ail` runs.
+**How to work:** write the whole program at once, modeled on the example below, then run `aleron check f.ale`. It reports every shape/dtype/effect/data-flow mistake with a `fix:` line: apply it and check again. Do not trace shapes or rules in your head, and do not read the topics at the end in advance: when unsure, write it and check. `aleron run f.ale` runs.
 
 ## A complete program
-```aileron
+```aleron
 const N_FEAT = 6                     // top-level constants: values, type dims, layer sizes
 const BATCH = 32
 
@@ -74,7 +74,7 @@ print(...)  str int float  ok err  read_file(p) / write_file(p, s) / http_get(ur
 ```
 Layers: `Linear(i -> o)`, `Conv2d(i -> o, k=3, stride=1, pad=0)`, `MaxPool2d(k)`, `Embedding(v -> d)`, `LayerNorm(d)`, `Dropout(p)`.
 
-## Topics: `aileron guide <topic>...`, only when the checker points you there
-`types` `syntax` `effects` `dataflow` `layers` `builtins` (every shape rule) `extern` (call Python: text, images, other formats) `files` (several .ail files) `api` (typed HTTP) `python` (PyTorch → Aileron dictionary)
+## Topics: `aleron guide <topic>...`, only when the checker points you there
+`types` `syntax` `effects` `dataflow` `layers` `builtins` (every shape rule) `extern` (call Python: text, images, other formats) `files` (several .ale files) `api` (typed HTTP) `python` (PyTorch → Aleron dictionary)
 
 Not available: dicts, string parsing, while, classes (use `extern` Python).

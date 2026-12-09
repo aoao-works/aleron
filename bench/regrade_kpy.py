@@ -1,11 +1,11 @@
-"""Regrade the first kpy submissions with PyTorch as the runtime: Aileron checks, PyTorch runs.
+"""Regrade the first kpy submissions with PyTorch as the runtime: Aleron checks, PyTorch runs.
 
 usage: python bench/regrade_kpy.py <trial>...
 
-kpy ("checked PyTorch") was graded by translating the program to Aileron and running the translation. Here the
+kpy ("checked PyTorch") was graded by translating the program to Aleron and running the translation. Here the
 static check is kept as it was logged (a first submission stopped by the checker stays a failure) and a
 submission that passed the check is run as the PyTorch program it is. The difference shows how much of the
-kpy result depends on the translation running the program (Aileron's random numbers differ from PyTorch's).
+kpy result depends on the translation running the program (Aleron's random numbers differ from PyTorch's).
 """
 from __future__ import annotations
 

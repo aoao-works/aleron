@@ -1,4 +1,4 @@
-"""Time the speed benchmark: Python (with/without torch.no_grad) vs Aileron (before/after auto no_grad).
+"""Time the speed benchmark: Python (with/without torch.no_grad) vs Aleron (before/after auto no_grad).
 Runs are interleaved; reports min and median wall time and peak working set. Writes bench/runs/speed_train_eval.json."""
 import json
 import os

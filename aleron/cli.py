@@ -1,4 +1,4 @@
-"""aileron command line: check | sig | build | run | explain | builtins."""
+"""aleron command line: check | sig | build | run | explain | builtins."""
 from __future__ import annotations
 
 import argparse
@@ -38,7 +38,7 @@ def _report(r: Result, file: str, as_json: bool) -> None:
     if errors or warnings:
         print(f"{errors} error(s), {warnings} warning(s)")
         topics = list(dict.fromkeys(_topic(d.code) for d in r.diags))
-        print(f"more, only if a fix is unclear: aileron guide {' '.join(topics)}")
+        print(f"more, only if a fix is unclear: aleron guide {' '.join(topics)}")
     else:
         print("ok")
 
@@ -51,7 +51,7 @@ def cmd_check(a) -> int:
     return 0 if r.ok else 1
 
 
-# fixes written in Python for diagnostics whose Aileron fix shows Aileron code
+# fixes written in Python for diagnostics whose Aleron fix shows Aleron code
 PY_FIXES = {
     "W0605": "decide on rows the model never trains on: p = np.random.default_rng(0).permutation(len(d)); "
              "tr, va = d[p[:k]], d[p[k:]]; train on tr, early-stop / select on va",
@@ -66,11 +66,11 @@ PY_FIXES = {
 
 def _log_check(path: str, src: str, diags: list) -> None:
     """Opt-in record of every check (for studying what writers run into): append to the first
-    `.aileron-checklog` file found in the folders above the checked file."""
+    `.aleron-checklog` file found in the folders above the checked file."""
     import time
     d = os.path.dirname(os.path.abspath(path))
     while True:
-        marker = os.path.join(d, ".aileron-checklog")
+        marker = os.path.join(d, ".aleron-checklog")
         if os.path.isfile(marker):
             with open(marker, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"time": time.time(), "file": os.path.abspath(path), "diags": diags,
@@ -83,7 +83,7 @@ def _log_check(path: str, src: str, diags: list) -> None:
 
 
 def cmd_from_python(a) -> int:
-    """Translate a PyTorch script to Aileron, check it, and report at the lines of the .py file."""
+    """Translate a PyTorch script to Aleron, check it, and report at the lines of the .py file."""
     import dataclasses
     from .frompy import Unsupported, translate_files
     from .pysafe import safety_checks
@@ -109,7 +109,7 @@ def cmd_from_python(a) -> int:
         print("1 error(s), 0 warning(s)")
         _log_check(a.file, src, [{"code": "X0001", "line": u.line, "msg": u.msg}])
         return 1
-    out = a.output or os.path.splitext(a.file)[0] + ".ail"
+    out = a.output or os.path.splitext(a.file)[0] + ".ale"
     with open(out, "w", encoding="utf-8") as f:
         f.write(text)
     for name, body in extra.items():        # the Python an `extern` of the translation calls
@@ -128,7 +128,7 @@ def cmd_from_python(a) -> int:
         if not s:
             return s
         s = re.sub(r"\bline (\d+)", lambda m: f"line {py_line(int(m.group(1)))}", s)
-        # names the translation made up (x2 for a second `x = ...`, model_ for a Aileron keyword) read as in the .py
+        # names the translation made up (x2 for a second `x = ...`, model_ for a Aleron keyword) read as in the .py
         return re.sub(r"`([^`]*)`", lambda m: "`" + py_names(m.group(1)) + "`", s)
     pylines = src.splitlines()
 
@@ -151,7 +151,7 @@ def cmd_from_python(a) -> int:
     own = mode_checks(src)       # the Python program's own train/eval modes (already at .py lines)
     if a.json:
         diags = [to_py(d) for d in r.diags] + own
-        print(json.dumps({"ok": r.ok, "aileron": out, "diagnostics": [d.to_json(a.file) for d in diags]},
+        print(json.dumps({"ok": r.ok, "aleron": out, "diagnostics": [d.to_json(a.file) for d in diags]},
                          ensure_ascii=False, indent=1))
         return 0 if r.ok else 1
     _log_check(a.file, src, [{"code": d.code, "line": to_py(d).line, "msg": to_py(d).msg} for d in r.diags]
@@ -159,7 +159,7 @@ def cmd_from_python(a) -> int:
     for d in r.diags:
         k = klines[d.line - 1].strip() if 0 < d.line <= len(klines) else ""
         d2 = to_py(d)
-        print(d2.to_text(a.file) + (f"\n  as aileron:  {k}" if k else ""))
+        print(d2.to_text(a.file) + (f"\n  as aleron:  {k}" if k else ""))
     for d in own:
         print(d.to_text(a.file))
     errors = sum(d.severity == "error" for d in r.diags)
@@ -261,7 +261,7 @@ def cmd_sig(a) -> int:
         for f in s["fns"]:
             print(f["sig"] + (f"  // Python: {f['extern']} (not checked inside)" if "extern" in f else ""))
     if not r.ok:
-        print(f"// note: {sum(d.severity == 'error' for d in r.diags)} error(s); run `aileron check`", file=sys.stderr)
+        print(f"// note: {sum(d.severity == 'error' for d in r.diags)} error(s); run `aleron check`", file=sys.stderr)
     return 0 if r.ok else 1
 
 
@@ -286,18 +286,18 @@ def cmd_run(a) -> int:
         print(f"{a.file}:1:1 E0101 no `fn main()` to run")
         return 1
     why = ""
-    if os.environ.get("AILERON_BACKEND", "auto") == "auto" and "aileron.runtime" not in sys.modules:
+    if os.environ.get("ALERON_BACKEND", "auto") == "auto" and "aleron.runtime" not in sys.modules:
         from . import plan
         choice, est = plan.choose(r.prog, r.checker)
-        os.environ["AILERON_BACKEND"] = choice
-        why = f" (auto: est. {est['numpy_seconds']:.2g} s of numpy compute; AILERON_BACKEND=torch|numpy to override)"
+        os.environ["ALERON_BACKEND"] = choice
+        why = f" (auto: est. {est['numpy_seconds']:.2g} s of numpy compute; ALERON_BACKEND=torch|numpy to override)"
     from . import runtime
     print(f"// backend: {runtime.BACKEND}{why}", file=sys.stderr)
     gen = a.file + ".py"
     try:
         exec(compile(code, gen, "exec"), {"__name__": "__main__"})
     except Exception as ex:
-        if os.environ.get("AILERON_TRACEBACK"):
+        if os.environ.get("ALERON_TRACEBACK"):
             raise
         _runtime_error(ex, a.file, gen, code)
         return 1
@@ -308,12 +308,12 @@ HINTS = {
     "Diverged": "lower the learning rate; check log/sqrt/division of values that can be 0 or negative",
     "IndexError": "a slice or index is outside the data: check the loop bounds against rows(x)",
     "RuntimeError": "a size known only at run time (`?`) did not match: check the data file's shape",
-    "ExternError": "fix the Python function, or its extern declaration in the .ail file, so that the two agree",
+    "ExternError": "fix the Python function, or its extern declaration in the .ale file, so that the two agree",
 }
 
 
 def _runtime_error(ex: Exception, file: str, gen: str, code: str) -> None:
-    """Report a run-time failure at the .ail line (and call path) instead of a Python traceback."""
+    """Report a run-time failure at the .ale line (and call path) instead of a Python traceback."""
     from .diagnostics import split_line
     lines = code.splitlines()
     path = []
@@ -386,8 +386,8 @@ def cmd_guide(a) -> int:
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    p = argparse.ArgumentParser(prog="aileron", description="Aileron: a language for AI-written ML code",
-                                epilog="New to Aileron? Run `aileron guide` first: the whole language on one page.")
+    p = argparse.ArgumentParser(prog="aleron", description="Aleron: a language for AI-written ML code",
+                                epilog="New to Aleron? Run `aleron guide` first: the whole language on one page.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, fn, help_ in (("check", cmd_check, "type/shape/effect check without running"),
                             ("sig", cmd_sig, "print the interface: models, apis, fn signatures")):
@@ -397,9 +397,9 @@ def main(argv=None) -> int:
         if name == "check":
             s.add_argument("--types", action="store_true", help="also print every local's inferred type")
         s.set_defaults(fn=fn)
-    s = sub.add_parser("from-python", help="translate a PyTorch script to Aileron and check it (errors at the .py lines)")
+    s = sub.add_parser("from-python", help="translate a PyTorch script to Aleron and check it (errors at the .py lines)")
     s.add_argument("file")
-    s.add_argument("-o", "--output", help="the .ail file to write (default: next to the .py)")
+    s.add_argument("-o", "--output", help="the .ale file to write (default: next to the .py)")
     s.add_argument("--json", action="store_true")
     s.add_argument("--allow-net", action="append", metavar="HOST",
                    help="a host the program may connect to (loopback is always allowed); repeatable")
@@ -416,7 +416,7 @@ def main(argv=None) -> int:
     s.set_defaults(fn=cmd_explain)
     s = sub.add_parser("builtins", help="list builtin functions and layers")
     s.set_defaults(fn=cmd_builtins)
-    s = sub.add_parser("guide", help="print the one-page language reference (read this before writing Aileron)")
+    s = sub.add_parser("guide", help="print the one-page language reference (read this before writing Aleron)")
     s.add_argument("topic", nargs="*", help="topics for details (listed at the end of the guide), or all")
     s.set_defaults(fn=cmd_guide)
     a = p.parse_args(argv)

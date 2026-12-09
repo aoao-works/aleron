@@ -1,6 +1,6 @@
 """Runtime used by generated code: backend selection, Result, capabilities, I/O.
 
-Backend: AILERON_BACKEND=torch|numpy|auto (default auto: torch if it loads, else numpy).
+Backend: ALERON_BACKEND=torch|numpy|auto (default auto: torch if it loads, else numpy).
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import urllib.request
 
 
 def _load_backend():
-    choice = os.environ.get("AILERON_BACKEND", "auto")
+    choice = os.environ.get("ALERON_BACKEND", "auto")
     if choice in ("auto", "torch"):
         try:
             from . import backend_torch
@@ -63,8 +63,8 @@ class Diverged(ArithmeticError):
 
 def b_step(opt, loss):
     v = _b.b_step(opt, loss)
-    n = getattr(opt, "_aileron_steps", 0) + 1
-    opt._aileron_steps = n
+    n = getattr(opt, "_aleron_steps", 0) + 1
+    opt._aleron_steps = n
     if v != v or v in (float("inf"), float("-inf")):
         raise Diverged(f"loss is {v} at step {n} of this optimizer: training diverged")
     return v
@@ -251,9 +251,9 @@ def b_write_file(path: str, text: str):
         return Err(f"{type(ex).__name__}: {ex}")
 
 
-# ---------------------------------------------------------------- extern: Python functions with Aileron types
+# ---------------------------------------------------------------- extern: Python functions with Aleron types
 class ExternError(RuntimeError):
-    """A Python function behind `extern` failed, or returned a value that breaks its declared Aileron type."""
+    """A Python function behind `extern` failed, or returned a value that breaks its declared Aleron type."""
 
 
 class Extern:
@@ -269,7 +269,7 @@ class Extern:
             if folder not in sys.path:
                 sys.path.insert(0, folder)
             spec = importlib.util.spec_from_file_location(
-                "aileron_extern_" + os.path.splitext(os.path.basename(self.path))[0], self.path)
+                "aleron_extern_" + os.path.splitext(os.path.basename(self.path))[0], self.path)
             mod = importlib.util.module_from_spec(spec)
             try:
                 spec.loader.exec_module(mod)
@@ -291,7 +291,7 @@ def _py_where(ex: BaseException, path: str) -> str:
 def _to_py(x):
     if _b.is_tensor(x):
         import numpy as np
-        return np.array(_b.tensor_parts(x)[2], copy=True)   # a copy: Python may not change Aileron's tensors
+        return np.array(_b.tensor_parts(x)[2], copy=True)   # a copy: Python may not change Aleron's tensors
     if isinstance(x, tuple):
         return tuple(_to_py(i) for i in x)
     return x
@@ -309,7 +309,7 @@ def _describe(v) -> str:
 
 
 def _from_py(v, spec, sizes: dict, where: str):
-    """Convert a Python value to the Aileron value of type `spec`, or raise TypeError saying what differs."""
+    """Convert a Python value to the Aleron value of type `spec`, or raise TypeError saying what differs."""
     import numpy as np
     if isinstance(spec, tuple) and spec[0] == "T":
         _, dtype, dims = spec

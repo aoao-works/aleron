@@ -2,7 +2,7 @@
 
 ## What the safety checks are, and are not
 
-`aileron from-python` refuses programs that run code from text or files, start processes, reach hosts that are
+`aleron from-python` refuses programs that run code from text or files, start processes, reach hosts that are
 not allowed, read secrets or the environment, touch files outside their folder, or hide what they call (codes
 E0701-E0706). A refused program is never run, not even by the probe that learns its data's shapes.
 

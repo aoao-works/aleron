@@ -1,4 +1,4 @@
-# PyTorch → Aileron dictionary (think in PyTorch, then look the line up)
+# PyTorch → Aleron dictionary (think in PyTorch, then look the line up)
 ```
 torch.manual_seed(0); import ...                → nothing (models and random fns take seed=)
 class Net(nn.Module): self.fc = nn.Linear(16, 32) → model Net { fc: Linear(16 -> 32) }   (fields: layers or models `b1: Block`)

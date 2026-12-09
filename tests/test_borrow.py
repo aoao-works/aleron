@@ -1,5 +1,5 @@
 """E0605 (after Rust's borrow checker): an optimizer updates the model it was created from, and only that one."""
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 SRC = """model Head { fc: Linear(8 -> 3) }
 model M {

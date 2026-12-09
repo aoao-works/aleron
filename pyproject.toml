@@ -1,7 +1,7 @@
 [project]
-name = "aileron-lang"
-version = "0.1.0"
-description = "Aileron: the language for AI-written code. Checks ML code (shapes, data leaks, method errors, safety) before it runs."
+name = "aleron"
+version = "0.1.1"
+description = "Aleron: the language for AI-written code. Checks ML code (shapes, data leaks, method errors, safety) before it runs."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -20,22 +20,22 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/aoao-works/aileron"
-Issues = "https://github.com/aoao-works/aileron/issues"
+Homepage = "https://github.com/aoao-works/aleron"
+Issues = "https://github.com/aoao-works/aleron/issues"
 
 [project.optional-dependencies]
 torch = ["torch"]
 test = ["pytest"]
 
 [project.scripts]
-aileron = "aileron.cli:main"
+aleron = "aleron.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["aileron"]
+packages = ["aleron"]
 
 [tool.setuptools.package-data]
-aileron = ["GUIDE.md", "guide/*.md"]
+aleron = ["GUIDE.md", "guide/*.md"]

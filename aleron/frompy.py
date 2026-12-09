@@ -1,8 +1,8 @@
-"""PyTorch -> Aileron: translate a PyTorch training script into Aileron, so it can be checked before it runs.
+"""PyTorch -> Aleron: translate a PyTorch training script into Aleron, so it can be checked before it runs.
 
-The author writes ordinary PyTorch; `aileron from-python f.py` writes f.ail, runs `aileron check` on it and reports
+The author writes ordinary PyTorch; `aleron from-python f.py` writes f.ale, runs `aleron check` on it and reports
 every diagnostic at the line of the .py file. The translator covers the subset of Python that ML scripts use
-(modules, tensor ops, the training loop, CSV loading, minibatches) and maps the PyTorch idioms onto Aileron's:
+(modules, tensor ops, the training loop, CSV loading, minibatches) and maps the PyTorch idioms onto Aleron's:
 
   opt.zero_grad(); loss.backward(); opt.step()  -> step(opt, loss)
   DataLoader(TensorDataset(x, y), batch_size=B, shuffle=True) -> batches((x, y), size=B, seed=...)
@@ -11,7 +11,7 @@ every diagnostic at the line of the .py file. The translator covers the subset o
   B, T, C = x.shape                             -> size(x, 0), size(x, 1), size(x, 2)
 
 Anything outside the subset is reported at its Python line with a rewrite that is inside it (X0001).
-Randomness: Aileron needs a seed for every random call; the translator gives each call site its own seed (the
+Randomness: Aleron needs a seed for every random call; the translator gives each call site its own seed (the
 innermost integer loop variable is added inside loops), so the program is reproducible.
 """
 from __future__ import annotations
@@ -92,7 +92,7 @@ class ModelInfo:
     name: str
     node: ast.ClassDef
     env: dict = field(default_factory=dict)      # __init__ parameters and constant attributes -> values
-    fields: list = field(default_factory=list)   # (aileron field name, aileron declaration, py line)
+    fields: list = field(default_factory=list)   # (aleron field name, aleron declaration, py line)
     acts: dict = field(default_factory=dict)     # attribute -> activation fn name (None: identity)
     seqs: dict = field(default_factory=dict)     # attribute -> list of ("field", name) / ("fn", name)
     lists: dict = field(default_factory=dict)    # attribute -> [field names] (ModuleList)
@@ -103,35 +103,35 @@ class Ctx:
     """Per-function translation state."""
     def __init__(self, tr: "Translator", model: ModelInfo | None, fallible: bool):
         self.tr, self.model, self.fallible = tr, model, fallible
-        self.names: dict = {}        # python name -> current aileron name
-        self.counts: dict = {}       # aileron base name -> times used
+        self.names: dict = {}        # python name -> current aleron name
+        self.counts: dict = {}       # aleron base name -> times used
         self.vars: set = set()       # python names that need `var`
         self.declared: set = set()
-        self.used: set = set()       # aileron names bound in this function
+        self.used: set = set()       # aleron names bound in this function
         self.fresh: set = set()      # (python name, line): a `var` rebound after its last change in a block
         self.loads: set = set()      # python names this function reads
-        self.argmax_k: set = set()   # aileron names bound to an argmax (accuracy() may absorb them)
+        self.argmax_k: set = set()   # aleron names bound to an argmax (accuracy() may absorb them)
         self.ints: set = set()       # python names holding a Python int (Python `/` makes them float)
         self.floats: set = set()     # python names holding a Python float scalar
         self.runlists: set = set()   # lists only appended to and read with sum/len/mean: a running sum and count
         self.histlists: set = set()  # lists of numbers appended to and read by index / len / max: a growing tensor
-        self.vlists: set = set()     # other lists built with append and read by index / len / max / for: a Aileron List
+        self.vlists: set = set()     # other lists built with append and read by index / len / max / for: a Aleron List
         self.histlen: dict = {}      # history -> the range(N) bound when it gets one item per pass of that loop
         self.fname = None            # the top-level function being translated
         self.masks: set = set()      # names holding a row mask (folds != k)
         self.np_names: set = set()   # names holding numpy arrays (np.loadtxt(...), d[:, :8] of one)
         self.vectors: set = set()    # names holding a 1-D tensor of numbers (torch.zeros(40), curve / 5): v[e] is a number
         self.arrays: set = set()     # names holding a torch.arange / np.arange result
-        self.grids: dict = {}        # name -> Aileron dims of a np.zeros((2, 40)) / torch.zeros(5): rows or items set one at a time
+        self.grids: dict = {}        # name -> Aleron dims of a np.zeros((2, 40)) / torch.zeros(5): rows or items set one at a time
         self.pending: set = set()    # rows = [] before a csv row-collector `with open(...)` that fills it
-        self.model_of: dict = {}     # python name -> the Aileron model type it holds
+        self.model_of: dict = {}     # python name -> the Aleron model type it holds
         self.stepped = False         # an optimizer step used the last loss.backward()
-        self.composites: dict = {}   # aileron variable of a composed model -> its type
+        self.composites: dict = {}   # aleron variable of a composed model -> its type
         self.body: list = []         # the function's python statements
         self.aliases: dict = {}      # python name -> ("loss", fn) / ("act", fn) / ("loader", ...) / ("dataset", ...) / ("lambda", node)
-        self.argmax: dict = {}       # python name -> (logits aileron expr) for `pred = logits.argmax(1)`
+        self.argmax: dict = {}       # python name -> (logits aleron expr) for `pred = logits.argmax(1)`
         self.loss: str | None = None
-        self.loops: list = []        # aileron names of enclosing integer loop variables
+        self.loops: list = []        # aleron names of enclosing integer loop variables
         self.pre: list = []          # lines to emit before the current statement
         self.copies: set = set()     # names whose `None` start is a copy of the model (best_state = None)
 
@@ -143,16 +143,16 @@ class Translator:
         self.out: list = []          # (indent, text, py line)
         self.notes: list = []
         self.variants: dict = {}     # specialized function -> its python name
-        self.consts: dict = {}       # python name -> (aileron name, value)
+        self.consts: dict = {}       # python name -> (aleron name, value)
         self.const_lists: dict = {}  # python name -> literal list of numbers (only used in for loops)
         self.models: dict = {}       # class name -> ModelInfo
-        self.fns: dict = {}          # python fn name -> aileron fn name
+        self.fns: dict = {}          # python fn name -> aleron fn name
         self.fallible: set = set()   # python fn names that return a Result (they read files)
-        self.pynames: dict = {}      # aileron name -> python name, where they differ (None: differs by function)
+        self.pynames: dict = {}      # aleron name -> python name, where they differ (None: differs by function)
         self.synth: dict = {}
         self.fn_vec: set = set()     # functions returning a 1-D tensor of numbers (a curve)
         self.fn_hist: dict = {}      # function -> positions of its returned tuple that are history tensors (-1: all of it)
-        self.fn_vlist: dict = {}     # function -> positions of its returned tuple that are Aileron Lists (-1: all of it)
+        self.fn_vlist: dict = {}     # function -> positions of its returned tuple that are Aleron Lists (-1: all of it)
         self.seq_parts: dict = {}    # synthesized model type -> its nn.Sequential items: ("field", f) / ("act", fn)        # body of a model made from nn.Sequential(...) -> its name
         self.param_alias: dict = {}  # python fn name -> {param index: (name, criterion/activation constructor)}
         self.free: dict = {}         # python fn name -> script variables it reads (extra parameters)
@@ -167,7 +167,7 @@ class Translator:
     def emit(self, ind: int, text: str, line: int) -> None:
         self.out.append((ind, text, line))
 
-    def aileron(self) -> tuple[str, list]:
+    def aleron(self) -> tuple[str, list]:
         lines, lmap = [], []
         for ind, text, line in self.out:
             if not text:
@@ -203,14 +203,14 @@ class Translator:
         if csv_to_loadtxt(tree):     # with open(p) as f: rows = [r for r in csv.reader(f)] -> np.loadtxt
             self.notes.append("csv.reader rows of numbers are read as one numeric matrix (np.loadtxt)")
         for h in drop_path_helpers(tree):
-            self.notes.append(f"`{h}(name)` only finds a file: Aileron reads `name` from where the program runs")
+            self.notes.append(f"`{h}(name)` only finds a file: Aleron reads `name` from where the program runs")
         if assume_files_exist(tree):
-            self.notes.append("os.path.exists(...) is taken as True: Aileron stops with `cannot read <file>` "
+            self.notes.append("os.path.exists(...) is taken as True: Aleron stops with `cannot read <file>` "
                               "itself when a file is missing")
         self.notes += unroll_file_dicts(tree)
         self.notes += unroll_file_lists(tree)     # arrays.append(load(name)) for each file; a, b, c = arrays
         if drop_file_handlers(tree):
-            self.notes.append("try/except around a file read: Aileron stops with `error: cannot read <file>: <reason>` "
+            self.notes.append("try/except around a file read: Aleron stops with `error: cannot read <file>: <reason>` "
                               "(exit 1) itself, so the except is not needed")
         drop_dead_lists(tree)
         for x in unpack_tuple_indexes(tree):     # d = load(p); d[0], d[1] -> d_0, d_1 = load(p)
@@ -513,7 +513,7 @@ class Translator:
         self.free = free
 
     def find_fallible(self, defs, script) -> None:
-        """Functions that read files (directly or through another function) return a Result in Aileron."""
+        """Functions that read files (directly or through another function) return a Result in Aleron."""
         reads = {}
         for d in defs:
             calls = set()
@@ -916,7 +916,7 @@ class Translator:
                         for n in ast.walk(st))
             stops = all(h.body and self.stops(h.body[-1]) for h in st.handlers)
             if reads and stops and not st.finalbody and not st.orelse:
-                self.notes.append(f"line {line}: try/except around a file read: Aileron stops with "
+                self.notes.append(f"line {line}: try/except around a file read: Aleron stops with "
                                   f"`error: cannot read <file>: <reason>` (exit 1) itself")
                 return self.body(ctx, st.body, ind)
             raise Unsupported(st, "try/except", "keep try/except only around a file read (np.loadtxt, open), with "
@@ -1110,7 +1110,7 @@ class Translator:
                 k = self.ex(ctx, e.func.value)
                 return f"{k} = push({k}, {self.ex(ctx, e.args[0])})"
             if meth in ("append", "extend", "update", "add"):
-                raise Unsupported(e, f"`.{meth}` on a list/dict (Aileron has no lists as values)",
+                raise Unsupported(e, f"`.{meth}` on a list/dict (Aleron has no lists as values)",
                                   "keep running values in variables (var best = ...; if acc > best { ... }) or print as you go")
             if dotted(e.func) in ("torch.save",):
                 m = e.args[0]
@@ -1146,7 +1146,7 @@ class Translator:
 
     def kstr(self, s: str) -> str:
         if "{" in s or "}" in s:
-            raise Unsupported(None, "a string with { or } (Aileron uses them for interpolation)", "remove the braces")
+            raise Unsupported(None, "a string with { or } (Aleron uses them for interpolation)", "remove the braces")
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t") + '"'
 
     def fstring(self, ctx: Ctx, e: ast.JoinedStr) -> str:
@@ -1311,11 +1311,11 @@ class Translator:
                     part = f"({part})"
                 return self.emit_assign(ctx, t.value.id, f"{x} + {' * '.join(masks)} * ({part} - {x})", ind, line)
         if isinstance(t, ast.Attribute) or isinstance(t, ast.Subscript):
-            raise Unsupported(t, "assigning to an attribute or an element (Aileron values do not change in place)",
+            raise Unsupported(t, "assigning to an attribute or an element (Aleron values do not change in place)",
                               "compute a new value: y = torch.cat([...]) / x2 = x * mask, ...")
         name = t.id
         if name in ctx.floats and self.is_int(ctx, v):
-            # s = int(round(s)) to print a whole number without ".0": Aileron prints a whole Float that way, so s
+            # s = int(round(s)) to print a whole number without ".0": Aleron prints a whole Float that way, so s
             # keeps its type
             v = ast.copy_location(ast.Call(ast.Name("float", ast.Load()), [v], []), v)
         if self.np_total(ctx, v):      # s = X.sum() of a numpy array: a Python number (whole ones print alike)
@@ -1441,7 +1441,7 @@ class Translator:
             return
         if isinstance(v, (ast.List, ast.Dict, ast.ListComp, ast.DictComp, ast.Set)) and not (
                 isinstance(v, ast.DictComp) and "state_dict" in ast.dump(v)):
-            raise Unsupported(v, "a list or dict as a value (Aileron has no lists as values)",
+            raise Unsupported(v, "a list or dict as a value (Aleron has no lists as values)",
                               "keep the running best in variables, or build tensors with torch.cat/torch.stack")
         val = self.ex(ctx, v)
         self.emit_assign(ctx, name, val, ind, line)
@@ -1516,9 +1516,9 @@ class Translator:
                 self.site = site
         zero = self.scalar_zero(name, line)
         if zero is not None:      # best_lr = None ... best_lr = lr (a number chosen later): start from 0
-            self.notes.append(f"line {line}: `{name} = None` starts as {zero.value} (Aileron has no null)")
+            self.notes.append(f"line {line}: `{name} = None` starts as {zero.value} (Aleron has no null)")
             return zero
-        raise Unsupported(node, "None (Aileron has no null)", "start with a value of the same type: best = -1.0")
+        raise Unsupported(node, "None (Aleron has no null)", "start with a value of the same type: best = -1.0")
 
     def scalar_zero(self, name: str, line: int):
         """`name = None` whose every later assignment is a number of one kind -> 0 / 0.0 (None if unsure)."""
@@ -1662,7 +1662,7 @@ class Translator:
 
     def value_list(self, ctx: Ctx, name: str) -> bool:
         """`xs = []` filled with xs.append(v) and read only as xs[i], xs[a:b], len/max/min/sum(xs), `for v in xs`,
-        `for i, v in enumerate(xs)` or returned: a Aileron List (var xs = []; xs = push(xs, v))."""
+        `for i, v in enumerate(xs)` or returned: a Aleron List (var xs = []; xs = push(xs, v))."""
         tree = ast.Module(body=list(ctx.body), type_ignores=[])
         parent = {}
         for n in ast.walk(tree):
@@ -1919,7 +1919,7 @@ class Translator:
                     and b.value.func.attr == "requires_grad_"
                     or isinstance(b, ast.Assign) and isinstance(b.targets[0], ast.Attribute)
                     and b.targets[0].attr == "requires_grad" for b in st.body)):
-            self.notes.append(f"line {line}: freezing needs nothing in Aileron: a step only updates its optimizer's model")
+            self.notes.append(f"line {line}: freezing needs nothing in Aleron: a step only updates its optimizer's model")
             return
         saved = dict(ctx.names)
         # for b in self.blocks: unrolled
@@ -2026,7 +2026,7 @@ class Translator:
         ks = [ctx_bind(ctx, x.id) for x in tgt.elts]
         drop = kw(loader, "drop_last")
         if not (isinstance(drop, ast.Constant) and drop.value is True):
-            self.notes.append(f"line {loader.lineno}: Aileron's batches drop a last partial batch (drop_last=True)")
+            self.notes.append(f"line {loader.lineno}: Aleron's batches drop a last partial batch (drop_last=True)")
         data = f"({', '.join(xs)})" if len(xs) > 1 else xs[0]
         names = f"({', '.join(ks)})" if len(ks) > 1 else ks[0]
         seed = f", seed={self.seed(ctx)}" if shuf else ""
@@ -2060,7 +2060,7 @@ class Translator:
                 except Unsupported as u:
                     raise Unsupported(e, u.msg, u.fix)
             if e.value is None:
-                raise Unsupported(e, "None (Aileron has no null)", "use a value of the right type")
+                raise Unsupported(e, "None (Aleron has no null)", "use a value of the right type")
             raise Unsupported(e, f"the constant {e.value!r}")
         if isinstance(e, ast.JoinedStr):
             return self.fstring(ctx, e)
@@ -2131,7 +2131,7 @@ class Translator:
                      and n.func.attr == "state_dict")
             return f"copy({self.ex(ctx, m.func.value)})"
         if isinstance(e, (ast.List, ast.ListComp)):
-            raise Unsupported(e, "a list as a value (Aileron has no lists as values)",
+            raise Unsupported(e, "a list as a value (Aleron has no lists as values)",
                               "lists only as torch.cat/torch.stack arguments or in `for v in [...]`")
         if isinstance(e, ast.Lambda):
             raise Unsupported(e, "a lambda that is not assigned to a name", "f = lambda t: ...; then call f(x)")
@@ -2165,7 +2165,7 @@ class Translator:
         if n in self.fns or n in self.models:
             return self.fns.get(n, n)
         raise Unsupported(e, f"`{n}` is not defined in this function",
-                          "pass it as a parameter (Aileron functions do not read variables of other functions)")
+                          "pass it as a parameter (Aleron functions do not read variables of other functions)")
 
     def attribute(self, ctx: Ctx, e: ast.Attribute) -> str:
         v = e.value
@@ -2196,7 +2196,7 @@ class Translator:
         if d and d.split(".")[0] in MODULE_ROOTS:
             if e.attr in ("float32", "float", "long", "int64"):
                 return {"float32": "f32", "float": "f32", "long": "i64", "int64": "i64"}[e.attr]
-            raise Unsupported(e, f"`{d}` has no Aileron equivalent")
+            raise Unsupported(e, f"`{d}` has no Aleron equivalent")
         return f"{self.ex(ctx, v)}.{e.attr}"
 
     def binop(self, ctx: Ctx, e: ast.BinOp) -> str:
@@ -2226,7 +2226,7 @@ class Translator:
             raise Unsupported(e, f"the operator {type(e.op).__name__}")
         left, right = self.atom(ctx, e.left), self.atom(ctx, e.right)
         if op is ast.Div:
-            # Python `/` is always float division: an int literal or count on either side is a Float in Aileron
+            # Python `/` is always float division: an int literal or count on either side is a Float in Aleron
             right = self.as_float(e.right, right, ctx)
             left = self.as_float(e.left, left, ctx)
         elif op in (ast.Add, ast.Sub, ast.Mult) and self.is_int(ctx, e.left) != self.is_int(ctx, e.right):
@@ -2334,7 +2334,7 @@ class Translator:
 
     def unbiased_std(self, ctx: Ctx, e: ast.Call, x, numpy: bool | None) -> bool:
         """torch's std divides by N-1 unless unbiased=False / correction=0; numpy's by N unless ddof=1.
-        Aileron's std divides by N."""
+        Aleron's std divides by N."""
         for k in e.keywords:
             v = self.const_value(k.value)
             if k.arg == "unbiased":
@@ -2348,7 +2348,7 @@ class Translator:
         return not numpy
 
     def sample_std(self, ctx: Ctx, out: str, x: str, dim, e) -> str:
-        """Aileron's std divides by N (numpy); PyTorch's default divides by N-1: std(x, dim=k, sample=true)."""
+        """Aleron's std divides by N (numpy); PyTorch's default divides by N-1: std(x, dim=k, sample=true)."""
         return out[:-1] + ", sample=true)"
 
     def const_axes(self, node) -> list | None:
@@ -2424,7 +2424,7 @@ class Translator:
         return kinds.pop() if len(kinds) == 1 else None
 
     def is_int(self, ctx: Ctx, node) -> bool:
-        """A Python int value (Aileron Int): Python `/` on it is float division."""
+        """A Python int value (Aleron Int): Python `/` on it is float division."""
         if isinstance(node, ast.Constant):
             return isinstance(node.value, int) and not isinstance(node.value, bool)
         if isinstance(node, ast.Name):
@@ -2498,7 +2498,7 @@ class Translator:
             for j in range(len(items) - 2, -1, -1):
                 out = f"if {i} == {j} {{ {items[j]} }} else {{ {out} }}"
             return f"({out})" if len(items) > 1 else out
-        if isinstance(v, ast.Name) and v.id in ctx.vlists:      # a Aileron List: xs[i], xs[a:], xs[a:b]
+        if isinstance(v, ast.Name) and v.id in ctx.vlists:      # a Aleron List: xs[i], xs[a:], xs[a:b]
             k = self.ex(ctx, v)
             if isinstance(e.slice, ast.Slice):
                 if e.slice.step is not None:
@@ -2619,7 +2619,7 @@ class Translator:
             return self.running_read(ctx, n, e.args[0].id)
         if n in ("len", "max", "min", "sum") and len(e.args) == 1 and not e.keywords \
                 and isinstance(e.args[0], ast.Name) and e.args[0].id in ctx.vlists:
-            return f"{n}({self.ex(ctx, e.args[0])})"          # of a Aileron List
+            return f"{n}({self.ex(ctx, e.args[0])})"          # of a Aleron List
         if n == "len":
             return f"rows({self.ex(ctx, e.args[0])})"
         if n in ("float", "int", "str"):
@@ -2650,7 +2650,7 @@ class Translator:
         if n == "print":
             raise Unsupported(e, "print() inside an expression")
         if n == "round" and len(e.args) == 2:
-            return self.ex(ctx, e.args[0])        # round(x, 4) for printing: Aileron prints 6 significant digits
+            return self.ex(ctx, e.args[0])        # round(x, 4) for printing: Aleron prints 6 significant digits
         if n == "round" and len(e.args) == 1 and not e.keywords:
             return f"round({self.ex(ctx, e.args[0])})"    # halves to even, as in Python
         if n in ("max", "min", "abs", "sum") and len(e.args) >= 1:
@@ -2670,7 +2670,7 @@ class Translator:
                 return f"if {xa} {'>=' if n == 'max' else '<='} {xb} {{ {xa} }} else {{ {xb} }}"
             raise Unsupported(e, f"Python's {n}() on numbers", "use an if: best = acc if acc > best else best")
         if n in ("range", "enumerate", "zip", "list", "dict", "sorted", "open", "isinstance", "getattr", "setattr"):
-            raise Unsupported(e, f"{n}() (no Aileron equivalent here)",
+            raise Unsupported(e, f"{n}() (no Aleron equivalent here)",
                               "loop over range(n), and read files with np.loadtxt(path, delimiter=\",\", skiprows=1)")
         if n in self.models:
             self.site += 1
@@ -2928,7 +2928,7 @@ class Translator:
 
     def compose(self, ctx: Ctx, names: list, line: int, chain: bool) -> str:
         """One model holding the given model variables as fields (what one optimizer / nn.Sequential needs in
-        Aileron); the variables then name its fields, so training it trains them."""
+        Aleron); the variables then name its fields, so training it trains them."""
         self.site += 1
         tname = f"Joint{self.site}"
         everything, names = names, list(dict.fromkeys(n for n in names if n in ctx.model_of))
@@ -2964,7 +2964,7 @@ class Translator:
         return var
 
     def bare_model(self, ctx: Ctx, e: ast.Call, n: str) -> str:
-        """model = nn.Sequential(...) / nn.Linear(...) outside a class: a Aileron model with a forward."""
+        """model = nn.Sequential(...) / nn.Linear(...) outside a class: a Aleron model with a forward."""
         if n == "Sequential" and e.args and all(isinstance(x, ast.Name) and (
                 x.id in ctx.model_of or ctx.aliases.get(x.id, ("",))[0] == "act") for x in e.args) and any(
                 x.id in ctx.model_of for x in e.args):
@@ -3299,18 +3299,18 @@ class Translator:
 
 
 # ---------------------------------------------------------------------- naming helpers
-def aileron_base(n: str) -> str:
+def aleron_base(n: str) -> str:
     if n in KEYWORDS or n in BUILTINS or n in ("self_",):
         return n + "_"
     return n
 
 
 def ctx_bind(ctx: Ctx, pyname: str) -> str:
-    """A new Aileron name for a (re)assignment of `pyname` (Aileron has no shadowing: x, x2, x3, ...)."""
+    """A new Aleron name for a (re)assignment of `pyname` (Aleron has no shadowing: x, x2, x3, ...)."""
     if pyname == "self":
         ctx.names["self"] = "self"
         return "self"
-    base = aileron_base(pyname)
+    base = aleron_base(pyname)
     if base in ctx.tr.models or base in ctx.tr.fns.values() or any(base == c[0] for c in ctx.tr.consts.values()):
         base = base + "_"
     n = ctx.counts.get(base, 0)
@@ -3405,23 +3405,23 @@ def nested(st) -> list:
 
 
 def translate(src: str, path: str = "<input>") -> tuple[str, list, list]:
-    """-> (aileron source, py line of every aileron line, notes). Raises Unsupported."""
+    """-> (aleron source, py line of every aleron line, notes). Raises Unsupported."""
     text, lmap, notes, _ = translate_names(src, path)
     return text, lmap, notes
 
 
 def translate_names(src: str, path: str = "<input>") -> tuple[str, list, list, dict]:
-    """translate(), plus aileron name -> python name for names the translation renamed."""
+    """translate(), plus aleron name -> python name for names the translation renamed."""
     return translate_files(src, path)[:4]
 
 
 def translate_files(src: str, path: str = "<input>", allow_net=()) -> tuple[str, list, list, dict, dict]:
-    """translate_names(), plus the files the translation needs next to the .ail: {file name: text}."""
+    """translate_names(), plus the files the translation needs next to the .ale: {file name: text}."""
     tr = Translator(src, path)
     try:
         tr.run()
     except Unsupported as first:
-        # the statements before the model use what Aileron has not (strings, dicts): they run as Python
+        # the statements before the model use what Aleron has not (strings, dicts): they run as Python
         from .pyprep import plan
         from .pysafe import safety_checks
         if safety_checks(src, allow_net):        # the probe runs the program's code: only code that passed
@@ -3438,11 +3438,11 @@ def translate_files(src: str, path: str = "<input>", allow_net=()) -> tuple[str,
                 break
             except Unsupported as u:
                 err = u
-        tr.notes.append(f"lines {p['lines'][0][0]}-{p['last']} (before the model) use Python values Aileron does not "
-                        f"have: they run as Python in {p['file']} (`extern`), and Aileron checks the rest")
+        tr.notes.append(f"lines {p['lines'][0][0]}-{p['last']} (before the model) use Python values Aleron does not "
+                        f"have: they run as Python in {p['file']} (`extern`), and Aleron checks the rest")
         for k, v in p["consts"].items():
             tr.notes.append(f"`{k}` is {v} in this data (read when translating, like a CSV's column count)")
-    text, lmap = tr.aileron()
+    text, lmap = tr.aleron()
     names = {k: v for k, v in tr.pynames.items() if v}
     for k, v in tr.variants.items():
         names.setdefault(k, v)

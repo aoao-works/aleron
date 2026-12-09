@@ -138,7 +138,7 @@ class Checker:
         self.used: dict = {}
         self.fresh_n = 0
         self.loop_depth = 0
-        self.bindings: list = []        # (fn, line, name, type) of every local: `aileron check --types`
+        self.bindings: list = []        # (fn, line, name, type) of every local: `aleron check --types`
         self.inst: tuple | None = None  # (fn, call line) while checking a fn with untyped params for one call
         self.try_err = None             # error type propagated by `?` in a fn without a return type
         self.pyfiles: dict = {}         # extern Python file -> parsed module (None if unreadable)
@@ -598,7 +598,7 @@ class Checker:
         return FnSig(fn.name, params, ret, effects, dim_syms, derivable, fn,
                      untyped=frozenset(untyped), infer_effects=fn.effects is None)
 
-    # ---- extern "lib.py" { fn ... }: Python functions with Aileron signatures
+    # ---- extern "lib.py" { fn ... }: Python functions with Aleron signatures
     def extern_sig(self, fn: A.FnDef, sig: FnSig) -> None:
         """An extern fn has no body: its written signature is the whole contract. The run time checks every
         returned value against it, so the static checks of the caller stay sound."""
@@ -606,7 +606,7 @@ class Checker:
         if fn.ret is None:
             sig.ret = UNIT
         if fn.effects is None:
-            self.error("E0404", f"extern fn `{fn.name}` must declare its effects: Aileron cannot see inside Python", fn,
+            self.error("E0404", f"extern fn `{fn.name}` must declare its effects: Aleron cannot see inside Python", fn,
                        fix=f"add `uses {{}}` if it only computes, `uses {{fs}}` if it reads or writes files "
                        f"(also io, net(\"host\"))")
         for (n, t), p in zip(sig.params, fn.params):
@@ -633,7 +633,7 @@ class Checker:
             except OSError as ex:
                 self.pyfiles[path] = None
                 self.error("E0103", f"cannot read extern file \"{fn.extern}\" ({ex.strerror or ex})", fn,
-                           fix=f"a path relative to this .ail file; looked for {path}")
+                           fix=f"a path relative to this .ale file; looked for {path}")
             except SyntaxError as ex:
                 self.pyfiles[path] = None
                 self.error("E0103", f"extern file \"{fn.extern}\" is not valid Python: line {ex.lineno}: {ex.msg}", fn)
@@ -663,7 +663,7 @@ class Checker:
             takes = f"{need}" if need == len(pos_) else f"{need} to {len(pos_)}"
             why = f"has required keyword-only argument(s) {', '.join(kwonly)}" if kwonly else f"takes {takes} argument(s)"
             self.error("E0202", f"`{fn.name}` in {fn.extern} (line {defs[fn.name].lineno}) {why}, but the extern "
-                       f"declares {nargs}", fn, fix="make the parameter lists match; Aileron passes arguments by position")
+                       f"declares {nargs}", fn, fix="make the parameter lists match; Aleron passes arguments by position")
 
     def resolve_api(self, api: A.ApiDef) -> None:
         kind = self.global_kind(api.name)
@@ -1182,7 +1182,7 @@ class Checker:
             if n in BUILTINS:
                 return self.call_builtin(n, call, expected)
             s = suggest(n, list(self.fns) + list(BUILTINS) + list(self.model_defs))
-            self.error("E0101", f"unknown function `{n}`", f, fix=f"did you mean `{s}`?" if s else "see `aileron builtins`")
+            self.error("E0101", f"unknown function `{n}`", f, fix=f"did you mean `{s}`?" if s else "see `aleron builtins`")
             self.check_args_loose(call)
             return UNKNOWN
         if isinstance(f, A.Field):

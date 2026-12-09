@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,10 +81,10 @@ def codes(src):
 
 def test_lists_check_and_run(tmp_path):
     assert codes(LISTS) == []
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     f.write_text(LISTS, encoding="utf-8")
-    env = dict(os.environ, AILERON_BACKEND="numpy", PYTHONPATH=str(ROOT))
-    p = subprocess.run([sys.executable, "-m", "aileron", "run", str(f)], capture_output=True, text=True, env=env)
+    env = dict(os.environ, ALERON_BACKEND="numpy", PYTHONPATH=str(ROOT))
+    p = subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env)
     assert p.returncode == 0, p.stderr
     assert p.stdout.split()[-10:] == ["5", "2", "0", "5", "1", "2", "4", "0.5", "0.5", "0.003"]
 

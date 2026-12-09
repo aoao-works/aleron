@@ -1,6 +1,6 @@
-# Kata（Aileron）と Python の比較実験（小規模）
+# Kata（Aleron）と Python の比較実験（小規模）
 
-> この記録の「Kata」は Aileron の開発中の名前です（2026 年 12 月に改名）。英語の要約は [RESULTS.md](RESULTS.md) にあります。コマンド名やパスも当時のもの（`kata from-python`、`kata/frompy.py` など）で、今はそれぞれ `aileron from-python`、`aileron/frompy.py` です。
+> この記録の「Kata」は Aleron の開発中の名前です（2026 年 12 月に改名）。英語の要約は [RESULTS.md](RESULTS.md) にあります。コマンド名やパスも当時のもの（`kata from-python`、`kata/frompy.py` など）で、今はそれぞれ `aleron from-python`、`aleron/frompy.py` です。
 
 実施日：2026-12-05。目的は「AI が書く言語として、Kata は Python より優れているか」を、主張ではなく数字で確かめることです。
 

@@ -6,11 +6,11 @@ build/
 dist/
 *.egg-info/
 .claude/
-# Python generated from the examples by `aileron build` / `aileron run`
+# Python generated from the examples by `aleron build` / `aleron run`
 examples/*.py
 examples/errors/*.py
 examples/extern/*.py
 !examples/extern/reviews.py
 examples/**/*.npz
-# written next to a checked Python file by `aileron from-python`
-examples/python/*.ail
+# written next to a checked Python file by `aleron from-python`
+examples/python/*.ale

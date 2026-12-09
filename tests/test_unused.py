@@ -1,5 +1,5 @@
 """W0108 (rustc's unused_variables): a value computed and never used is often the bug itself."""
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 SRC = """model M { fc: Linear(4 -> 3) }
 fn main() {

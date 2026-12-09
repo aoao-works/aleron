@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -43,11 +43,11 @@ def diags(src):
 
 def test_methods_check_and_run(tmp_path):
     assert diags(SRC) == []
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     f.write_text(SRC, encoding="utf-8")
     for backend in ("torch", "numpy"):
-        env = dict(os.environ, AILERON_BACKEND=backend, PYTHONPATH=str(ROOT))
-        r = subprocess.run([sys.executable, "-m", "aileron", "run", str(f)], capture_output=True, text=True, env=env)
+        env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
+        r = subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "ok=true [5, 2, 4, 4]", (backend, r.stdout)
 

@@ -1,8 +1,8 @@
-# Aileron design
+# Aleron design
 
-> Aileron is a programming language for machine-learning code that **AI writes, reads, fixes and runs**.
-> The Aileron compiler does all the checking; a backend (PyTorch, or the bundled numpy implementation) does the
-> computing. Aileron compiles to Python. `aileron from-python` applies the same checks to ordinary PyTorch code.
+> Aleron is a programming language for machine-learning code that **AI writes, reads, fixes and runs**.
+> The Aleron compiler does all the checking; a backend (PyTorch, or the bundled numpy implementation) does the
+> computing. Aleron compiles to Python. `aleron from-python` applies the same checks to ordinary PyTorch code.
 
 [日本語版](ja/DESIGN.md)
 
@@ -15,7 +15,7 @@ When AI writes ML code in Python, it spends tokens and time on these things:
 - choosing among many ways to write the same thing, so its output varies;
 - handling failures that arrive as exceptions, so the signature does not show what can go wrong.
 
-Aileron replaces all of this with **a compiler that answers before anything runs, briefly and precisely**.
+Aleron replaces all of this with **a compiler that answers before anything runs, briefly and precisely**.
 
 ## 2. What changed
 
@@ -60,7 +60,7 @@ An ML run takes minutes or hours. An immediate answer from the compiler is the m
 an agent.
 
 ### P3. Side effects are in the signature
-```aileron
+```aleron
 fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float uses {io, train}
 ```
 
@@ -73,11 +73,11 @@ fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float u
 
 - **Randomness is not an effect.** Every function that uses randomness takes a required `seed` argument instead.
   Such functions stay pure, and every run reproduces.
-- Effects propagate to callers. The effects of `main` (shown by `aileron sig`) say **what the whole program can
+- Effects propagate to callers. The effects of `main` (shown by `aleron sig`) say **what the whole program can
   do, down to the hosts it can contact**.
 
 ### P4. Failures are values (no exceptions, no null)
-```aileron
+```aleron
 match fetch() {
   ok(body) => print(body)
   err(e) => print("failed:", e)
@@ -97,12 +97,12 @@ Agents' output varies less, and diffs are easier to read.
 
 ### P6. Diagnostics are an API
 ```
-mlp.ail:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
+mlp.ale:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
   expected: [..., 21632]
   got:      [B, 32, 26, 26]
   fix:      insert `flatten` before `m.fc`:  ... |> flatten |> m.fc
 ```
-- Codes are fixed (`E0301` is always a shape mismatch); `aileron explain E0301` explains one.
+- Codes are fixed (`E0301` is always a shape mismatch); `aleron explain E0301` explains one.
 - `--json` prints the same diagnostics for machines.
 - Where possible a **concrete fix** is given, which an agent can apply without guessing.
 - Messages are in English: fewer tokens, and every model reads them reliably.
@@ -112,7 +112,7 @@ mlp.ail:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
 - Access to an undeclared host is rejected when the program is compiled if the URL is a literal, and at run time
   if the URL is built at run time.
 - When an agent runs code on its own, what the code can do is visible in the code, and can be limited.
-- `aileron from-python` follows the same idea: it runs safety checks (`aileron/pysafe.py`, E07xx) **before any part
+- `aleron from-python` follows the same idea: it runs safety checks (`aleron/pysafe.py`, E07xx) **before any part
   of a Python program runs**. Code written by AI can be steered by a prompt injection, or by a careless fix, into
   sending secrets out, running shell commands, or loading code from data. A program stopped by these checks is
   neither translated nor run by the probe that learns its data's shapes.
@@ -125,29 +125,29 @@ mlp.ail:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
     solutions and 253 drafts.
 
 ### P8. Readable from signatures alone
-`aileron sig` prints only the interface, without implementations, along with each model's parameter count. An
-agent reads `aileron sig` first and opens only the implementations it needs.
+`aleron sig` prints only the interface, without implementations, along with each model's parameter count. An
+agent reads `aleron sig` first and opens only the implementations it needs.
 
 ### P9. Ride the existing ecosystem (checking and running are separate)
-Aileron compiles to Python. Generated code calls the backend through `aileron.runtime`.
-- The Aileron compiler checks.
+Aleron compiles to Python. Generated code calls the backend through `aleron.runtime`.
+- The Aleron compiler checks.
 - A backend runs:
   - `torch`: PyTorch (CPU / GPU, autograd, optimizers);
-  - `numpy`: a small bundled autograd that implements only Aileron's builtins and layers, with gradients tested
+  - `numpy`: a small bundled autograd that implements only Aleron's builtins and layers, with gradients tested
     against numerical differentiation;
-  - by default torch if it can be imported, otherwise numpy; `AILERON_BACKEND=torch|numpy` fixes the choice.
+  - by default torch if it can be imported, otherwise numpy; `ALERON_BACKEND=torch|numpy` fixes the choice.
 - The language's meaning does not depend on the backend: either one gives the same checking guarantees.
 - The generated `.py` is readable, for debugging and for working with existing code.
 - **Python functions can be called with types**:
-  `extern "lib.py" { fn f(x: Tensor[f32, N, 4]) -> Tensor[f32, N] uses {} }`. This is the way out when Aileron
+  `extern "lib.py" { fn f(x: Tensor[f32, N, 4]) -> Tensor[f32, N] uses {} }`. This is the way out when Aleron
   lacks something (reading text or images).
   - The checker parses the Python file without running it, and checks that each function exists and takes the
     declared number of arguments.
   - At run time, the values Python returns are checked against the declared types (rank, each dimension, dtype
-    kind) before Aileron uses them. The boundary is guaranteed, so static checks beyond it still hold.
+    kind) before Aleron uses them. The boundary is guaranteed, so static checks beyond it still hold.
   - Effects inside Python cannot be inferred, so `uses` is required (`uses {}` for pure computation). The
-    declaration is trusted, and `aileron sig` marks such functions as unchecked Python.
-  - Gradients do not pass through Python: models live in Aileron; Python prepares data and evaluates.
+    declaration is trusted, and `aleron sig` marks such functions as unchecked Python.
+  - Gradients do not pass through Python: models live in Aleron; Python prepares data and evaluates.
 - `save_model(m, "m.npz")` and `load_model(MLP, "m.npz")` save and load weights in the names and layout of
   PyTorch's `state_dict` (a Linear weight is `[out, in]`). Either backend reads what the other wrote, and
   PyTorch can use the file directly. Loading compares each name and shape, and returns `err` naming the weight
@@ -176,7 +176,7 @@ A dimension is an integer, a symbol (`B`, `N`), a constant (`SIDE` from `const S
 them (`T*D`, `H+2`, `SIDE / 2`, where `/` must divide exactly). Symbols in a signature are **bound to concrete
 values at each call** and carried into the return type.
 
-```aileron
+```aleron
 fn forward(m: MLP, x: Tensor[f32, B, 784]) -> Tensor[f32, B, 10]
 // forward(m, randn([32, 784], seed=0)) has type Tensor[f32, 32, 10]
 ```
@@ -184,7 +184,7 @@ fn forward(m: MLP, x: Tensor[f32, B, 784]) -> Tensor[f32, B, 10]
 Inside a function, symbols from parameter shapes can be used as `Int` values (`zeros([B, 10])`).
 
 ### 4.2 Models
-```aileron
+```aleron
 model CNN {
   conv1: Conv2d(1 -> 16, k=3, pad=1)
   pool:  MaxPool2d(2)
@@ -205,7 +205,7 @@ model CNN {
   models.
 
 ### 4.3 Functions and control flow
-```aileron
+```aleron
 fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float uses {io, train} {
   let opt = adam(m, lr=0.01)
   var last = 0.0
@@ -223,7 +223,7 @@ fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float u
 - `x |> f(a)` means `f(x, a)`. A line starting with `|>` continues the previous line.
 
 ### 4.4 External APIs
-```aileron
+```aleron
 api Meteo at "https://api.open-meteo.com" {
   get forecast(latitude: Float, longitude: Float, current: Str) -> Result[Str, Str] = "/v1/forecast"
 }
@@ -271,7 +271,7 @@ api Meteo at "https://api.open-meteo.com" {
 | E0706 | (`from-python`) hides what it calls: computed `getattr`, internals such as `__subclasses__`, `globals()`, `vars()`, `sys.modules` |
 | X0001 | (`from-python`) a construct the translator cannot read yet |
 
-E06xx are **data-flow checks** (`aileron/flow.py`), run after type checking. They target bugs where types and
+E06xx are **data-flow checks** (`aleron/flow.py`), run after type checking. They target bugs where types and
 shapes are right, the program runs, and only the result is wrong.
 - Each value carries which test data it depends on, whether it is a statistic of test data, whether it is a
   probability, and its row order (the `randperm`s applied to it).
@@ -291,28 +291,28 @@ shapes are right, the program runs, and only the result is wrong.
 
 | Command | What it does |
 |---|---|
-| `aileron from-python FILE [--json] [--allow-net HOST]` | check a PyTorch program, reporting at its own lines (the program is not run) |
-| `aileron check FILE [--json]` | check an Aileron program (not run) |
-| `aileron sig FILE [--json]` | print the interface: models, functions, APIs, parameter counts |
-| `aileron build FILE [-o OUT]` | generate Python (PyTorch) |
-| `aileron run FILE` | check, generate, and run `main` |
-| `aileron explain CODE` | explain a diagnostic code |
-| `aileron builtins` | list builtin functions and layers |
-| `aileron guide [TOPIC]` | the one-page language reference for AI agents (shipped in the package) |
+| `aleron from-python FILE [--json] [--allow-net HOST]` | check a PyTorch program, reporting at its own lines (the program is not run) |
+| `aleron check FILE [--json]` | check an Aleron program (not run) |
+| `aleron sig FILE [--json]` | print the interface: models, functions, APIs, parameter counts |
+| `aleron build FILE [-o OUT]` | generate Python (PyTorch) |
+| `aleron run FILE` | check, generate, and run `main` |
+| `aleron explain CODE` | explain a diagnostic code |
+| `aleron builtins` | list builtin functions and layers |
+| `aleron guide [TOPIC]` | the one-page language reference for AI agents (shipped in the package) |
 
-Every command also runs as `python -m aileron <command>`.
+Every command also runs as `python -m aleron <command>`.
 
-Run-time errors of `aileron run` are reported not as Python tracebacks but in a few lines: the `.ail` line, the
+Run-time errors of `aleron run` are reported not as Python tracebacks but in a few lines: the `.ale` line, the
 source line, the call path and a hint (each generated line carries a `# @L<line>` marker). Training stops at the
 `step` whose loss becomes nan or inf, instead of continuing for hours.
 
-An agent's typical loop: `aileron sig` for the overview → write → `aileron check --json` → apply the `fix` →
-`aileron run`.
+An agent's typical loop: `aleron sig` for the overview → write → `aleron check --json` → apply the `fix` →
+`aleron run`.
 
 ## 7. Implementation
 
 ```
-aileron/
+aleron/
   lexer.py         tokens (newlines are significant except inside brackets)
   parser.py        syntax (pipes become calls here)
   ast.py           syntax tree
@@ -320,13 +320,13 @@ aileron/
   types.py         types
   checker.py       types, shapes, dtypes, effects, exhaustiveness
   flow.py          data-flow checks (test leakage, row order, softmax twice, early stopping on training data)
-  builtins.py      builtin functions and layers (the source of `aileron builtins`)
+  builtins.py      builtin functions and layers (the source of `aleron builtins`)
   codegen.py       compilation to Python
   runtime.py       the runtime of generated code (backend choice, Result, capability checks, printing)
   backend_torch.py PyTorch backend
   backend_numpy.py numpy backend (its own autograd)
   plan.py          chooses the backend from the estimated amount of computation
-  frompy.py        PyTorch -> Aileron translation for `from-python`
+  frompy.py        PyTorch -> Aleron translation for `from-python`
   pyspec.py        rewrites of Python before translation (inlining callbacks, splitting tuples, ...)
   pyprep.py        data preparation that stays Python (`extern`), and the probe that learns its shapes
   pycheck.py       checks of the Python program itself (train/eval modes)
@@ -351,7 +351,7 @@ aileron/
 Done (details in the Japanese version): row slices, `take`, `randperm`, `read_csv`; tuples; named run-time sizes;
 axes named by dimension; `copy(m)` snapshots; automatic train/eval mode; multiple files with `use`; indexing and
 slicing of any dimension; `const`; `concat`; string interpolation; `shuffle`, `std`; `batches(...)` minibatch
-loops; omitted types and inferred effects; automatic backend choice; `aileron guide`; `save_model` /
+loops; omitted types and inferred effects; automatic backend choice; `aleron guide`; `save_model` /
 `load_model`; `extern`; W0503; `List[T]`; safety checks for Python programs.
 
 Next:

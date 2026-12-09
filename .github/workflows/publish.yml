@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/aileron-lang
+      url: https://pypi.org/p/aleron
     permissions:
       id-token: write
     steps:

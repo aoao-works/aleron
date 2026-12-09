@@ -1,6 +1,6 @@
-"""Specialize Python functions on their optional (None-default) parameters, before translation to Aileron.
+"""Specialize Python functions on their optional (None-default) parameters, before translation to Aleron.
 
-Aileron has no null. A parameter `eval_x=None` that some calls pass and others leave out becomes two functions:
+Aleron has no null. A parameter `eval_x=None` that some calls pass and others leave out becomes two functions:
 one with the parameter (where `eval_x is not None` is True) and one without it (where it is False), and each
 call names the one it needs. `if` / conditional expressions whose test becomes a constant keep one branch.
 """
@@ -344,7 +344,7 @@ class _Inline(ast.NodeTransformer):
 
 def drop_path_helpers(tree: ast.Module) -> list:
     """A helper that only finds a file (`def find_file(name): ... os.path.join(d, name) ... return p`) is the file
-    name itself in Aileron (read_csv opens it relative to where the program runs)."""
+    name itself in Aleron (read_csv opens it relative to where the program runs)."""
     helpers = []
     for d in list(tree.body):
         if not (isinstance(d, ast.FunctionDef) and len(d.args.args) == 1 and not d.args.defaults):
@@ -701,7 +701,7 @@ def unroll_file_dicts(tree: ast.Module) -> list:
 
 
 class _Exists(ast.NodeTransformer):
-    """os.path.exists(p) / os.path.isfile(p) -> True: Aileron stops with `error: cannot read <p>: ...` itself when
+    """os.path.exists(p) / os.path.isfile(p) -> True: Aleron stops with `error: cannot read <p>: ...` itself when
     the file is missing."""
     def __init__(self):
         self.n = 0
@@ -758,7 +758,7 @@ def _own_nodes(fn: ast.FunctionDef):
 
 
 def unpack_tuple_indexes(tree: ast.Module) -> list:
-    """`d = load(p)` (load returns a pair) used only as d[0] / d[1] -> `d_0, d_1 = load(p)`: Aileron takes a tuple
+    """`d = load(p)` (load returns a pair) used only as d[0] / d[1] -> `d_0, d_1 = load(p)`: Aleron takes a tuple
     apart with `let (a, b) = ...` and has no t[0]. The size of the tuple comes from a tuple literal, from a function
     of the program whose every return is a tuple of that size, or from another such name (`d = result`)."""
     arity = {}
@@ -862,7 +862,7 @@ def _none_test(c, x: str):
 def split_tuple_vars(tree: ast.Module) -> list:
     """A running best kept as one tuple, `best = (acc, lr, e, copy.deepcopy(m))` (or starting as `best = None`, or
     with None slots `(-1.0, None, None, None)`), read as best[0], taken apart (`acc, lr, e, m = best`) or tested with
-    `best is None` -> one variable per slot (best_0 ... best_3), and a flag best__set when it starts as None. Aileron has
+    `best is None` -> one variable per slot (best_0 ... best_3), and a flag best__set when it starts as None. Aleron has
     no t[0] and no null; each slot then starts like any `x = None` that is set later."""
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
         a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)}
@@ -1054,7 +1054,7 @@ def _callback(cb, outer: ast.FunctionDef):
 
 def inline_callbacks(tree: ast.Module) -> list:
     """train(x, y, lr, 40, on_epoch=record) with `def record(model, epoch): history.append(acc(model, xv, yv))`
-    nested in the caller, or eval_fn=lambda m: accuracy(m, x_va, y_va): Aileron has no function values, so each such
+    nested in the caller, or eval_fn=lambda m: accuracy(m, x_va, y_va): Aleron has no function values, so each such
     call gets its own copy of the function (train_cb1) with the callback's body where the function calls it. The
     callback's free variables become parameters of the copy (passed by keyword). A list the callback appends to is
     a list of the copy, returned with its result; the caller appends the returned items to its own list."""
@@ -1268,7 +1268,7 @@ def _validation(b) -> bool:
 
 def drop_file_handlers(tree: ast.Module) -> int:
     """`try: d = np.loadtxt(p) except OSError: <anything>` -> `d = np.loadtxt(p)`: the handler only runs when a
-    file cannot be read, and Aileron then stops itself with `error: cannot read <p>: <reason>` (exit 1). Afterwards a
+    file cannot be read, and Aleron then stops itself with `error: cannot read <p>: <reason>` (exit 1). Afterwards a
     name that only ever holds a loaded array (or the result of a function that only returns one) is never None:
     `x is None` folds to False."""
     count = 0
@@ -1368,7 +1368,7 @@ def drop_file_handlers(tree: ast.Module) -> int:
 
 
 def inline_str_consts(tree: ast.Module) -> list:
-    """Module-level `TRAIN = "train.csv"` never assigned again: every read becomes the string itself (Aileron has
+    """Module-level `TRAIN = "train.csv"` never assigned again: every read becomes the string itself (Aleron has
     constants for numbers; a file name is only ever passed to a reader)."""
     stores: dict = {}
     for n in ast.walk(tree):

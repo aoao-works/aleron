@@ -1,7 +1,7 @@
-"""Dev-set check for `aileron from-python`: translate every Python solution in bench/, check, run and grade it.
+"""Dev-set check for `aleron from-python`: translate every Python solution in bench/, check, run and grade it.
 
 usage: python bench/frompy_eval.py [--run] [--task T] [--only-agents]
-Counts how far each file gets: translate error (X0001, with the reason) / check error (Aileron codes) / ran and
+Counts how far each file gets: translate error (X0001, with the reason) / check error (Aleron codes) / ran and
 graded. Python solutions written by agents are the realistic input; references are written by hand.
 """
 from __future__ import annotations
@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "bench"))
 from attempt import DATA_DIR, DATA_TASKS, grade  # noqa: E402
-from aileron.compiler import analyze  # noqa: E402
-from aileron.frompy import Unsupported, translate_files  # noqa: E402
+from aleron.compiler import analyze  # noqa: E402
+from aleron.frompy import Unsupported, translate_files  # noqa: E402
 
 PY = sys.executable
 
@@ -56,7 +56,7 @@ def main():
             reasons[u.msg[:70]] += 1
             print(f"{rel}:{u.line} X0001 {u.msg[:90]}")
             continue
-        k = work / "solution.ail"
+        k = work / "solution.ale"
         k.write_text(text, encoding="utf-8")
         for name, body in extra.items():
             (work / name).write_text(body, encoding="utf-8")
@@ -69,15 +69,15 @@ def main():
             reasons[f"{d.code} {d.msg[:60]}"] += 1
             print(f"{rel}:{lmap[d.line - 1] if d.line <= len(lmap) else d.line} {d.code} {d.msg[:90]}")
             continue
-        from aileron.pycheck import mode_checks
+        from aleron.pycheck import mode_checks
         warns = [d.code for d in r.diags] + [d.code for d in mode_checks(py.read_text(encoding="utf-8"))]
         if not run:
             res["checked"] += 1
             print(f"{rel}: ok {' '.join(warns)}")
             continue
-        p = subprocess.run([PY, "-m", "aileron", "run", str(k)], cwd=work, capture_output=True, text=True,
+        p = subprocess.run([PY, "-m", "aleron", "run", str(k)], cwd=work, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=600,
-                           env={**__import__("os").environ, "PYTHONPATH": str(ROOT), "AILERON_BACKEND": "torch"})
+                           env={**__import__("os").environ, "PYTHONPATH": str(ROOT), "ALERON_BACKEND": "torch"})
         if p.returncode != 0:
             res["runtime"] += 1
             last = (p.stderr.strip().splitlines() or ["?"])[-1]

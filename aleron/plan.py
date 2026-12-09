@@ -1,4 +1,4 @@
-"""Choose a backend for `aileron run` from a static estimate of the work.
+"""Choose a backend for `aleron run` from a static estimate of the work.
 
 numpy starts in ~0.1 s, torch in ~1.5 s (import), but torch computes much faster. For a small program the
 start-up dominates, so numpy finishes first; for a large one torch does. The estimate:

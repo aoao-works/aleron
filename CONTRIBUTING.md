@@ -1,10 +1,10 @@
 # Contributing
 
-Thank you for looking at Aileron. The project is young, and outside feedback is what it needs most.
+Thank you for looking at Aleron. The project is young, and outside feedback is what it needs most.
 
 ## What helps most
 
-1. **Run `aileron from-python` on real PyTorch code** and open an issue with what happened:
+1. **Run `aleron from-python` on real PyTorch code** and open an issue with what happened:
    - a **false positive**: a warning or error on code that is correct;
    - a **missed bug**: a mistake in shapes, data handling or ML method that it did not report;
    - an **X0001**: a construct it cannot read yet. Please include a minimal snippet.
@@ -16,8 +16,8 @@ Thank you for looking at Aileron. The project is young, and outside feedback is 
 ## Development
 
 ```sh
-git clone https://github.com/aoao-works/aileron
-cd aileron
+git clone https://github.com/aoao-works/aleron
+cd aleron
 python -m venv .venv
 .venv/bin/python -m pip install -e ".[torch,test]"     # Windows: .venv\Scripts\python
 .venv/bin/python -m pytest -q

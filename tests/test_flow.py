@@ -1,10 +1,10 @@
-"""Data-flow checks (aileron/flow.py): bugs that type-check and run but give wrong results."""
+"""Data-flow checks (aleron/flow.py): bugs that type-check and run but give wrong results."""
 from pathlib import Path
 
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 ROOT = Path(__file__).resolve().parent.parent
-TABULAR = (ROOT / "bench" / "reference" / "aileron" / "tabular.ail").read_text(encoding="utf-8")
+TABULAR = (ROOT / "bench" / "reference" / "aleron" / "tabular.ale").read_text(encoding="utf-8")
 STEP = "tot = tot + step(opt, cross_entropy(forward(m, xs[i*bs..(i+1)*bs]), ys[i*bs..(i+1)*bs]))"
 PRINT_EPOCH = '          print("epoch=" + str(e) + " loss=" + str(tot / float(n / bs)))\n'
 
@@ -112,7 +112,7 @@ fn main() uses {io, train} {
 
 
 def test_evaluation_calls_run_without_autograd_and_dropout(capsys):
-    from aileron.compiler import build
+    from aleron.compiler import build
     code, r = build(DROPOUT)
     assert r.ok
     assert "loss = _rt.b_cross_entropy(logits=forward(m, x), target=y)" in code      # training: autograd, dropout on
@@ -121,7 +121,7 @@ def test_evaluation_calls_run_without_autograd_and_dropout(capsys):
         import os
         import subprocess
         import sys
-        env = dict(os.environ, AILERON_BACKEND=backend, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout
         assert out.startswith("same 0 acc "), (backend, out)
         assert float(out.split()[-1]) > 0.9, (backend, out)
@@ -134,7 +134,7 @@ def test_dropout_needs_a_probability():
     assert codes("model M { fc: Linear(0.5 -> 3) }") == ["E0201"]
 
 
-HOLDOUT = (ROOT / "bench" / "reference" / "aileron" / "holdout.ail").read_text(encoding="utf-8")
+HOLDOUT = (ROOT / "bench" / "reference" / "aleron" / "holdout.ale").read_text(encoding="utf-8")
 DECIDE = "let acc = accuracy(forward(m, xv), yv)"
 
 
@@ -167,13 +167,13 @@ def test_split_by_take_and_index_slices_is_fine():
 
 
 def test_python_spellings_slices_and_methods():
-    from aileron.compiler import analyze
+    from aleron.compiler import analyze
     src = ('fn main() {\n  let d = randn([100, 11], seed=0)\n  let tr = d[:80]\n  let va = d[80:]\n'
            '  let x = tr[:, 0:10]\n  let mu = x.mean(dim=0)\n'
            '  let z = randn([8, 4, 32], seed=0).reshape([-1, 2, 16]).transpose(1, 2)\n'
            '  let a: Tensor[f32, 20, 11] = va\n  let b: Tensor[f32, 10] = mu\n  let c: Tensor[f32, 32, 16, 2] = z\n'
            '  print("{shape(a)} {shape(b)} {shape(c)} {x.std(dim=0).sum().item()}")\n}\n')
-    r = analyze(src, "t.ail")
+    r = analyze(src, "t.ale")
     assert [d.code for d in r.diags] == [], [d.to_text("t") for d in r.diags]
 
 
@@ -183,20 +183,20 @@ def test_copy_snapshots_a_model():
     src = src.replace('str(test_at_best)', 'str(accuracy(forward(best_m, xt), yt))')
     assert codes(src) == []
     assert "E0201" in codes(src.replace("var best_m = copy(m)", "var best_m = copy(xn)"))
-    from aileron.compiler import build
+    from aleron.compiler import build
     import os
     import subprocess
     import sys
     code, r = build(src)
     assert r.ok
     for backend in ("torch", "numpy"):
-        env = dict(os.environ, AILERON_BACKEND=backend, PYTHONPATH=str(ROOT))
+        env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
                              cwd=ROOT / "bench" / "data" / "holdout").stdout
         assert "test_acc=0.955" in out, (backend, out)
 
 
-FULL = (ROOT / "bench" / "reference" / "aileron" / "full.ail").read_text(encoding="utf-8")
+FULL = (ROOT / "bench" / "reference" / "aleron" / "full.ale").read_text(encoding="utf-8")
 REPORT = 'print("test_acc=" + str(test_at_best))'
 
 

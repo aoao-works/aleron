@@ -32,7 +32,7 @@ ALL = {m[0]: m for m in inject.MUTATIONS + inject.DATA_MUTATIONS}
 
 
 def ref_times() -> dict:
-    env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", AILERON_BACKEND="torch", PYTHONPATH=str(ROOT))
+    env = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch", PYTHONPATH=str(ROOT))
     out = {}
     for task in sorted({ALL[b][1] for b in BUGS}):
         for lang in ("py", "kata"):
@@ -41,7 +41,7 @@ def ref_times() -> dict:
                 for c in (ROOT / "bench" / "data" / attempt.DATA_DIR.get(task, task)).glob("*.csv"):
                     shutil.copy(c, d / c.name)
             src = attempt.reference(lang, task)
-            cmd = [sys.executable, "-m", "aileron", "run", str(src)] if lang == "kata" else [sys.executable, str(src)]
+            cmd = [sys.executable, "-m", "aleron", "run", str(src)] if lang == "kata" else [sys.executable, str(src)]
             t = time.time()
             subprocess.run(cmd, cwd=d, env=env, capture_output=True)
             out[f"{lang}/{task}"] = round(time.time() - t, 2)

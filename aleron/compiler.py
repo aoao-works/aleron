@@ -9,7 +9,7 @@ from . import flow
 from .checker import Checker
 from .codegen import generate
 from . import diagnostics
-from .diagnostics import LINE_OFFSET, Diag, AileronError
+from .diagnostics import LINE_OFFSET, Diag, AleronError
 from .lexer import lex
 from .parser import parse
 
@@ -40,7 +40,7 @@ def load(src: str, path: str | None) -> tuple[A.Program | None, list[Diag]]:
             for t in toks:
                 t.line += k * LINE_OFFSET
             prog = parse(toks)
-        except AileronError as e:
+        except AleronError as e:
             diags.append(e.diag)
             return False
         for it in prog.items:

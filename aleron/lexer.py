@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .diagnostics import Diag, AileronError
+from .diagnostics import Diag, AleronError
 
 KEYWORDS = {
     "fn", "let", "var", "const", "model", "api", "extern", "use", "uses", "if", "else", "for", "in",
@@ -46,7 +46,7 @@ def lex(src: str) -> list[Tok]:
     i, line, col, depth, n = 0, 1, 1, 0, len(src)
 
     def fail(msg: str) -> None:
-        raise AileronError(Diag("E0001", msg, line, col))
+        raise AleronError(Diag("E0001", msg, line, col))
 
     while i < n:
         c = src[i]

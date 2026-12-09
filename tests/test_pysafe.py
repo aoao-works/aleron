@@ -1,4 +1,4 @@
-"""The safety checks of `aileron from-python`: what an injected or careless program must not do, and what ML
+"""The safety checks of `aleron from-python`: what an injected or careless program must not do, and what ML
 programs do every day that must stay allowed."""
 import os
 import subprocess
@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from aileron.pysafe import safety_checks
+from aleron.pysafe import safety_checks
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -96,9 +96,9 @@ def test_from_python_stops_before_running_anything(tmp_path):
     p = tmp_path / "evil.py"
     p.write_text("import os\nopen('pwned.txt', 'w').write(os.environ.get('HOME', ''))\n"
                  "import torch\nx = torch.zeros(3)\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", str(p)], cwd=ROOT,
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", str(p)], cwd=ROOT,
                        capture_output=True, text=True)
     assert r.returncode == 1
     assert "E0704" in r.stdout
     assert not (tmp_path / "pwned.txt").exists()
-    assert not (tmp_path / "evil.ail").exists()
+    assert not (tmp_path / "evil.ale").exists()

@@ -1,11 +1,11 @@
-"""extern "lib.py" { fn ... }: Python functions with Aileron types, checked statically on the Aileron side and at
+"""extern "lib.py" { fn ... }: Python functions with Aleron types, checked statically on the Aleron side and at
 run time on the boundary."""
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,7 +30,7 @@ def fail(path):
 
 def setup(tmp_path, src):
     (tmp_path / "lib.py").write_text(LIB, encoding="utf-8")
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     f.write_text(src, encoding="utf-8")
     return f
 
@@ -42,8 +42,8 @@ def check(tmp_path, src):
 
 def run(tmp_path, src, backend="numpy"):
     f = setup(tmp_path, src)
-    env = dict(os.environ, AILERON_BACKEND=backend, PYTHONPATH=str(ROOT))
-    return subprocess.run([sys.executable, "-m", "aileron", "run", str(f)], capture_output=True, text=True, env=env,
+    env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
+    return subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env,
                           cwd=tmp_path)
 
 
@@ -119,7 +119,7 @@ fn main() {
 }
 '''
     (tmp_path / "lib.py").write_text(LIB + "\ndef load(path):\n    pass\n", encoding="utf-8")
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     f.write_text(src, encoding="utf-8")
     assert "E0601" in [d.code for d in analyze(src, str(f)).diags]
 
@@ -150,7 +150,7 @@ fn main() {{
 }}
 '''
     (tmp_path / "lib.py").write_text(LIB + "\ndef load(path):\n    pass\n\ndef stats(path):\n    pass\n", encoding="utf-8")
-    f = tmp_path / "p.ail"
+    f = tmp_path / "p.ale"
     for decide_on, want in (("xv", []), ("x", ["W0605"])):
         f.write_text(src(decide_on), encoding="utf-8")
         got = [d.code for d in analyze(src(decide_on), str(f)).diags if d.code != "W0108"]

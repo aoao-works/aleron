@@ -1,4 +1,4 @@
-// Python makes the data (text -> token ids); Aileron checks shapes, trains, saves and reloads the model.
+// Python makes the data (text -> token ids); Aleron checks shapes, trains, saves and reloads the model.
 const LEN = 8
 const VOCAB = 25
 

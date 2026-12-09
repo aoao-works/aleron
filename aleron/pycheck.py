@@ -1,6 +1,6 @@
-"""Checks on the Python program itself, for what the Aileron translation does not keep.
+"""Checks on the Python program itself, for what the Aleron translation does not keep.
 
-The translation drops `model.train()` / `model.eval()`: a Aileron program switches Dropout and BatchNorm off by
+The translation drops `model.train()` / `model.eval()`: a Aleron program switches Dropout and BatchNorm off by
 itself where a call never reaches a loss. When the Python program is what runs (checked PyTorch), its modes
 are its own, and two mistakes go unnoticed in Python:
 

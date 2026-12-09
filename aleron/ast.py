@@ -110,7 +110,7 @@ class ConstDef(Node):
 
 @dataclass(eq=False)
 class Use(Node):
-    path: str           # `use "lib.ail"`: the top-level items of another file (relative to this one)
+    path: str           # `use "lib.ale"`: the top-level items of another file (relative to this one)
 
 
 @dataclass(eq=False)

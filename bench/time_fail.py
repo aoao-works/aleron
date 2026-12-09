@@ -2,7 +2,7 @@
 
 usage: python bench/time_fail.py          writes bench/runs/fix_fail_times.json
 For each bug and language: seconds until the program fails (or finishes with a wrong result), the bug-free
-reference's run time, and the bare start-up time (import torch / aileron), so the fraction of the training that ran
+reference's run time, and the bare start-up time (import torch / aleron), so the fraction of the training that ran
 before the error appeared = (fail - startup) / (reference - startup).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ import attempt  # noqa: E402
 import make_fix  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", AILERON_BACKEND="torch", PYTHONPATH=str(ROOT))
+ENV = dict(os.environ, OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch", PYTHONPATH=str(ROOT))
 
 
 def timed(cmd, cwd) -> tuple[float, int]:
@@ -41,7 +41,7 @@ def workdir(task: str) -> Path:
 def main() -> None:
     py = sys.executable
     out = {"startup": {"py": timed([py, "-c", "import torch, numpy"], ROOT)[0],
-                       "kata": timed([py, "-c", "import torch, aileron.backend_torch"], ROOT)[0]}}
+                       "kata": timed([py, "-c", "import torch, aleron.backend_torch"], ROOT)[0]}}
     for bug in make_fix.BUGS:
         task = make_fix.ALL[bug][1]
         row = {"task": task}
@@ -50,13 +50,13 @@ def main() -> None:
             ref = attempt.reference(lang, task)
             d = workdir(task)
             if lang == "kata":
-                chk, rc = timed([py, "-m", "aileron", "check", str(src)], d)
+                chk, rc = timed([py, "-m", "aleron", "check", str(src)], d)
                 if rc != 0:
                     row[lang] = {"stage": "static", "fail": chk}
-                    row[lang + "_ref"] = timed([py, "-m", "aileron", "run", str(ref)], d)[0]
+                    row[lang + "_ref"] = timed([py, "-m", "aleron", "run", str(ref)], d)[0]
                     shutil.rmtree(d, ignore_errors=True)
                     continue
-                run = [py, "-m", "aileron", "run"]
+                run = [py, "-m", "aleron", "run"]
             else:
                 run = [py]
             t, rc = timed(run + [str(src)], d)

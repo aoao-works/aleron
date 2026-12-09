@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from aileron import backend_numpy as B
+from aleron import backend_numpy as B
 
 
 def param(shape, seed):
@@ -85,14 +85,14 @@ def test_layernorm_embedding_reshape():
 
 
 def test_training_is_deterministic():
-    from aileron.compiler import build
+    from aleron.compiler import build
 
-    with open("examples/mlp.ail", encoding="utf-8") as f:
+    with open("examples/mlp.ale", encoding="utf-8") as f:
         code, r = build(f.read())
     assert code is not None
     outs = []
     for _ in range(2):
-        ns: dict = {"__name__": "aileron_test"}
+        ns: dict = {"__name__": "aleron_test"}
         exec(compile(code, "mlp.py", "exec"), ns)
         rt = ns["_rt"]
         m = rt.new_model(ns["MLP"], seed=0)

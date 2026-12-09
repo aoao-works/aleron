@@ -1,6 +1,6 @@
 import pytest
 
-from aileron.compiler import analyze
+from aleron.compiler import analyze
 
 
 def codes(src: str) -> list[str]:
@@ -243,7 +243,7 @@ fn g(x: Tensor[f32, N, 4]) -> Tensor[f32, N, 4] {
     assert codes(src) == []
 
 
-@pytest.mark.parametrize("path", ["examples/mlp.ail", "examples/cnn.ail", "examples/api.ail"])
+@pytest.mark.parametrize("path", ["examples/mlp.ale", "examples/cnn.ale", "examples/api.ale"])
 def test_examples_check_clean(path):
     with open(path, encoding="utf-8") as f:
         assert codes(f.read()) == []
@@ -286,7 +286,7 @@ fn swap(h: Tensor[f32, B, T, D]) -> Tensor[f32, B, D, T] { transpose(h, T, D) }
 fn ids(h: Tensor[f32, B, C]) -> Tensor[i64, B] { argmax(h, dim=C) }
 """
     assert codes(src) == []
-    from aileron.compiler import build
+    from aleron.compiler import build
     code, _ = build(src)
     assert "b_mean(x=h, dim=1)" in code and "b_softmax(x=h, dim=1)" in code
     assert "b_transpose(x=h, a=1, b=2)" in code and "b_argmax(x=h, dim=1)" in code
@@ -318,7 +318,7 @@ fn main() -> Result[Unit, Str] uses {io, fs} {
 
 def test_tuples_return_and_destructure():
     assert codes(TUPLES) == []
-    from aileron.compiler import build
+    from aleron.compiler import build
     code, _ = build(TUPLES)
     assert "x, y = _rt.try_(load('train.csv'))" in code
     assert "return (_rt.b_cols(" in code
@@ -385,7 +385,7 @@ fn main() -> Result[Unit, Str] uses {io, fs} {
 
 
 def test_int_parameter_as_a_return_dim():
-    from aileron.compiler import analyze
+    from aleron.compiler import analyze
     assert [d.code for d in analyze(INT_DIMS).diags] == []
     bad = INT_DIMS.replace("Tensor[f32, 10, 20] = first(u, 10)", "Tensor[f32, 11, 20] = first(u, 10)")
     assert [d.code for d in analyze(bad).diags] == ["E0201"]
@@ -539,17 +539,17 @@ def test_tuple_index_suggests_destructuring():
 
 
 def test_check_output_names_the_guide_topic(capsys):
-    from aileron.cli import _report
+    from aleron.cli import _report
     src = 'fn main() {\n  let n: Int = 2.0\n  print("{n}")\n}\n'
-    _report(analyze(src, "t.ail"), "t.ail", False)
+    _report(analyze(src, "t.ale"), "t.ale", False)
     out = capsys.readouterr().out
-    assert out.strip().splitlines()[-1] == "more, only if a fix is unclear: aileron guide types"
+    assert out.strip().splitlines()[-1] == "more, only if a fix is unclear: aleron guide types"
 
 
 def test_guide_example_checks_clean():
     from pathlib import Path
-    s = (Path(__file__).resolve().parent.parent / "aileron" / "GUIDE.md").read_text(encoding="utf-8")
-    a = s.index("```aileron") + len("```aileron")
+    s = (Path(__file__).resolve().parent.parent / "aleron" / "GUIDE.md").read_text(encoding="utf-8")
+    a = s.index("```aleron") + len("```aleron")
     assert codes(s[a:s.index("```", a)]) == []
 
 

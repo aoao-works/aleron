@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import torch
 
-from aileron import backend_numpy as B
+from aleron import backend_numpy as B
 
 rng = np.random.default_rng(0)
 
@@ -41,7 +41,7 @@ def test_maxpool_matches_torch_including_ties(shape, k):
 
 @pytest.mark.parametrize("dim", [None, 0, 1])
 def test_std_matches_torch(dim):
-    from aileron import backend_torch as T
+    from aleron import backend_torch as T
     a = rng.standard_normal((5, 4)).astype(np.float32)
     out = B.b_std(B.Tensor(a, requires_grad=True), dim)
     g = rng.standard_normal(out.shape).astype(np.float32)

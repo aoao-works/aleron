@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from . import ast as A
 from .ast import pos
-from .diagnostics import Diag, AileronError
+from .diagnostics import Diag, AleronError
 from .lexer import Tok, describe, lex
 
 CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
@@ -46,7 +46,7 @@ class Parser:
 
     def fail(self, msg: str, tok: Tok | None = None, fix: str | None = None):
         tok = tok or self.peek()
-        raise AileronError(Diag("E0001", f"{msg}, found {describe(tok)}", tok.line, tok.col, fix=fix))
+        raise AleronError(Diag("E0001", f"{msg}, found {describe(tok)}", tok.line, tok.col, fix=fix))
 
     def expect_op(self, v: str, fix: str | None = None) -> Tok:
         if not self.at_op(v):
@@ -92,7 +92,7 @@ class Parser:
                 kw = self.next()
                 t = self.peek()
                 if t.kind != "str":
-                    self.fail('expected a file path after `use`: use "lib.ail"')
+                    self.fail('expected a file path after `use`: use "lib.ale"')
                 self.next()
                 items.append(A.Use(t.val, line=kw.line, col=kw.col))
             else:
@@ -116,7 +116,7 @@ class Parser:
             if self.at_kw("fn"):
                 fn = self.parse_fn()
                 if not fn.params or fn.params[0].name != "self":
-                    raise AileronError(Diag("E0001", f"`{fn.name}` is inside model `{name}`, so it takes `self` first",
+                    raise AleronError(Diag("E0001", f"`{fn.name}` is inside model `{name}`, so it takes `self` first",
                                          fn.line, fn.col, fix=f"fn {fn.name}(self, ...) {{ ... }}"))
                 fn.name = f"{name}.{fn.name}"
                 methods.append(fn)

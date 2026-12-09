@@ -1,4 +1,4 @@
-"""`aileron from-python`: checked PyTorch is translated to Aileron, then checked like Aileron."""
+"""`aleron from-python`: checked PyTorch is translated to Aleron, then checked like Aleron."""
 import subprocess
 import sys
 from pathlib import Path
@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aileron.compiler import analyze
-from aileron.frompy import Unsupported, translate
+from aleron.compiler import analyze
+from aleron.frompy import Unsupported, translate
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -44,18 +44,18 @@ if __name__ == "__main__":
 '''
 
 
-def errors(aileron):
-    return [d for d in analyze(aileron).diags if d.code.startswith("E")]
+def errors(aleron):
+    return [d for d in analyze(aleron).diags if d.code.startswith("E")]
 
 
 def test_translates_training_idioms():
-    aileron, lmap, _ = translate(TRAIN)
-    assert "model MLP" in aileron
-    assert "step(opt, " in aileron
-    assert "accuracy(" in aileron
-    assert "zero_grad" not in aileron and "backward" not in aileron
-    assert errors(aileron) == []
-    assert len(lmap) == len(aileron.splitlines())
+    aleron, lmap, _ = translate(TRAIN)
+    assert "model MLP" in aleron
+    assert "step(opt, " in aleron
+    assert "accuracy(" in aleron
+    assert "zero_grad" not in aleron and "backward" not in aleron
+    assert errors(aleron) == []
+    assert len(lmap) == len(aleron.splitlines())
 
 
 def test_rebinding_becomes_ssa_or_var():
@@ -69,10 +69,10 @@ def main():
     print(f"{x.sum().item()} {t}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "let x2 = " in aileron
-    assert "var t = " in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "let x2 = " in aleron
+    assert "var t = " in aleron
+    assert errors(aleron) == []
 
 
 def test_unsupported_names_the_construct():
@@ -96,21 +96,21 @@ def test_state_dict_alias_is_rejected():
 
 def test_cli_maps_diagnostics_back_to_python(tmp_path):
     p = tmp_path / "bad.py"
-    # the loss is computed with a copy of the model: E0605 in Aileron, silent in PyTorch
+    # the loss is computed with a copy of the model: E0605 in Aleron, silent in PyTorch
     p.write_text(TRAIN.replace("loss = F.cross_entropy(model(x), y)",
                                "loss = F.cross_entropy(shadow(x), y)")
                       .replace("    opt = torch.optim", "    shadow = copy.deepcopy(model)\n    opt = torch.optim")
                       .replace("import torch\n", "import copy\nimport torch\n", 1))
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", str(p)],
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", str(p)],
                        capture_output=True, text=True, cwd=ROOT)
     assert r.returncode != 0
     assert "E0605" in r.stdout
-    assert "bad.py:" in r.stdout and "as aileron:" in r.stdout
+    assert "bad.py:" in r.stdout and "as aleron:" in r.stdout
 
 
 def test_cli_reference_solution_checks(tmp_path):
-    out = tmp_path / "vit.ail"
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", str(ROOT / "bench/reference/py/vit.py"),
+    out = tmp_path / "vit.ale"
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", str(ROOT / "bench/reference/py/vit.py"),
                         "-o", str(out)], capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stdout + r.stderr
     assert out.exists()
@@ -141,10 +141,10 @@ def main():
     print(f"{h.sum().item()}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "var h = " in aileron and "let h2 = " in aileron
-    assert "let _ = " not in aileron
-    diags = analyze(aileron).diags
+    aleron, _, _ = translate(src)
+    assert "var h = " in aleron and "let h2 = " in aleron
+    assert "let _ = " not in aleron
+    diags = analyze(aleron).diags
     assert [d.code for d in diags] == []
 
 
@@ -159,9 +159,9 @@ def main():
     print(f"{m(x).sum().item()}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert aileron.count("model Net") == 1
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert aleron.count("model Net") == 1
+    assert errors(aleron) == []
 
 
 def test_function_reads_script_variables():
@@ -173,9 +173,9 @@ def score(a):
     return model(a).sum().item()
 print(f"{score(x)}")
 '''
-    aileron, _, _ = translate(src)
-    assert "fn score(a, model_)" in aileron and "score(x, model_)" in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "fn score(a, model_)" in aleron and "score(x, model_)" in aleron
+    assert errors(aleron) == []
 
 
 def test_accuracy_variables_and_counts():
@@ -198,8 +198,8 @@ def main():
     print(f"{evaluate(m, x, y)} {acc(m, x, y)}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert [d.code for d in analyze(aileron).diags] == []
+    aleron, _, _ = translate(src)
+    assert [d.code for d in analyze(aleron).diags] == []
 
 
 def test_numpy_count_of_a_comparison():
@@ -217,9 +217,9 @@ def main():
     print(f"{a} {b}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "cast(pred == y, i64)" in aileron
-    assert [d.code for d in analyze(aileron).diags] == []
+    aleron, _, _ = translate(src)
+    assert "cast(pred == y, i64)" in aleron
+    assert [d.code for d in analyze(aleron).diags] == []
 
 
 def test_best_kept_as_a_tuple():
@@ -249,9 +249,9 @@ def main():
     print(f"{lr} {e} {lr2} {e2} {(m2(x).argmax(1) == y).float().mean().item()}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "best__set" in aileron and "best_0" in aileron and "top_3" in aileron
-    assert [d.code for d in analyze(aileron).diags] == []
+    aleron, _, _ = translate(src)
+    assert "best__set" in aleron and "best_0" in aleron and "top_3" in aleron
+    assert [d.code for d in analyze(aleron).diags] == []
 
 
 CALLBACKS = '''import torch
@@ -309,11 +309,11 @@ main()
 
 
 def test_callbacks_are_inlined_into_copies():
-    aileron, _, _ = translate(CALLBACKS)
+    aleron, _, _ = translate(CALLBACKS)
     import re
-    assert re.search(r"fn train_cb[0-9]+[(]", aileron) and re.search(r"fn fit_cb[0-9]+[(]", aileron)
-    assert "results = push(results, " in aileron
-    assert [d.code for d in analyze(aileron).diags] == []
+    assert re.search(r"fn train_cb[0-9]+[(]", aleron) and re.search(r"fn fit_cb[0-9]+[(]", aleron)
+    assert "results = push(results, " in aleron
+    assert [d.code for d in analyze(aleron).diags] == []
 
 
 def test_criterion_passed_to_a_function():
@@ -334,9 +334,9 @@ def main():
     print(f"{step_once(m, opt, crit, x, y)}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "cross_entropy(" in aileron
-    assert [d.code for d in analyze(aileron).diags] == []
+    aleron, _, _ = translate(src)
+    assert "cross_entropy(" in aleron
+    assert [d.code for d in analyze(aleron).diags] == []
 
 
 def test_open_csv_points_to_loadtxt():
@@ -381,7 +381,7 @@ for epoch in range(10):
 model.load_state_dict(best_state)
 print(f"acc={accuracy(model, x, y)}")
 ''')
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", str(p)], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", str(p)], capture_output=True, text=True, cwd=tmp_path)
     assert "W0605" in r.stdout, r.stdout + r.stderr
     assert "np.random.default_rng" in r.stdout
     assert "not ok: the W06xx warning above means the reported result cannot be trusted" in r.stdout, r.stdout
@@ -399,9 +399,9 @@ def main():
     print(f"{t}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "for lr in [0.03, 0.003]" in aileron and "for h in [8, 16]" in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "for lr in [0.03, 0.003]" in aleron and "for h in [8, 16]" in aleron
+    assert errors(aleron) == []
 
 
 def test_criterion_as_parameter_default():
@@ -416,9 +416,9 @@ def main():
     print(f"{loss_of(m, x, y).item()}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "cross_entropy(" in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "cross_entropy(" in aleron
+    assert errors(aleron) == []
 
 
 def test_running_lists_percent_format_round():
@@ -434,9 +434,9 @@ def main():
         print(f"mean={round(np.mean(losses), 3)}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "losses__sum" in aileron and "epoch={" in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "losses__sum" in aleron and "epoch={" in aleron
+    assert errors(aleron) == []
 
 
 def test_csv_row_collector(tmp_path):
@@ -465,12 +465,12 @@ def main():
     print(f"{x.shape[0]} {x.sum().item()} {y.sum().item()}")
 main()
 ''')
-    aileron, _, _ = translate(p.read_text(), str(p))
-    assert "read_csv(" in aileron and "cols=4" in aileron
-    assert errors(aileron) == []
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", "load.py"], capture_output=True, text=True, cwd=tmp_path)
+    aleron, _, _ = translate(p.read_text(), str(p))
+    assert "read_csv(" in aleron and "cols=4" in aleron
+    assert errors(aleron) == []
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", "load.py"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.startswith("ok"), r.stdout
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "load.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "load.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.strip().endswith("10 69 5"), r.stdout + r.stderr
 
 
@@ -485,12 +485,12 @@ def main():
     print(f"{x.shape[1]} {y.shape[0]}")
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert errors(aleron) == []
 
 
-def warnings(aileron):
-    return [d for d in analyze(aileron).diags if d.code.startswith("W")]
+def warnings(aleron):
+    return [d for d in analyze(aleron).diags if d.code.startswith("W")]
 
 
 COMPOSE = '''import torch
@@ -537,10 +537,10 @@ main()
 ])
 def test_one_optimizer_over_two_models(variant):
     """the models become fields of one joint model; the optimizer trains both; freezing is a no-op"""
-    aileron, _, notes = translate(COMPOSE.replace("VARIANT", variant))
-    assert "model Joint" in aileron and ("adam(joint" in aileron or "adam(ae" in aileron), aileron
-    assert ".m0(" in aileron and ".m1(" in aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, notes = translate(COMPOSE.replace("VARIANT", variant))
+    assert "model Joint" in aleron and ("adam(joint" in aleron or "adam(ae" in aleron), aleron
+    assert ".m0(" in aleron and ".m1(" in aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
 
 
 def test_two_optimizers_one_backward_says_how():
@@ -569,9 +569,9 @@ def main():
     print(enc(x).shape[1], ae[2](ae[1](first(x))).shape[1])
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "ae.l2(relu(ae.l0(x)))" in aileron.replace("_", ""), aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "ae.l2(relu(ae.l0(x)))" in aleron.replace("_", ""), aleron
+    assert errors(aleron) == []
 
 
 def test_sequential_attribute_called_from_outside():
@@ -591,9 +591,9 @@ def main():
     print(m.encoder(x).shape[1])
 main()
 '''
-    aileron, _, _ = translate(src)
-    assert "fn encoder(self, x)" in aileron
-    assert errors(aileron) == []
+    aleron, _, _ = translate(src)
+    assert "fn encoder(self, x)" in aleron
+    assert errors(aleron) == []
 
 
 CV = '''import numpy as np
@@ -633,15 +633,15 @@ print(f"best={best}")
 
 
 def test_cross_validation_masks_arange_and_histories(tmp_path):
-    aileron, _, _ = translate(CV)
-    assert "select(x, folds != k)" in aileron and "arange(" in aileron
-    assert "var history: Tensor[f32, ?] = zeros([0])" in aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, _ = translate(CV)
+    assert "select(x, folds != k)" in aleron and "arange(" in aleron
+    assert "var history: Tensor[f32, ?] = zeros([0])" in aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
     p = tmp_path / "cv.py"
     p.write_text(CV)
-    r = subprocess.run([sys.executable, "-m", "aileron", "from-python", "cv.py"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "from-python", "cv.py"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.startswith("ok"), r.stdout
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "cv.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "cv.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert "n=10 true" in r.stdout.lower(), r.stdout + r.stderr
 
 
@@ -696,8 +696,8 @@ def test_early_stopping_on_the_training_fold_is_caught(tmp_path):
     (tmp_path / "train.csv").write_text("a,b,c,d,y\n" + "\n".join("1,2,3,4,0" for _ in range(10)) + "\n")
     codes = {}
     for val in ("folds == 0", "folds != 0"):
-        aileron, _, _ = translate(ES_CV.replace("VAL", val), str(tmp_path / "es.py"))
-        codes[val] = [d.code for d in analyze(aileron).diags]
+        aleron, _, _ = translate(ES_CV.replace("VAL", val), str(tmp_path / "es.py"))
+        codes[val] = [d.code for d in analyze(aleron).diags]
     assert "W0605" not in codes["folds == 0"], codes
     assert "W0605" in codes["folds != 0"], codes
 
@@ -752,12 +752,12 @@ print(f"lr={best_lr} epochs={best_epochs}")
 
 
 def test_optional_arguments_constant_lists_and_none_starts():
-    aileron, _, notes = translate(OPTIONAL)
-    assert "fn train(" in aileron and "fn train_2(" in aileron, aileron      # with and without the evaluation rows
-    assert "var best_lr = 0.0" in aileron and "var best_epochs = 0" in aileron
-    assert "if i == 0 { 0.03 } else { 0.003 }" in aileron
-    assert "find_file" not in aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, notes = translate(OPTIONAL)
+    assert "fn train(" in aleron and "fn train_2(" in aleron, aleron      # with and without the evaluation rows
+    assert "var best_lr = 0.0" in aleron and "var best_epochs = 0" in aleron
+    assert "if i == 0 { 0.03 } else { 0.003 }" in aleron
+    assert "find_file" not in aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
 
 
 def test_columns_read_through_a_copy():
@@ -769,8 +769,8 @@ x = d[:, :20]
 y = d[:, 20].long()
 print(x.shape[1], y.shape[0])
 '''
-    aileron, _, _ = translate(src)
-    assert "cols=21" in aileron, aileron
+    aleron, _, _ = translate(src)
+    assert "cols=21" in aleron, aleron
 
 
 CURVES = '''import numpy as np
@@ -819,14 +819,14 @@ print(f"lr={best_lr} epochs={best_epochs}")
 
 
 def test_cv_curves_branch_values_and_lengths(tmp_path):
-    aileron, _, _ = translate(CURVES)
-    assert "reshape(curve, [epochs])" in aileron, aileron
-    assert "= if " in aileron                                  # best_lr / best_epochs come out of the if
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, _ = translate(CURVES)
+    assert "reshape(curve, [epochs])" in aleron, aleron
+    assert "= if " in aleron                                  # best_lr / best_epochs come out of the if
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
     p = tmp_path / "cv.py"
     p.write_text(CURVES)
-    subprocess.run([sys.executable, "-m", "aileron", "from-python", "cv.py"], capture_output=True, text=True, cwd=tmp_path)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "cv.ail"], capture_output=True, text=True, cwd=tmp_path)
+    subprocess.run([sys.executable, "-m", "aleron", "from-python", "cv.py"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "cv.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.strip().splitlines()[-1].startswith("lr="), r.stdout + r.stderr
 
 
@@ -851,8 +851,8 @@ def test_axis_permutations_and_std_keep_their_python_meaning(tmp_path):
     np.savetxt(tmp_path / "d.csv", d, delimiter=",", header=",".join(f"c{i}" for i in range(24)), comments="", fmt="%.3f")
     (tmp_path / "tp.py").write_text(PERMUTE)
     py = subprocess.run([sys.executable, "tp.py"], capture_output=True, text=True, cwd=tmp_path)
-    subprocess.run([sys.executable, "-m", "aileron", "from-python", "tp.py"], capture_output=True, text=True, cwd=tmp_path)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "tp.ail"], capture_output=True, text=True, cwd=tmp_path)
+    subprocess.run([sys.executable, "-m", "aleron", "from-python", "tp.py"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "tp.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [[float(v) for v in line.split()] for line in py.stdout.split("\n") if line.strip()]
     got = [[float(v) for v in line.split()] for line in r.stdout.split("\n") if line.strip() and not line.startswith("//")]
     assert len(got) == len(want), r.stdout + r.stderr
@@ -896,18 +896,18 @@ main()
 
 def test_file_lists_dicts_existence_checks_and_handlers(tmp_path):
     """A list of file names, a dict filled per file, os.path.exists checks and a try/except that returns None:
-    Aileron stops with `error: cannot read <file>` itself, so all of these fold away."""
-    aileron, _, notes = translate(FILES)
-    assert "data_train" in aileron and "FILES" not in aileron and "exists" not in aileron, aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    Aleron stops with `error: cannot read <file>` itself, so all of these fold away."""
+    aleron, _, notes = translate(FILES)
+    assert "data_train" in aleron and "FILES" not in aleron and "exists" not in aleron, aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
     for f, n in (("train.csv", 4), ("test.csv", 2)):
         (tmp_path / f).write_text("a,b,c\n" + "1,2,0\n" * n)
     (tmp_path / "f.py").write_text(FILES)
-    subprocess.run([sys.executable, "-m", "aileron", "from-python", "f.py"], capture_output=True, text=True, cwd=tmp_path)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "f.ail"], capture_output=True, text=True, cwd=tmp_path)
+    subprocess.run([sys.executable, "-m", "aleron", "from-python", "f.py"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "f.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.strip().splitlines()[-1] == "rows=6", r.stdout + r.stderr
     (tmp_path / "test.csv").unlink()
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "f.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "f.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert "error: cannot read test.csv" in r.stdout + r.stderr, r.stdout + r.stderr
 
 
@@ -953,10 +953,10 @@ print(f"{curves[0, 0].item():.3f} {curves[1, 4].item() / 3:.3f} {total[2]:.3f}")
 def test_rows_of_a_grid_lists_of_numbers_and_unused_unpacked_values():
     """curves[li] += row and curves[0, 0] = v on np.zeros((2, 5)); [0.0] * 5 and [t + c for t, c in zip(...)];
     `model` unpacked and not read before its next assignment is `_` (no W0108)."""
-    aileron, _, _ = translate(GRIDS)
-    assert "var curves = zeros([2, 5])" in aileron and "arange(2) == li" in aileron, aileron
-    assert "total + curve" in aileron and "item(curves2[0, 0])" in aileron, aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, _ = translate(GRIDS)
+    assert "var curves = zeros([2, 5])" in aleron and "arange(2) == li" in aleron, aleron
+    assert "total + curve" in aleron and "item(curves2[0, 0])" in aleron, aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
 
 
 ACCS = '''import numpy as np
@@ -991,9 +991,9 @@ main()
 
 
 def test_string_constants_next_to_main_and_a_list_filled_by_index():
-    aileron, _, _ = translate(ACCS)
-    assert 'read_csv("train.csv"' in aileron and "zeros([max_epochs])" in aileron, aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, _ = translate(ACCS)
+    assert 'read_csv("train.csv"' in aleron and "zeros([max_epochs])" in aleron, aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
 
 
 LOOPS = '''import numpy as np
@@ -1045,9 +1045,9 @@ print(f"lr={best_lr} epochs={best_epochs}")
 def test_enumerate_over_histories_scalar_math_and_numpy_means():
     """for e, acc in enumerate(curve, start=1); for i, lr in enumerate(LRS); hd ** 0.5 of an Int;
     float(np.mean(losses)) of a running mean; (pred == y).mean() of booleans."""
-    aileron, _, _ = translate(LOOPS)
-    assert "sqrt(hd)" in aileron and "cast(" in aileron, aileron
-    assert errors(aileron) == [] and warnings(aileron) == [], aileron
+    aleron, _, _ = translate(LOOPS)
+    assert "sqrt(hd)" in aleron and "cast(" in aleron, aleron
+    assert errors(aleron) == [] and warnings(aleron) == [], aleron
 
 
 CSVREAD = '''import csv
@@ -1075,9 +1075,9 @@ def test_csv_reader_rows_and_clamp_keep_their_python_meaning(tmp_path):
     (tmp_path / "d.csv").write_text("a,b,c\n0.5,2.0,1\n-1.0,1.0,0\n\n3.0,0.25,1\n")
     (tmp_path / "r.py").write_text(CSVREAD)
     py = subprocess.run([sys.executable, "r.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "r.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "r.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "r.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "r.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.split("\n")[-2].split()] if r.stdout.strip() else []
     assert np.allclose(got, want, rtol=1e-4), (r.stdout + r.stderr, py.stdout)
@@ -1094,14 +1094,14 @@ x = torch.tensor(u - m)
 enc = nn.Linear(3, 2)
 print(f"{enc(x).shape[1]} {x.shape[0]}")
 '''
-    aileron, _, notes = translate(src, str(tmp_path / "elsewhere" / "u.py"))
-    assert 'read_csv("u.csv", header=true)' in aileron, aileron
-    assert errors(aileron) == [], aileron
+    aleron, _, notes = translate(src, str(tmp_path / "elsewhere" / "u.py"))
+    assert 'read_csv("u.csv", header=true)' in aleron, aleron
+    assert errors(aleron) == [], aleron
     (tmp_path / "u.py").write_text(src)
     (tmp_path / "u.csv").write_text("a,b,c\n1,2,3\n4,5,6\n")
-    subprocess.run([sys.executable, "-m", "aileron", "from-python", "u.py"], capture_output=True, text=True, cwd=tmp_path)
-    (tmp_path / "u.ail").write_text(aileron)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "u.ail"], capture_output=True, text=True, cwd=tmp_path)
+    subprocess.run([sys.executable, "-m", "aleron", "from-python", "u.py"], capture_output=True, text=True, cwd=tmp_path)
+    (tmp_path / "u.ale").write_text(aleron)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "u.ale"], capture_output=True, text=True, cwd=tmp_path)
     assert r.stdout.strip().splitlines()[-1] == "2 2", r.stdout + r.stderr
 
 
@@ -1144,11 +1144,11 @@ def test_negative_indexes_of_a_history_and_ints_returned_by_helpers(tmp_path):
     """accs[-1] of a history returned by a helper (t100 tune) and `return int(...)` in a helper used with `/`."""
     (tmp_path / "n.py").write_text(NEGINDEX)
     py = subprocess.run([sys.executable, "n.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "n.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "n.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    aileron = (tmp_path / "n.ail").read_text()
-    assert "item(accs[rows(accs) - 1])" in aileron, aileron
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "n.ail"], capture_output=True, text=True, cwd=tmp_path)
+    aleron = (tmp_path / "n.ale").read_text()
+    assert "item(accs[rows(accs) - 1])" in aleron, aleron
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "n.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1186,9 +1186,9 @@ def test_one_reader_for_files_of_different_widths_inside_a_try(tmp_path):
     (tmp_path / "train.csv").write_text("a,b,y\n1,2,0\n3,4,1\n")
     (tmp_path / "unlabeled.csv").write_text("a,b\n5,6\n7,8\n")
     py = subprocess.run([sys.executable, "m.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "m.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "m.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "m.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "m.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1243,15 +1243,15 @@ def test_loop_reader_nested_function_and_a_width_known_only_at_run_time(tmp_path
     """t100 semi: rows.append([float(v) for v in row]) in a csv.reader loop, a dict of files filled in a
     try, and `def split(name)` inside main(). The files are not next to the .py, so u.csv (2 columns) and
     t.csv (3) are read with run-time widths, and `t[:, :2] - mean` must still check through read_rows."""
-    aileron, _, notes = translate(LOOPREAD, str(tmp_path / "elsewhere" / "r.py"))
-    assert "fn split" not in aileron and "split(" not in aileron, aileron
-    assert errors(aileron) == [], aileron
+    aleron, _, notes = translate(LOOPREAD, str(tmp_path / "elsewhere" / "r.py"))
+    assert "fn split" not in aleron and "split(" not in aleron, aleron
+    assert errors(aleron) == [], aleron
     (tmp_path / "r.py").write_text(LOOPREAD)
     (tmp_path / "u.csv").write_text("a,b\n1,2\n3,4\n\n")
     (tmp_path / "t.csv").write_text("a,b,y\n1,1,0\n5,2,1\n0,0,1\n")
     py = subprocess.run([sys.executable, "r.py"], capture_output=True, text=True, cwd=tmp_path)
-    (tmp_path / "r.ail").write_text(aileron)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "r.ail"], capture_output=True, text=True, cwd=tmp_path)
+    (tmp_path / "r.ale").write_text(aleron)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "r.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1344,12 +1344,12 @@ def test_csv_reader_forms_round_and_abs_keep_their_python_meaning(tmp_path):
     x.round() and round(n) (halves to even), abs(n) of a number."""
     (tmp_path / "d.csv").write_text("a,b,y\n0.5,1.0,1\n2.5,-1.0,0\n\n1.5,3.0,2\n")
     (tmp_path / "c.py").write_text(CSVFORMS.replace("for r in rows], dtype", "for r in rows if r], dtype"))
-    aileron, _, _ = translate(TUPLEINIT, str(tmp_path / "c.py"))
-    assert "rows_reader" in aileron and "rows(x) * 0.5" not in aileron and "float(rows(x)) * 0.5" in aileron, aileron
+    aleron, _, _ = translate(TUPLEINIT, str(tmp_path / "c.py"))
+    assert "rows_reader" in aleron and "rows(x) * 0.5" not in aleron and "float(rows(x)) * 0.5" in aleron, aleron
     py = subprocess.run([sys.executable, "c.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "c.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "c.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "c.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "c.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1392,9 +1392,9 @@ if __name__ == "__main__":
 
 def test_a_generator_passed_to_a_function_and_int_of_np_argmax():
     """t96 tune: torch.Generator().manual_seed(2) passed to a training fn; t101 tune: int(np.argmax(means))."""
-    aileron, _, _ = translate(GENARG, "g.py")
-    assert errors(aileron) == [], aileron
-    assert "int(item(argmax(" in aileron, aileron
+    aleron, _, _ = translate(GENARG, "g.py")
+    assert errors(aleron) == [], aleron
+    assert "int(item(argmax(" in aleron, aleron
 
 
 CLOSURES = '''import sys
@@ -1442,20 +1442,20 @@ def test_nested_unpacking_closures_and_flag_parameters(tmp_path):
     """(xa, ya), (xb, yb) = load(...), load(...); a closure `accuracy` used inside an expression (lifted, with
     `model` and `mean` passed); load(name, True) / load(name, False) returning a pair or one tensor; a
     `best_test = None` start value is not reported; `if d.shape[0] == 0: raise` inside the handled read."""
-    aileron, _, _ = translate(CLOSURES, str(tmp_path / "elsewhere" / "c.py"))
-    assert errors(aileron) == [], aileron
-    assert "fn load_2" in aileron and "fn accuracy" in aileron, aileron
+    aleron, _, _ = translate(CLOSURES, str(tmp_path / "elsewhere" / "c.py"))
+    assert errors(aleron) == [], aleron
+    assert "fn load_2" in aleron and "fn accuracy" in aleron, aleron
     (tmp_path / "c.py").write_text(CLOSURES)
     (tmp_path / "a.csv").write_text("p,q,y\n1,2,0\n3,1,1\n0,0,1\n")
     (tmp_path / "b.csv").write_text("p,q,y\n2,2,1\n1,3,0\n")
     (tmp_path / "u.csv").write_text("p,q\n1,1\n2,0\n")
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "c.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "c.py"], capture_output=True, text=True, cwd=tmp_path)
     assert t.stdout.startswith("ok"), t.stdout + t.stderr
     py = subprocess.run([sys.executable, "c.py"], capture_output=True, text=True, cwd=tmp_path)
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "c.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "c.ale"], capture_output=True, text=True, cwd=tmp_path)
     got = r.stdout.strip().splitlines()[-1].split()
     want = py.stdout.split()
-    assert got[1:] == want[1:], (r.stdout + r.stderr, py.stdout)     # the accuracies differ: Aileron draws its own weights
+    assert got[1:] == want[1:], (r.stdout + r.stderr, py.stdout)     # the accuracies differ: Aleron draws its own weights
 
 
 TUPLEIDX = '''import csv
@@ -1529,12 +1529,12 @@ def test_tuple_indexes_a_reader_inside_a_try_and_int_columns(tmp_path):
     (tmp_path / "b.csv").write_text("u,v,y\n1.5,3.0,2\n\n0.0,0.5,1\n")
     (tmp_path / "c.csv").write_text("u,v,w\n1,2,9\n3,4,9\n")
     (tmp_path / "t.py").write_text(TUPLEIDX)
-    aileron, _, notes = translate(TUPLEIDX, str(tmp_path / "t.py"))
-    assert "best_0" in aileron and "loaded_a_0" in aileron.replace("loaded_a_csv_0", "loaded_a_0"), aileron
+    aleron, _, notes = translate(TUPLEIDX, str(tmp_path / "t.py"))
+    assert "best_0" in aleron and "loaded_a_0" in aleron.replace("loaded_a_csv_0", "loaded_a_0"), aleron
     py = subprocess.run([sys.executable, "t.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "t.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "t.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1575,12 +1575,12 @@ def test_a_missing_file_flag_that_only_a_failed_read_sets(tmp_path):
     (tmp_path / "a.csv").write_text("u,v\n0.5,1.0\n2.5,-1.0\n")
     (tmp_path / "b.csv").write_text("u,v\n1.5,3.0\n")
     (tmp_path / "m.py").write_text(MISSINGFLAG)
-    aileron, _, _ = translate(MISSINGFLAG, str(tmp_path / "m.py"))
-    assert "missing" not in aileron, aileron
+    aleron, _, _ = translate(MISSINGFLAG, str(tmp_path / "m.py"))
+    assert "missing" not in aleron, aleron
     py = subprocess.run([sys.executable, "m.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "m.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "m.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "m.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "m.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1642,20 +1642,20 @@ if __name__ == "__main__":
 
 
 def test_text_preparation_runs_as_python_behind_extern(tmp_path):
-    """reviews: reading text, a vocabulary from word counts and word ids have no Aileron values. The statements
+    """reviews: reading text, a vocabulary from word counts and word ids have no Aleron values. The statements
     before the model run as Python (solution_prep.py, `extern`); the vocabulary size is read when translating,
     as a CSV's column count is; back.load_state_dict(torch.load(p)) is load_model; main's last `return 0` goes."""
     (tmp_path / "d.tsv").write_text("1\tGood good movie\n0\tbad Movie bad\n1\tgood fun\n0\tbad film\n")
     (tmp_path / "t.py").write_text(TEXTPREP)
     py = subprocess.run([sys.executable, "t.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
     assert t.stdout.startswith("ok"), t.stdout + t.stderr
-    aileron = (tmp_path / "t.ail").read_text()
-    assert 'extern "t_prep.py"' in aileron
-    assert "fn prep(f0: Str) -> Result[(Tensor[i64, ?N1, 4], Tensor[i64, ?N1]), Str]" in aileron and 'prep("d.tsv")' in aileron
-    assert "Embedding(5 -> 3)" in aileron and "load_model(Bag" in aileron and "Bag(seed" in aileron.split("load_model")[0], aileron
+    aleron = (tmp_path / "t.ale").read_text()
+    assert 'extern "t_prep.py"' in aleron
+    assert "fn prep(f0: Str) -> Result[(Tensor[i64, ?N1, 4], Tensor[i64, ?N1]), Str]" in aleron and 'prep("d.tsv")' in aleron
+    assert "Embedding(5 -> 3)" in aleron and "load_model(Bag" in aleron and "Bag(seed" in aleron.split("load_model")[0], aleron
     assert "def prep(f0):" in (tmp_path / "t_prep.py").read_text()
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "t.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "t.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1676,27 +1676,27 @@ TEXTLEAK = TEXTPREP.replace('''    labels, toks = read("d.tsv")''', '''    label
 
 
 def test_test_data_prepared_in_python_is_still_test_data(tmp_path):
-    """The extern functions take the data files' names: what prep reads from test.tsv is test data to Aileron,
-    so training on it is E0601 as it would be for data Aileron read itself."""
+    """The extern functions take the data files' names: what prep reads from test.tsv is test data to Aleron,
+    so training on it is E0601 as it would be for data Aleron read itself."""
     (tmp_path / "d.tsv").write_text("1\tGood good movie\n0\tbad Movie bad\n1\tgood fun\n0\tbad film\n")
     (tmp_path / "test.tsv").write_text("1\tgood movie\n0\tbad fun\n")
     (tmp_path / "t.py").write_text(TEXTLEAK)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "t.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "E0601" in t.stdout + t.stderr, t.stdout + t.stderr
-    aileron = (tmp_path / "t.ail").read_text()
-    assert 'prep("d.tsv")' in aileron and 'prep_2("test.tsv")' in aileron, aileron
+    aleron = (tmp_path / "t.ale").read_text()
+    assert 'prep("d.tsv")' in aleron and 'prep_2("test.tsv")' in aleron, aleron
 
 
 def test_generated_tensors_moved_to_python_keep_their_sizes():
     """Only data read from a file gets a row symbol; torch.randn(3 * 30 * 30, 6) stays [2700, 6]."""
-    from aileron.pyprep import _aileron_type
-    assert _aileron_type(("T", "float32", [2700, 6]), None) == "Tensor[f32, 2700, 6]"
-    assert _aileron_type(("T", "float32", [64, 3]), {}) == "Tensor[f32, ?N1, 3]"
+    from aleron.pyprep import _aleron_type
+    assert _aleron_type(("T", "float32", [2700, 6]), None) == "Tensor[f32, 2700, 6]"
+    assert _aleron_type(("T", "float32", [64, 3]), {}) == "Tensor[f32, ?N1, 3]"
 
 
 def test_numbers_read_from_csv_lines_are_not_moved_to_python():
-    """strip().split(",") of CSV lines is reading numbers, which Aileron can check: only word work moves out."""
-    from aileron.pyprep import _textual
+    """strip().split(",") of CSV lines is reading numbers, which Aleron can check: only word work moves out."""
+    from aleron.pyprep import _textual
     import ast
     assert not _textual([ast.parse("rows = [list(map(float, l.strip().split(','))) for l in f]")])
     assert _textual([ast.parse("ws = text.lower().split()")])
@@ -1751,9 +1751,9 @@ def test_a_label_flag_computed_from_the_file_name(tmp_path):
     (tmp_path / "a.csv").write_text("p,q,y\n1.5,3.0,2\n\n0.0,0.5,1\n")
     (tmp_path / "f.py").write_text(LABELFLAG)
     py = subprocess.run([sys.executable, "f.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "f.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "f.py"], capture_output=True, text=True, cwd=tmp_path)
     assert "ok" in t.stdout, t.stdout + t.stderr
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "f.ail"], capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "f.ale"], capture_output=True, text=True, cwd=tmp_path)
     want = [float(v) for v in py.stdout.split()]
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, want), (r.stdout + r.stderr, py.stdout)
@@ -1803,17 +1803,17 @@ if __name__ == "__main__":
 def test_fixed_lists_of_parts_and_numpy_totals(tmp_path):
     """vit/seqcls solutions: rows of ints read with a comprehension over csv.reader; a list of patches filled
     by loops with fixed bounds, then np.stack; X.max() / X.sum() of a numpy array are Python numbers (in a
-    comparison and bound to a name); s = int(s) to print a whole number keeps s a Float in Aileron."""
+    comparison and bound to a name); s = int(s) to print a whole number keeps s a Float in Aleron."""
     rows = ["%s,%d" % (",".join(str((i * 7 + j * 3) % 10) for j in range(16)), i % 3) for i in range(5)]
     head = ",".join([f"p{j}" for j in range(16)] + ["y"])
     (tmp_path / "d.csv").write_text(head + "\n" + "\n".join(rows) + "\n")
     (tmp_path / "p.py").write_text(PATCHES)
     py = subprocess.run([sys.executable, "p.py"], capture_output=True, text=True, cwd=tmp_path)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "p.py"], capture_output=True, text=True, cwd=tmp_path)
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "p.py"], capture_output=True, text=True, cwd=tmp_path)
     assert t.stdout.startswith("ok"), t.stdout + t.stderr
-    aileron = (tmp_path / "p.ail").read_text()
-    assert "read_csv" in aileron and "concat([" in aileron, aileron
-    r = subprocess.run([sys.executable, "-m", "aileron", "run", "p.ail"], capture_output=True, text=True, cwd=tmp_path)
+    aleron = (tmp_path / "p.ale").read_text()
+    assert "read_csv" in aleron and "concat([" in aleron, aleron
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "p.ale"], capture_output=True, text=True, cwd=tmp_path)
     got = [float(v) for v in r.stdout.strip().splitlines()[-1].split()]
     assert np.allclose(got, [float(v) for v in py.stdout.split()]), (r.stdout + r.stderr, py.stdout)
 
@@ -1823,7 +1823,7 @@ def test_a_loop_over_the_data_files_is_followed_per_file():
     (and a mean of it) comes from unlabeled.csv only, so normalizing with it does not make every value test
     data; the same loop with the test file's branch is still test data."""
     import ast
-    from aileron.pyprep import _deps
+    from aleron.pyprep import _deps
     def deps(branch):
         src = f'''names = ["unlabeled.csv", "train.csv", "test.csv"]
 rows = {{}}
@@ -1890,9 +1890,9 @@ if __name__ == "__main__":
 @pytest.mark.parametrize("ev,tr,want", [("pass", "pass", ["W0607"]), ("model.eval()", "pass", ["W0608"]),
                                         ("model.eval()", "model.train()", [])])
 def test_train_and_eval_modes_of_the_python_program(ev, tr, want):
-    """Aileron switches Dropout off where a call never reaches a loss; the Python program that runs has its own
+    """Aleron switches Dropout off where a call never reaches a loss; the Python program that runs has its own
     modes: no .eval() at all (W0607), or .eval() in the training loop without .train() (W0608)."""
-    from aileron.pycheck import mode_checks
+    from aleron.pycheck import mode_checks
     src = DROPOUT.replace("EVAL", ev).replace("TRAIN", tr)
     assert [d.code for d in mode_checks(src)] == want
 
@@ -1900,7 +1900,7 @@ def test_train_and_eval_modes_of_the_python_program(ev, tr, want):
 def test_a_fresh_model_per_setting_is_in_training_mode():
     """for lr in lrs: model = Net(); train; accuracy(model) with .eval() inside: each setting's model starts in
     training mode, and its epoch loop never evaluates, so nothing trains in eval mode."""
-    from aileron.pycheck import mode_checks
+    from aleron.pycheck import mode_checks
     main = (
         "def main():\n"
         "    x = torch.randn(64, 4)\n"
@@ -1957,7 +1957,7 @@ def test_a_model_class_reading_a_size_the_data_sets(tmp_path):
     the words of the data: the statements up to it run as Python, and the size is read when translating."""
     (tmp_path / "d.tsv").write_text("1\tGood good movie\n0\tbad Movie bad\n1\tgood fun\n0\tbad film\n")
     (tmp_path / "t.py").write_text(TEXTGLOBAL)
-    t = subprocess.run([sys.executable, "-m", "aileron", "from-python", "t.py"], capture_output=True, text=True,
+    t = subprocess.run([sys.executable, "-m", "aleron", "from-python", "t.py"], capture_output=True, text=True,
                        cwd=tmp_path)
     assert t.stdout.startswith("ok"), t.stdout + t.stderr
-    assert "Embedding(7 -> 3)" in (tmp_path / "t.ail").read_text()
+    assert "Embedding(7 -> 3)" in (tmp_path / "t.ale").read_text()
