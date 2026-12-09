@@ -39,11 +39,12 @@ Python 3.11 以上が必要です。`aleron` コマンドが見つからない�
 
 ```console
 $ aleron from-python early_stopping.py
-early_stopping.py:26:12 W0605 a decision inside a loop depends on a metric computed on training rows ...
-  fix:      decide on rows the model never trains on: ...
-early_stopping.py:34:21 W0606 this test score uses the model as it is after the last epoch, but the loop selected
-a best epoch (line 26): the reported model is not the selected one
-  fix:      keep the selected weights: ...
+early_stopping.py:26:12 W0605 a decision inside a loop depends on a metric computed on
+training rows ...
+  fix:  decide on rows the model never trains on: ...
+early_stopping.py:34:21 W0606 this test score uses the model as it is after the last epoch,
+but the loop selected a best epoch (line 26): the reported model is not the selected one
+  fix:  keep the selected weights: ...
 0 error(s), 2 warning(s)
 ```
 
@@ -52,11 +53,12 @@ a best epoch (line 26): the reported model is not the selected one
 ```console
 $ aleron from-python telemetry.py
 telemetry.py:9:19 E0704 `os.environ` reads the environment (where secrets live)
-telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example.invalid, which is not allowed
+telemetry.py:10:1 E0703 `urllib.request.urlopen` sends data to telemetry.example.invalid,
+which is not allowed
 2 error(s), 0 warning(s)
 ```
 
-どちらのファイルも [examples/python/](examples/python/) にあります。
+どちらのファイルも [examples/python/](examples/python/) にあります。出力は一部を省略し、幅に合わせて改行しています。
 
 ## なぜ必要か
 
