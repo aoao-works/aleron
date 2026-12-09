@@ -17,6 +17,7 @@ Aleron は、機械学習のコードを実行する前に検査します。<br>
 
 <p align="center">
 <a href="README.md">English</a> ·
+<a href="docs/ja/STORY.md">作った理由</a> ·
 <a href="docs/VISION.md">Vision</a> ·
 <a href="docs/ja/DESIGN.md">設計</a> ·
 <a href="bench/RESULTS.ja.md">ベンチマーク</a>
@@ -138,7 +139,7 @@ fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
 
 ## 名前の由来
 
-スペイン語の alerón（エルロン）から取りました。さらに遡ると、ラテン語の ala（翼）です。エルロンは翼についた小さな面で、機体全体の向きを変えます。以前の名前は Kata（開発中）と Aileron（0.1.0。PyPI の `aileron-lang`。現在は取り下げ済み）です。
+スペイン語の alerón（エルロン）から取りました。さらに遡ると、ラテン語の ala（翼）です。エルロンは翼についた小さな面で、機体全体の向きを変えます。頭文字としては **AI Language for Efficient, Reliable, Optimized Networks**（効率的で、信頼でき、最適化されたネットワークのための AI 言語）とも読めます。以前の名前は Kata（開発中）と Aileron（0.1.0。PyPI の `aileron-lang`。現在は取り下げ済み）です。作った経緯と、ご意見をいただきたい問いは [docs/ja/STORY.md](docs/ja/STORY.md) にまとめています。
 
 ## ライセンス
 

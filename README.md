@@ -16,6 +16,7 @@ and what the program is allowed to do. Start with the PyTorch you already have.
 
 <p align="center">
 <a href="https://github.com/aoao-works/aleron/blob/main/README.ja.md">日本語</a> ·
+<a href="https://github.com/aoao-works/aleron/blob/main/docs/STORY.md">Why</a> ·
 <a href="https://github.com/aoao-works/aleron/blob/main/docs/VISION.md">Vision</a> ·
 <a href="https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md">Design</a> ·
 <a href="https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md">Benchmark</a>
@@ -161,7 +162,9 @@ Security: [SECURITY.md](https://github.com/aoao-works/aleron/blob/main/SECURITY.
 ## Name
 
 From *alerón*, Spanish for aileron (from Latin *ala*, wing): the small surface on a wing that turns the whole
-aircraft. Earlier names: Kata (during development) and Aileron (0.1.0 on PyPI as `aileron-lang`, now withdrawn).
+aircraft. Also an acronym: **AI Language for Efficient, Reliable, Optimized Networks.** Earlier names: Kata (during development) and Aileron (0.1.0 on PyPI as `aileron-lang`, now withdrawn).
+Why the project exists, and the questions it would like your opinion on:
+[docs/STORY.md](https://github.com/aoao-works/aleron/blob/main/docs/STORY.md).
 
 ## License
 
