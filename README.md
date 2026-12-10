@@ -126,9 +126,11 @@ print(f"test={accuracy(m(xt), yt):.4f}")
 ```
 
 - Tensor shapes and dtypes are types; functions without type annotations are checked at each call.
-- Failures are `Result` values, and a name keeps one type.
-- In `def`s, lists and dicts are shared and changed in place, as in Python. In `fn name() { ... }`, the strict style, a
-  value has one owner and Int and Float do not mix.
+- Write plain Python and save it as `.ale`: what Aleron has no form of (classes, generators, libraries) is checked as
+  Python, types included, and runs as Python behind the same fence.
+- Beside an Aleron model, every other PyTorch tensor operation works under its own name, with its shape checked.
+- In `fn name() { ... }`, the strict style, failures are `Result` values, a value has one owner, a name keeps one type,
+  and Int and Float do not mix.
 - A program stays in its working folder and talks only to hosts that the person running it allows.
 - Loops run on Node.js when it is installed and the program is long enough to gain from it.
 

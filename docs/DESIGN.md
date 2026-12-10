@@ -243,9 +243,23 @@ api Meteo at "https://api.open-meteo.com" {
 ### 4.5 Python's spelling
 Models have read far more Python than Aleron, so the language accepts Python's spelling wherever it means the same:
 `def f(x):` with indented blocks, statements at top level as the program, variables without `let`, `#` comments,
-comprehensions, conditional expressions, f-strings, method calls, `xs.append(x)`, `d[k] += 1`. Where the same words
-would mean something else, the checker stops instead of guessing: `/` of two Ints (a Float in Python, rounded down
-in Aleron), and a function that changes a list it was given (Python's caller sees that, Aleron's does not).
+comprehensions, conditional expressions, f-strings, method calls, `xs.append(x)`, `d[k] += 1`. In this spelling the
+words mean what they mean in Python: `/` of two Ints is a Float, lists are shared, a name may be given a new value.
+
+**Python that Aleron has no form of.** A `.ale` file that is valid Python and uses a class, a generator, a library or
+anything else Aleron does not know is not refused: it is checked as Python (`plain.py`: safety, undefined names,
+attributes and arguments of the standard library, types) and run as Python behind the fence of 4.6. A program with
+Aleron's own forms (`model Net = ...`, `?`, `|>`) is not valid Python and is checked as Aleron only.
+
+**Types of Python programs.** `pytypes.py` reads a Python program by abstract interpretation and reports only what
+must fail when the line is reached: `"a" + 1`, a missing attribute, a wrong number of arguments, a value that
+can only be `None` used as something else. What it cannot decide it says nothing about. Over 448 Python files of
+this repository it reports nothing; over 612 files of the standard library, 3. Programs Aleron reads natively in the
+Python spelling get it as a second opinion.
+
+**PyTorch beside an Aleron model.** Any tensor function or method Aleron has no rule of its own for is PyTorch's, under
+its own name (`torchops.py`). Its result type comes from PyTorch itself, run on tensors without data (the `meta`
+device) while checking. Such a program runs on the PyTorch backend.
 
 ### 4.6 What a running program may reach
 `aleron/guard.py` (and the same rules in `rt.js`): files in the working folder only, no files that hold secrets,
@@ -372,6 +386,10 @@ aleron/
   pyprep.py        data preparation that stays Python (`extern`), and the probe that learns its shapes
   pycheck.py       checks of the Python program itself (train/eval modes)
   pysafe.py        safety checks of Python programs (E07xx)
+  plain.py         programs that are Python: checked and run as Python
+  pylib.py         Python's standard names for Aleron programs
+  pytypes.py       mistakes of type in Python programs
+  torchops.py      PyTorch's tensor operations for Aleron programs
   diagnostics.py   diagnostics and codes
   cli.py           command line
 ```
@@ -380,11 +398,11 @@ aleron/
 
 | Left out | Why |
 |---|---|
-| exceptions, null | the possibility of failure disappears from signatures |
+| exceptions, null (in the strict style) | the possibility of failure disappears from signatures |
 | implicit conversion, dtype promotion | precision and meaning change silently |
 | operator overloading, macros, decorators | meaning cannot be read off the code |
 | global mutable state | breaks locality |
-| shadowing | one name with two meanings is easy for an agent to confuse |
+| shadowing (in the strict style) | one name with two meanings is easy for an agent to confuse |
 | hidden randomness | runs stop being reproducible |
 
 ## 9. Roadmap
