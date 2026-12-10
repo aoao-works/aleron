@@ -1,0 +1,74 @@
+name: publish-vscode
+
+# Builds the VS Code extension and publishes it when a tag vscode-v<version> is pushed.
+# Uses Trusted Publishing: no password or token is stored anywhere. Setup: editors/vscode/DEVELOPMENT.md
+# Run it by hand (workflow_dispatch) to build and check the package without publishing.
+
+on:
+  push:
+    tags: ["vscode-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the tag matches package.json
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(jq -r .version editors/vscode/package.json)
+          if [ "$GITHUB_REF_NAME" != "vscode-v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in editors/vscode/package.json"
+            exit 1
+          fi
+      - name: Build
+        run: python editors/vscode/build_vsix.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: editors/vscode/*.vsix
+          if-no-files-found: error
+
+  marketplace:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: vscode-marketplace
+      url: https://marketplace.visualstudio.com/items?itemName=aoao-works.aleron
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath *.vsix
+
+  open-vsx:
+    # Skipped until Open VSX is set up and the repository variable OPEN_VSX is "true".
+    if: github.event_name == 'push' && vars.OPEN_VSX == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: open-vsx
+      url: https://open-vsx.org/extension/aoao-works/aleron
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes ovsx@1.5.0 publish --trusted-publishing --skip-duplicate --packagePath *.vsix
