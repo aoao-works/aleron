@@ -1,0 +1,23 @@
+class TextNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.emb = nn.Embedding(50, 16)
+        self.norm = nn.LayerNorm(16)
+        self.head = nn.Linear(16, 3)
+
+    def forward(self, x):
+        h = self.norm(self.emb(x)).mean(dim=1)
+        return self.head(h)
+
+
+X = torch.randint(0, 50, (256, 12))
+teacher = TextNet()
+y = teacher(X).argmax(dim=1)
+
+student = TextNet()
+opt = adam(student, lr=0.02)
+for _ in range(300):
+    loss = step(opt, F.cross_entropy(student(X), y))
+
+acc = accuracy(student(X), y)
+print(f"acc={acc}")

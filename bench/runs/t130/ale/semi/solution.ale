@@ -1,0 +1,57 @@
+U = read_csv("unlabeled.csv")
+tr = read_csv("train.csv")
+va = read_csv("val.csv")
+te = read_csv("test.csv")
+
+mu = U.mean(dim=0)
+sd = U.std(dim=0)
+U = (U - mu) / sd
+Xtr = (tr[:, :20] - mu) / sd
+ytr = tr[:, 20].long()
+Xva = (va[:, :20] - mu) / sd
+yva = va[:, 20].long()
+Xte = (te[:, :20] - mu) / sd
+yte = te[:, 20].long()
+
+torch.manual_seed(0)
+enc = nn.Sequential(nn.Linear(20, 32), nn.ReLU(), nn.Linear(32, 8))
+dec = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 20))
+
+# Pretraining: autoencoder on unlabeled data
+opt = adam([enc, dec], lr=0.005)
+for epoch in range(15):
+    for xb, _ in batches(U, U, size=100):
+        step(opt, F.mse_loss(dec(enc(xb)), xb))
+recon = F.mse_loss(dec(enc(U)), U).item()
+print(f"recon={recon}")
+
+# Frozen encoder: features computed once, no gradient into the encoder
+with torch.no_grad():
+    Htr = enc(Xtr)
+    Hva = enc(Xva)
+    Hte = enc(Xte)
+
+head = nn.Linear(8, 4)
+opt2 = adam(head, lr=0.01)
+best_acc = -1.0
+best_epoch = 0
+best_head = None
+bad = 0
+for epoch in range(60):
+    for xb, yb in batches(Htr, ytr, size=20):
+        step(opt2, F.cross_entropy(head(xb), yb))
+    va_acc = accuracy(head(Hva), yva)
+    if va_acc > best_acc:
+        best_acc = va_acc
+        best_epoch = epoch
+        best_head = copy(head)
+        bad = 0
+    else:
+        bad += 1
+        if bad >= 5:
+            break
+
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_acc}")
+test_acc = accuracy(best_head(Hte), yte)
+print(f"test_acc={test_acc}")

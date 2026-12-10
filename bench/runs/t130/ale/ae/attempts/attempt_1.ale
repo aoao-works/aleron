@@ -1,0 +1,27 @@
+torch.manual_seed(0)
+Z = torch.randn(512, 4)
+A = torch.randn(4, 32)
+X = torch.tanh(Z @ A)
+C = torch.randn(4, 3)
+y = (Z @ C).argmax(dim=1)
+
+enc = nn.Sequential(nn.Linear(32, 16), nn.ReLU(), nn.Linear(16, 4))
+dec = nn.Sequential(nn.Linear(4, 16), nn.ReLU(), nn.Linear(16, 32))
+
+# Phase 1: reconstruction
+opt = adam([enc, dec], lr=0.01)
+for _ in range(500):
+    step(opt, F.mse_loss(dec(enc(X)), X))
+recon = F.mse_loss(dec(enc(X)), X).item()
+print(f"recon={recon}")
+
+# Phase 2: classifier head on frozen encoder features
+with torch.no_grad():
+    H = enc(X)
+head = nn.Linear(4, 3)
+opt2 = adam(head, lr=0.05)
+for _ in range(300):
+    step(opt2, F.cross_entropy(head(H), y))
+
+acc = accuracy(head(H), y)
+print(f"acc={acc}")

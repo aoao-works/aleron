@@ -1,0 +1,77 @@
+def load(path):
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.rstrip("\r\n")
+            if line == "":
+                continue
+            label, text = line.split("\t", 1)
+            rows.append((int(label), text))
+    return rows
+
+
+def tokens(text):
+    t = text.lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return t.split(" ")
+
+
+def encode(rows):
+    ids = []
+    ys = []
+    for lab, text in rows:
+        seq = [vocab.get(w, 1) for w in tokens(text)][:16]
+        seq = seq + [0] * (16 - len(seq))
+        ids.append(seq)
+        ys.append(lab)
+    return torch.tensor(ids, dtype=torch.long), torch.tensor(ys, dtype=torch.long)
+
+
+class BagNet(nn.Module):
+    def __init__(self, V):
+        super().__init__()
+        self.emb = nn.Embedding(V, 32)
+        self.head = nn.Linear(32, 2)
+
+    def forward(self, x):
+        return self.head(self.emb(x).mean(dim=1))
+
+
+train_rows = load("train.tsv")
+test_rows = load("test.tsv")
+
+# Vocabulary: words seen at least twice in train.tsv. 0 = padding, 1 = unknown.
+counts = Counter()
+for _, text in train_rows:
+    counts.update(tokens(text))
+vocab = {}
+for w in counts:
+    if counts[w] >= 2:
+        vocab[w] = len(vocab) + 2
+V = len(vocab) + 2
+
+Xtr, ytr = encode(train_rows)
+Xte, yte = encode(test_rows)
+
+torch.manual_seed(0)
+net = BagNet(V)
+opt = adam(net, lr=0.01)
+for epoch in range(20):
+    for xb, yb in batches(Xtr, ytr, size=32):
+        step(opt, F.cross_entropy(net(xb), yb))
+
+save_model(net, "model.pt")
+with torch.no_grad():
+    trained_logits = net(Xte)
+
+loaded = BagNet(V)
+load_model(loaded, "model.pt")
+with torch.no_grad():
+    loaded_logits = loaded(Xte)
+
+reload_diff = (trained_logits - loaded_logits).abs().max().item()
+print(f"reload_diff={reload_diff}")
+
+test_acc = accuracy(loaded(Xte), yte)
+print(f"test_acc={test_acc}")
