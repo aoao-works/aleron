@@ -129,7 +129,7 @@ the logs, the run folders and the arm label `kata` use that name.
     | `aleron run x.py`, later | 29.3 |
 
     A short program is slower the first time (about 0.25 s against 0.1 s), and equal afterwards.
-    Mistakes put into these programs at random, found before running (no finding in 990 past programs is false;
+    Mistakes put into these programs at random, found before running (no finding in 1030 past programs is false;
     one is a refusal of `eval`):
 
     | | Mistakes | Aleron | pyflakes |
@@ -141,6 +141,17 @@ the logs, the run folders and the arm label `kata` use that name.
 
     Of the mistakes that crash, Aleron finds 80 to 85%. What it misses is mostly not a wrong use of a value but
     a wrong value: `<` for `<=`, or one too many.
+
+12. **False alarms on code by others.** The check of Python reported 178 problems in the 693 files of Python's standard
+    library, nearly all of them false: code that agents do not write, such as parts of classes that other classes
+    complete, or branches that end in a function that never returns. It reports 6 now, two of them correct. In libraries it still reports more than that, some of them real: SymPy calls a function
+    without an argument it needs.
+
+13. **The fence, attacked again.** Of about sixty new attempts to get around it, more than a dozen worked; the main ones
+    are part of [security/run.py](security/run.py) now. A program could replace `os.path.normcase` with its own function, reach
+    the fence's own list through `gc`, or read a file in the moment another thread was being looked at; SQLite's
+    `attach` and `file:` URLs wrote outside the folder; asyncio on Windows connected to an address given as a number;
+    Tcl (`tkinter`) started programs. All are stopped, and windows (`tkinter`, `turtle`) are refused with them.
 
 ## Limits
 
