@@ -1,0 +1,24 @@
+model Net:
+    c1: Conv2d(1 -> 8, k=3, pad=1)
+    c2: Conv2d(8 -> 16, k=3, pad=1)
+    p: MaxPool2d(2)
+    fc: Linear(64 -> 4)
+    def forward(self, x):
+        h = self.p(relu(self.c1(x)))
+        h = self.p(relu(self.c2(h)))
+        return self.fc(reshape(h, [h.shape[0], 64]))
+
+def load(path):
+    d = read_csv(path, cols=65, header=True)
+    n = d.shape[0]
+    return reshape(d[:, :64], [n, 1, 8, 8]), cast(d[:, 64], i64)
+
+Xtr, ytr = load("train.csv")
+Xte, yte = load("test.csv")
+
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(15):
+    for xb, yb in batches((Xtr, ytr), size=64, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(Xte), yte):.4f}")

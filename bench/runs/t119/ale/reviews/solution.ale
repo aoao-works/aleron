@@ -1,0 +1,61 @@
+def parse(line):
+    line = line.strip()
+    parts = line.split("\t", 1)
+    return int(parts[0]), parts[1]
+
+def tokenize(text):
+    t = text.lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return [w for w in t.split(" ") if w != ""]
+
+def read_lines(path):
+    return [l for l in read_file(path).split("\n") if l.strip() != ""]
+
+train_lines = read_lines("train.tsv")
+test_lines = read_lines("test.tsv")
+
+counts = {}
+for line in train_lines:
+    for w in tokenize(parse(line)[1]):
+        counts[w] = counts.get(w, 0) + 1
+
+# 0 is padding, 1 is the shared unknown word.
+vocab = {}
+for w in counts:
+    if counts[w] >= 2:
+        vocab[w] = len(vocab) + 2
+V = len(vocab) + 2
+
+def encode(lines):
+    ids, labels = [], []
+    for line in lines:
+        lab, text = parse(line)
+        row = [vocab.get(w, 1) for w in tokenize(text)][:16]
+        row = row + [0] * (16 - len(row))
+        ids.append(row)
+        labels.append(lab)
+    return cast(tensor(ids), i64), cast(tensor(labels), i64)
+
+x, y = encode(train_lines)
+xt, yt = encode(test_lines)
+
+model Net:
+    emb: Embedding(V -> 32)
+    head: Linear(32 -> 2)
+    def forward(self, x):
+        return self.head(mean(self.emb(x), dim=1))
+
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(20):
+    for xb, yb in batches((x, y), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+
+save_model(m, "model.pt")
+m2 = Net(seed=99)
+load_model(m2, "model.pt")
+
+d = m(xt) - m2(xt)
+print(f"reload_diff={item(sum(d * d)) ** 0.5:.10f}")
+print(f"test_acc={accuracy(m2(xt), yt):.4f}")

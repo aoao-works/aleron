@@ -1,0 +1,20 @@
+model Mlp = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+tr = read_csv("train.csv", cols=9, header=True)
+te = read_csv("test.csv", cols=9, header=True)
+
+mu, sd = mean(tr[:, :8], dim=0), std(tr[:, :8], dim=0) + 1e-6
+X = (tr[:, :8] - mu) / sd
+y = cast(tr[:, 8], i64)
+Xte = (te[:, :8] - mu) / sd
+yte = cast(te[:, 8], i64)
+
+m = Mlp(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(30):
+    total, n = 0.0, 0
+    for xb, yb in batches((X, y), size=32, seed=e):
+        total = total + step(opt, cross_entropy(m(xb), yb))
+        n = n + 1
+    print(f"epoch={e} loss={total / n:.6f}")
+print(f"test_acc={accuracy(m(Xte), yte):.4f}")

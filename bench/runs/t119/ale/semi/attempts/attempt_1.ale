@@ -1,0 +1,52 @@
+model Enc = Linear(20 -> 32) |> relu |> Linear(32 -> 8)
+model Dec = Linear(8 -> 32) |> relu |> Linear(32 -> 20)
+model Head = Linear(8 -> 4)
+
+# A file that cannot be read ends the program with "error: cannot read <name>: ...".
+U = read_csv("unlabeled.csv", cols=20, header=True)
+TR = read_csv("train.csv", cols=21, header=True)
+VA = read_csv("val.csv", cols=21, header=True)
+TE = read_csv("test.csv", cols=21, header=True)
+
+mu, sd = mean(U, dim=0), std(U, dim=0) + 1e-6
+Xu = (U - mu) / sd
+xtr = (TR[:, :20] - mu) / sd
+ytr = cast(TR[:, 20], i64)
+xva = (VA[:, :20] - mu) / sd
+yva = cast(VA[:, 20], i64)
+xte = (TE[:, :20] - mu) / sd
+yte = cast(TE[:, 20], i64)
+
+enc = Enc(seed=0)
+dec = Dec(seed=1)
+opt = adam([enc, dec], lr=0.005)
+for e in range(15):
+    for xb, _ in batches((Xu, Xu), size=100, seed=e):
+        loss = step(opt, mse(dec(enc(xb)), xb))
+
+print(f"recon={item(mse(dec(enc(Xu)), Xu)):.6f}")
+
+# The encoder is frozen from here on; only the head is trained.
+Htr = enc(xtr)
+Hva = enc(xva)
+Hte = enc(xte)
+
+head = Head(seed=2)
+opt2 = adam(head, lr=0.01)
+best_acc, best_e, best_head = -1.0, -1, copy(head)
+bad = 0
+for e in range(60):
+    for xb, yb in batches((Htr, ytr), size=20, seed=e):
+        loss = step(opt2, cross_entropy(head(xb), yb))
+    va = accuracy(head(Hva), yva)
+    if va > best_acc:
+        best_acc, best_e, best_head = va, e, copy(head)
+        bad = 0
+    else:
+        bad = bad + 1
+        if bad >= 5:
+            break
+
+print(f"best_epoch={best_e}")
+print(f"best_val_acc={best_acc:.4f}")
+print(f"test_acc={accuracy(best_head(Hte), yte):.4f}")
