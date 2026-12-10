@@ -1,0 +1,362 @@
+"""PyTorch for pytypes.py: what its functions, modules and tensors give, and what they refuse.
+
+PyTorch itself is asked, on tensors that have a shape and a dtype but no data (the `meta` device). Where a shape is not
+known, only a call that PyTorch refuses whatever the shape is (a str for a number, an argument too few) is reported."""
+from __future__ import annotations
+
+import ast
+import inspect
+import sys
+import warnings
+
+from . import pytypes as T
+from .pytypes import ANY, BOOL, FLOAT, INT, NONE, STR, Ext, P, Seq, Tup, Wrong, XI
+
+BAD = {"save", "load", "seed", "manual_seed", "compile", "from_numpy", "from_file", "frombuffer", "initial_seed", "hub", "asarray",
+       "as_tensor", "typename", "is_tensor", "no_grad", "enable_grad", "inference_mode", "device", "Generator", "equal", "allclose"}
+# functions and methods that always give one tensor
+GIVES = set("""randn rand zeros ones full tensor arange linspace randperm randint eye empty randn_like rand_like zeros_like ones_like
+full_like stack cat concat concatenate where exp log sqrt abs tanh sigmoid relu gelu softmax log_softmax silu leaky_relu elu dropout
+mean sum std var reshape view flatten permute transpose t squeeze unsqueeze float long int bool double half detach cpu clone
+argmax argmin argsort matmul mm bmm pow clamp repeat expand contiguous round floor ceil sin cos masked_fill gather index_select
+cross_entropy mse_loss l1_loss nll_loss binary_cross_entropy binary_cross_entropy_with_logits smooth_l1_loss huber_loss one_hot
+normalize pad interpolate cosine_similarity max_pool2d avg_pool2d layer_norm einsum outer dot cumsum tril triu eq ne lt gt le ge
+from_numpy as_tensor index_add scatter scatter_add flip roll square reciprocal logical_not logical_and logical_or isnan softplus""".split())
+SKIP = {"item", "tolist", "numpy", "backward", "register_hook", "retain_grad", "requires_grad_", "share_memory_", "pin_memory",
+        "__array__", "apply_", "map_", "cuda", "to", "type", "new_tensor", "nonzero", "unique", "bincount"}
+FULL = 10_000_000_000
+
+
+class Unknown(Exception):
+    pass
+
+
+class TO(XI):
+    """An object of PyTorch: a tensor, a module, an optimizer, a dtype. `val`: one like it, on the meta device."""
+    def __init__(self, cls, val=None):
+        self.cls, self.val = cls, val
+
+    def sig(self):
+        if self.val is None:
+            return (self.cls, None)
+        if hasattr(self.val, "shape") and hasattr(self.val, "dtype"):
+            return (self.cls, tuple(self.val.shape), str(self.val.dtype))
+        return (self.cls, repr(self.val))
+
+
+class Torch:
+    def __init__(self, walker):
+        import torch
+        self.w, self.torch, self.nn = walker, torch, torch.nn
+        self.tensor = TO(torch.Tensor)
+
+    def is_tensor(self, t) -> bool:
+        return isinstance(t, TO) and t.cls is self.torch.Tensor
+
+    def is_module(self, t) -> bool:
+        return isinstance(t, TO) and isinstance(t.cls, type) and issubclass(t.cls, self.nn.Module)
+
+    def is_optimizer(self, t) -> bool:
+        return isinstance(t, TO) and isinstance(t.cls, type) and issubclass(t.cls, self.torch.optim.Optimizer)
+
+    # ---- values
+    def real(self, t, dummy=False):
+        """The value that a kind stands for; with `dummy`, one of that kind."""
+        if isinstance(t, P):
+            if t.name == "None":
+                return None
+            if t.val is ...:
+                if not dummy:
+                    raise Unknown
+                return {**T.SAMPLES, "int": 2}[t.name]
+            if isinstance(t.val, int) and abs(t.val) > FULL:
+                raise Unknown
+            return t.val
+        if isinstance(t, Tup):
+            return tuple(self.real(x, dummy) for x in t.items)
+        if isinstance(t, Ext):
+            return t.obj
+        if isinstance(t, TO):
+            if t.val is not None:
+                return t.val
+            if dummy and self.is_tensor(t):
+                return self.torch.zeros(2, 2, 2, 2, device="meta")
+        if isinstance(t, Seq) and dummy and t.kind == "list":
+            return [] if t.elem is None else [self.real(t.elem, dummy)]
+        raise Unknown
+
+    def give(self, v, exact):
+        torch = self.torch
+        if isinstance(v, torch.Tensor):
+            return TO(torch.Tensor, v if exact and v.is_meta else None)
+        if isinstance(v, self.nn.Module):
+            return TO(type(v), v if exact else None)
+        if isinstance(v, torch.Size):
+            return Tup(P("int", x) for x in v) if exact else ANY
+        if type(v) is tuple:
+            return Tup(self.give(x, exact) for x in v)
+        if v is None:
+            return NONE
+        if type(v) in (bool, int, float, str):
+            return P(type(v).__name__, v if exact else ...)
+        if isinstance(v, torch.dtype):
+            return TO(torch.dtype, v if exact else None)
+        return ANY
+
+    def run(self, f, args, kw, name, start=()):
+        """Call `f` as the program does; `start`: what comes before its arguments."""
+        exact = True
+        try:
+            vals, kws = [self.real(a) for a in args], {k: self.real(v) for k, v in kw.items()}
+        except Unknown:
+            exact = False
+            try:
+                vals, kws = [self.real(a, True) for a in args], {k: self.real(v, True) for k, v in kw.items()}
+            except Unknown:
+                return None
+        return self.attempt(lambda: f(*start, *vals, **kws), name, exact)
+
+    def attempt(self, do, name, exact):
+        torch = self.torch
+        try:
+            with warnings.catch_warnings(), torch.device("meta"), torch.no_grad():
+                warnings.simplefilter("ignore")
+                return self.give(do(), exact)
+        except NotImplementedError as ex:
+            if "missing the required \"forward\"" in str(ex):
+                raise Wrong("E0202", f"`{name}`: {first(ex)}") from None
+        except TypeError as ex:
+            if not ("ot supported between" in str(ex) and not exact):
+                raise Wrong("E0202" if "argument" in str(ex) else "E0201", f"`{name}`: {first(ex)}") from None
+        except (RuntimeError, ValueError, IndexError, AssertionError) as ex:
+            text = first(ex)
+            if exact and text and not any(x in text.lower() for x in ("meta", "device", "generator", "internal", "not implemented",
+                                                                      "storage", "data-dependent")):
+                raise Wrong("E0303" if "dtype" in text or "scalar type" in text else "E0301", f"`{name}`: {text}") from None
+        except Exception:
+            pass
+        return None
+
+    # ---- names
+    def attr(self, t, name, node):
+        torch = self.torch
+        if name in self.w.stored and not (t.val is None and self.is_tensor(t)):
+            return ANY
+        if self.is_tensor(t):
+            if not hasattr(torch.Tensor, name):
+                raise Wrong("E0101", f"a Tensor has no `{name}`", T.near(name, dir(torch.Tensor)))
+            if name in ("shape", "dtype", "ndim") and t.val is not None:
+                return self.give(getattr(t.val, name), True)
+            if name in ("T", "mT"):
+                return self.attempt(lambda: getattr(t.val, name), name, True) or TO(torch.Tensor) if t.val is not None else TO(torch.Tensor)
+            return T.Bound(t, name) if callable(getattr(torch.Tensor, name)) else ANY
+        if t.val is None or not isinstance(t.val, self.nn.Module):
+            if hasattr(t.cls, name):
+                return T.Bound(t, name) if callable(getattr(t.cls, name)) else ANY
+            if self.is_optimizer(t) and name not in ("param_groups", "state", "defaults"):
+                raise Wrong("E0101", f"`{t.cls.__name__}` has no `{name}`", T.near(name, dir(t.cls)))
+            return ANY
+        if not hasattr(t.val, name):
+            raise Wrong("E0101", f"`{t.cls.__name__}` has no `{name}`", T.near(name, dir(t.val)))
+        v = getattr(t.val, name)
+        if isinstance(v, (torch.Tensor, self.nn.Module, int, float, str)):
+            return self.give(v, True)
+        return T.Bound(t, name) if callable(v) else ANY
+
+    def index(self, t, e):
+        """`t[...]`"""
+        if not self.is_tensor(t):
+            return ANY
+
+        def part(x):
+            if isinstance(x, ast.Slice):
+                return slice(*(None if y is None else self.real(self.w.ev(y)) for y in (x.lower, x.upper, x.step)))
+            return self.real(self.w.ev(x))
+        whole = e.slice.elts if isinstance(e.slice, ast.Tuple) else [e.slice]
+        for x in whole:
+            if not isinstance(x, ast.Slice) and all(isinstance(m, P) and m.name in ("str", "float") for m in T.members(self.w.ev(x))):
+                raise Wrong("E0201", f"a Tensor is indexed by ints, slices and tensors, not {T.article(self.w.ev(x))}")
+        if t.val is None:
+            return TO(self.torch.Tensor)
+        try:
+            k = tuple(part(x) for x in whole)
+        except Unknown:
+            return TO(self.torch.Tensor)
+        return self.attempt(lambda: t.val[k], ast.unparse(e)[:40], True) or TO(self.torch.Tensor)
+
+    def op(self, sign, fn, a, b):
+        tensors = [self.is_tensor(x) for x in (a, b)]
+        if not any(tensors):
+            for x in (a, b):
+                if self.is_module(x) or self.is_optimizer(x):
+                    raise Wrong("E0201", f"`{sign}` is not defined for {T.show(a)} and {T.show(b)}")
+            return ANY
+        got = self.run(fn, [a, b], {}, sign)
+        return got if isinstance(got, TO) else TO(self.torch.Tensor) if got is None and all(
+            t or isinstance(x, P) for t, x in zip(tensors, (a, b))) else ANY
+
+    # ---- calls
+    def bind(self, f, args, kw, name, me=False):
+        try:
+            inspect.signature(f).bind(*([None] if me else []), *args, **kw)
+        except TypeError as ex:
+            raise Wrong("E0202", f"`{name}`: {ex}") from None
+        except ValueError:
+            pass
+
+    def call_object(self, t, args, kw):
+        """A module called: `model(x)`."""
+        name = t.cls.__name__
+        if not self.is_module(t):
+            if self.is_tensor(t) or self.is_optimizer(t):
+                raise Wrong("E0201", f"{T.article(t)} cannot be called")
+            return ANY
+        self.bind(t.cls.forward, args, kw, name, True)
+        for x in (*args, *kw.values()):
+            if self.is_module(x) or self.is_optimizer(x) or isinstance(x, T.Cls):
+                raise Wrong("E0201", f"`{name}` takes tensors, not {T.article(x)}")
+        got = self.run(t.val, args, kw, name) if t.val is not None else None
+        if got is not None:
+            return got
+        return ANY if any(n in name for n in ("RNN", "LSTM", "GRU", "Attention", "Transformer", "Identity", "Adaptive")) else TO(self.torch.Tensor)
+
+    def method(self, t, name, args, kw, e):
+        torch = self.torch
+        if self.is_module(t):
+            f = getattr(t.cls, name, None)
+            if f is not None:
+                self.bind(f, args, kw, f".{name}", True)
+            return t if name in ("train", "eval", "to", "cpu", "cuda", "requires_grad_", "float", "double") else ANY
+        if not self.is_tensor(t):
+            f = getattr(t.cls, name, None)
+            if f is not None and self.is_optimizer(t) and name in ("zero_grad", "state_dict"):
+                self.bind(f, args, kw, f".{name}", True)
+            return ANY
+        if name == "item":
+            if args or kw:
+                raise Wrong("E0202", f"`.item()` takes no arguments, got {len(args) + len(kw)}")
+            if t.val is None:
+                return ANY
+            return FLOAT if t.val.dtype.is_floating_point else BOOL if t.val.dtype == torch.bool else INT
+        if name == "backward":
+            return NONE
+        if name in SKIP:
+            return TO(torch.Tensor) if name in ("cuda", "to", "requires_grad_") else ANY
+        got = self.run(getattr(torch.Tensor, name), [t, *args], kw, f".{name}")
+        return got if got is not None else TO(torch.Tensor) if name in GIVES else ANY
+
+    def function(self, obj, args, kw, e):
+        """A function or class of PyTorch; None: not one this module knows."""
+        torch, nn = self.torch, self.nn
+        mod, name = getattr(obj, "__module__", None) or "", getattr(obj, "__name__", "")
+        if mod == "aleron.torchlib":
+            return self.own(name, args, kw, e)
+        if isinstance(obj, type):
+            if issubclass(obj, nn.Module) and mod.startswith("torch.nn.modules"):
+                if obj in (nn.Module, nn.ModuleList, nn.ModuleDict, nn.ParameterList):
+                    return ANY
+                self.bind(obj, args, kw, name)
+                if obj is nn.Sequential:
+                    for x in args:
+                        if isinstance(x, (P, Ext, T.Func)) or self.is_tensor(x):
+                            raise Wrong("E0201", f"`Sequential` takes modules, not {T.article(x)}")
+                got = self.run(obj, args, kw, name)
+                return got if got is not None else TO(obj)
+            if issubclass(obj, torch.optim.Optimizer):
+                return self.optimizer(obj, args, kw, name)
+            return None
+        known = mod == "torch.nn.functional" or getattr(torch, name, None) is obj and "torch" in (mod or "torch") or \
+            getattr(nn.functional, name, None) is obj
+        if not known or name in BAD or name.startswith(("set_", "get_", "is_", "use_")):
+            if known and name in GIVES:
+                return TO(torch.Tensor)
+            return None
+        got = self.run(obj, args, kw, name)
+        return got if got is not None else TO(torch.Tensor) if name in GIVES else ANY
+
+    def optimizer(self, obj, args, kw, name):
+        params = args[0] if args else kw.get("params")
+        if self.is_module(params) or isinstance(params, T.Inst) and net(params.cls, self.nn):
+            raise Wrong("E0201", f"`{name}` takes the parameters of a model: model.parameters()", "model.parameters()")
+        p = [self.nn.Parameter(self.torch.zeros(2))]
+        rest = {k: v for k, v in kw.items() if k != "params"}
+        try:
+            vals, kws = [self.real(a) for a in args[1:]], {k: self.real(v) for k, v in rest.items()}
+        except Unknown:
+            return TO(obj)
+        if all(type(v) in (int, float, bool) for v in (*vals, *kws.values())):
+            return TO(obj)                   # (making one loads much of PyTorch)
+        try:
+            obj(p, *vals, **kws)
+        except (TypeError, ValueError) as ex:
+            raise Wrong("E0202", f"`{name}`: {first(ex)}") from None
+        except Exception:
+            pass
+        return TO(obj)
+
+    KINDS = {"step": ("an optimizer", "a tensor"), "accuracy": ("a tensor", "a tensor"), "save_model": ("a model", "a str"),
+             "load_model": ("a model", "a str"), "read_csv": ("a str",), "read_file": ("a str",)}
+
+    def own(self, name, args, kw, e):
+        """The short forms of `aleron guide ml`."""
+        from . import torchlib
+        self.bind(getattr(torchlib, name), args, kw, name)
+        for want, t in zip(self.KINDS.get(name, ()), args):
+            fits = [want == "an optimizer" and self.is_optimizer(m) or want == "a tensor" and self.is_tensor(m) or
+                    want == "a model" and (self.is_module(m) or isinstance(m, T.Inst) and not (isinstance(m, T.Cls))) or
+                    want == "a str" and isinstance(m, P) and m.name == "str" or
+                    not isinstance(m, (P, Tup, TO, T.Inst)) or want == "a str" and not isinstance(m, (P, TO, Tup))
+                    for m in T.members(t)]
+            if not any(fits):
+                sig = {"step": "step(opt, loss)", "accuracy": "accuracy(scores, y)"}.get(name, f"{name}({'model, path' if 'model' in name else 'path'})")
+                raise Wrong("E0201", f"`{name}` gets {T.article(t)} where {want} belongs", sig)
+        if name in ("adam", "adamw", "sgd"):
+            rest = args[1:]
+            got = self.optimizer(getattr(self.torch.optim, {"adam": "Adam", "adamw": "AdamW", "sgd": "SGD"}[name]),
+                                 [ANY, *rest], {k: v for k, v in kw.items() if k != "m"}, name)
+            return got
+        if name == "read_csv":
+            return TO(self.torch.Tensor)
+        if name == "batches":
+            size = kw.get("size")
+            if size is not None:
+                self.w.numbers("batches", [size], ("int",), "a whole number as its size")
+            many = args[0].items if len(args) == 1 and isinstance(args[0], Tup) else args
+            items = [TO(self.torch.Tensor) if self.is_tensor(a) else ANY for a in many]
+            for a in many:
+                if isinstance(a, P):
+                    raise Wrong("E0201", f"`batches` takes tensors, not {T.article(a)}", "batches(x, y, size=32)")
+            return self.w.make(e, Seq, "iter", Tup(items) if len(many) > 1 or isinstance(args[0], Tup) else items[0])
+        if name in ("step", "accuracy"):
+            return FLOAT
+        if name in ("copy", "load_model"):
+            return args[0] if args and name == "copy" else ANY
+        if name == "save_model":
+            return NONE
+        if name == "read_file":
+            return STR
+        return ANY
+
+
+def net(cls, nn) -> bool:
+    return any(isinstance(b, Ext) and b.obj is nn.Module for c in cls.mro() for b in c.bases)
+
+
+def first(ex) -> str:
+    return next((x.strip() for x in str(ex).splitlines() if x.strip()), "")[:200]
+
+
+def uses(tree) -> bool:
+    return any(isinstance(n, ast.Import) and any(a.name.split(".")[0] == "torch" for a in n.names) or
+               isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "torch" and not n.level for n in ast.walk(tree))
+
+
+def ready() -> bool:
+    """Can PyTorch be loaded?"""
+    if "torch" in sys.modules:
+        return True
+    try:
+        import torch  # noqa: F401
+        return True
+    except Exception:
+        return False

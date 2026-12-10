@@ -257,6 +257,16 @@ can only be `None` used as something else. What it cannot decide it says nothing
 this repository it reports nothing; over 612 files of the standard library, 3. Programs Aleron reads natively in the
 Python spelling get it as a second opinion.
 
+**PyTorch's spelling.** A `.ale` file may be PyTorch as it is written every day, with nothing imported (`given.py`
+supplies what it uses: `torch`, `nn`, `F`, `math`, `Counter`, ...). `nnstyle.py` reads `nn.Sequential`, `nn.Module`
+classes, `optim`, the zero_grad / backward / step lines and `no_grad` as Aleron's models and training, so that shapes are
+checked as types and a small program runs without loading PyTorch. What it cannot read makes the file a Python program,
+for which `torchlib.py` has the same short forms (`read_csv`, `batches`, `step`, `accuracy`, ...).
+
+**A name that some branches give a value.** Python has no rule for it and programs rely on that (`if cmd == "pay": who =
+...`, and later `if cmd == "pay":` again). Native Aleron asks for a value in every branch; where it would refuse a Python
+program for that alone, `unset.py` looks again, and reports the use only where no test stands between it and the branches.
+
 **PyTorch beside an Aleron model.** Any tensor function or method Aleron has no rule of its own for is PyTorch's, under
 its own name (`torchops.py`). Its result type comes from PyTorch itself, run on tensors without data (the `meta`
 device) while checking. Such a program runs on the PyTorch backend.
