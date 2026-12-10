@@ -16,3 +16,8 @@ examples/**/*.npz
 examples/python/*.ale
 # VS Code extension packages built by editors/vscode/build_vsix.py
 *.vsix
+
+# copied next to npm/package.json by `npm pack`
+npm/LICENSE
+npm/NOTICE
+npm/*.tgz

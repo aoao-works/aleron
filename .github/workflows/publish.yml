@@ -42,3 +42,24 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  npm:
+    # The launcher in npm/ runs the PyPI package of the same version, so it goes out after it.
+    # Skipped until the package is set up on npm and the repository variable NPM is "true" (see npm/PUBLISHING.md).
+    if: github.event_name == 'release' && vars.NPM == 'true'
+    needs: pypi
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/aleron
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm publish
+        working-directory: npm
