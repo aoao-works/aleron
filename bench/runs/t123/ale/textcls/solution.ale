@@ -1,0 +1,16 @@
+model TextNet:
+    emb: Embedding(50 -> 16)
+    ln: LayerNorm(16)
+    out: Linear(16 -> 3)
+    def forward(self, ids):
+        return self.out(self.ln(self.emb(ids)).mean(dim=1))
+
+X = randint([256, 12], 0, 50, seed=0)
+teacher = TextNet(seed=1)
+y = argmax(teacher(X), dim=1)
+
+s = TextNet(seed=2)
+opt = adam(s, lr=0.02)
+for e in range(300):
+    loss = step(opt, cross_entropy(s(X), y))
+print(f"acc={accuracy(s(X), y):.4f}")

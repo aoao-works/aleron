@@ -1,0 +1,56 @@
+def tokens(text):
+    t = text.strip().lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return t.split(" ")
+
+def parse(path):
+    rows = []
+    for line in read_file(path).splitlines():
+        if line.strip() == "":
+            continue
+        label, text = line.split("\t", 1)
+        rows.append((int(label), tokens(text)))
+    return rows
+
+train = parse("train.tsv")
+test = parse("test.tsv")
+
+# vocabulary: words occurring at least twice in train.tsv; id 0 pads, id 1 is unknown
+counts = {}
+for _, toks in train:
+    for w in toks:
+        counts[w] = counts.get(w, 0) + 1
+vocab = {}
+for w in counts:
+    if counts[w] >= 2:
+        vocab[w] = len(vocab) + 2
+V = len(vocab) + 2
+
+def encode(rows):
+    ids = []
+    for _, toks in rows:
+        row = [vocab.get(w, 1) for w in toks[:16]]
+        ids.append(row + [0] * (16 - len(row)))
+    return tensor(ids).long(), tensor([lab for lab, _ in rows]).long()
+
+model Bag:
+    emb: Embedding(V -> 32)
+    out: Linear(32 -> 2)
+    def forward(self, ids):
+        return self.out(self.emb(ids).mean(dim=1))
+
+x, y = encode(train)
+xt, yt = encode(test)
+
+m = Bag(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(20):
+    for xb, yb in batches((x, y), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+
+save_model(m, "model.pt")
+m2 = load_model(Bag, "model.pt")
+reload_diff = (m(xt) - m2(xt)).abs().max().item()
+print(f"reload_diff={reload_diff:.3e}")
+print(f"test_acc={accuracy(m2(xt), yt):.4f}")
