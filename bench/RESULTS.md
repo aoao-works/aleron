@@ -124,11 +124,11 @@ the logs, the run folders and the arm label `kata` use that name.
 
     | Total of the 168 | Seconds |
     |---|---|
-    | `python x.py` | 68.4 |
-    | `aleron run x.py`, first time, check included | 52.5 |
-    | `aleron run x.py`, later | 29.3 |
+    | `python x.py` | 73.3 |
+    | `aleron run x.py`, first time, check included | 48.6 |
+    | `aleron run x.py`, later | 29.7 |
 
-    A short program is slower the first time (about 0.25 s against 0.1 s), and equal afterwards.
+    A short program is slower the first time (about 0.2 s against 0.1 s, with two running at once), and equal afterwards.
     Mistakes put into these programs at random, found before running (no finding in 1030 past programs is false;
     one is a refusal of `eval`):
 

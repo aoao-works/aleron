@@ -175,9 +175,9 @@ Programs written in both languages to do the same thing (Windows 11, Python 3.15
 |---|---|---|
 | Tokens, 19 machine-learning programs | 7327 | **4760 (-35%)** |
 | Tokens, 13 general programs | 2928 | **2695 (-8%)** |
-| Time, 13 general programs | 2.8 s | **1.5 s** (2.8 s the first time, when it compiles: a program that takes 0.06 s in Python takes 0.14 s then) |
-| Time, 168 Python programs that agents wrote, run with `aleron run x.py` | 53 s | **22 s** (43 s the first time); 167 print the same, one is refused for its `eval` |
-| Time, 18 machine-learning programs (start-up included) | 57 s | **18 s** |
+| Time, 13 general programs | 4.0 s | **1.9 s** (3.3 s the first time, when it compiles: a program that takes 0.07 s in Python takes 0.17 s then) |
+| Time, 168 Python programs that agents wrote, run with `aleron run x.py` | 73 s | **30 s** (48 s the first time); 167 print the same, one is refused for its `eval` |
+| Time, 18 machine-learning programs (start-up included) | 83 s | **27 s** |
 | Bugs found before running, of 215 and 210 random mistakes in the general programs | 26% (pyflakes) | **67%** |
 | Attacks that worked, of 55 Python programs | 55 | **0** (`aleron run x.py`; 37 refused before running, 18 stopped when they tried) |
 

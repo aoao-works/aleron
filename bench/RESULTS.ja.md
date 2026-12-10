@@ -1500,9 +1500,9 @@ tabular・reviews・holdout のデータフォルダに `README.md` を置き、
 
 | 168 本の合計 | 秒 |
 |---|---|
-| `python x.py` | 68.4 |
-| `aleron run x.py`（初回、検査を含む） | 52.5 |
-| `aleron run x.py`（2 回目から） | 29.3 |
+| `python x.py` | 73.3 |
+| `aleron run x.py`（初回、検査を含む） | 48.6 |
+| `aleron run x.py`（2 回目から） | 29.7 |
 
 短いプログラムは、初回だけ遅くなります（0.1 秒が約 0.25 秒）。2 回目からは同じくらいです。
 
