@@ -43,10 +43,11 @@ ANY = Any_()
 
 class P:
     """int, float, str, bool, None, bytes, complex; `val` when the program says which one."""
-    __slots__ = ("name", "val")
+    __slots__ = ("name", "val", "of")
 
-    def __init__(self, name, val=...):
+    def __init__(self, name, val=..., of=None):
         self.name, self.val = name, val
+        self.of = of            # (s, v, k): this int is k more than the length that `s` had at its version v
 
 
 INT, FLOAT, STR, BOOL, NONE, BYTES = P("int"), P("float"), P("str"), P("bool"), P("None"), P("bytes")
@@ -57,6 +58,9 @@ class Seq:
     """A list, set, deque, iterator, ... that may change: `elem` is the kind of its items, None until it has any."""
     def __init__(self, kind, elem=None):
         self.kind, self.elem = kind, elem
+        self.size = None            # how many items, when the program says so
+        self.items = None           # the items themselves, when they are written out and nothing changes them
+        self.version = 0            # counts what may change the number of items
 
 
 class Map:
@@ -489,7 +493,7 @@ class Walker:
         for x in members(b):
             for k, y in enumerate(out):
                 if same(x, y):
-                    if isinstance(x, P) and not (x.val is y.val or type(x.val) is type(y.val) and x.val == y.val):
+                    if isinstance(x, P) and (x.of != y.of or not (x.val is y.val or type(x.val) is type(y.val) and x.val == y.val)):
                         out[k] = P(x.name)
                     elif isinstance(x, Tup) and x is not y:
                         out[k] = Tup(self.join(p, q) for p, q in zip(x.items, y.items))
@@ -510,6 +514,7 @@ class Walker:
         if depth > 6:
             return
         if isinstance(t, Seq):
+            self.changed(t)
             if t.elem is not ANY:
                 e, t.elem = t.elem, ANY
                 self.epoch += 1
@@ -527,7 +532,7 @@ class Walker:
     def loosen(self, t):
         """Without the exact value: what a container or an object holds may be another one next time."""
         if isinstance(t, P):
-            return P(t.name) if t.val is not ... else t
+            return P(t.name) if t.val is not ... or t.of else t
         if isinstance(t, Tup):
             return Tup(self.loosen(x) for x in t.items)
         if isinstance(t, Un):
@@ -541,6 +546,11 @@ class Walker:
         if self.key(out) != self.key(old):
             self.epoch += 1
         return out
+
+    def changed(self, t) -> None:
+        for x in members(t):
+            if isinstance(x, Seq):
+                x.size, x.items, x.version = None, None, x.version + 1
 
     def put(self, t, elem) -> None:
         for x in members(t):
@@ -732,6 +742,7 @@ class Walker:
             elem = self.items_of(new, s.value)
             for x in members(old):
                 if isinstance(x, Seq):
+                    self.changed(x)
                     self.put(x, elem)
             if not isinstance(old, Un):
                 return self.assign(s.target, old, s.value)
@@ -785,6 +796,8 @@ class Walker:
 
     def st_Delete(self, s):
         for x in s.targets:
+            if isinstance(x, ast.Subscript):
+                self.changed(self.ev(x.value))
             if isinstance(x, ast.Name):
                 self.f.vars.pop(x.id, None)
             elif isinstance(x, ast.Subscript):
@@ -926,11 +939,98 @@ class Walker:
     def st_For(self, s):
         it = self.ev(s.iter)
         elem = self.items_of(it, s.iter)
+        stop = self.stop(s.iter) if self.can() else None
+        items = it.items if isinstance(it, (Tup, Seq)) else None
 
         def first():
             e = self.items_of(it, s.iter) if elem is not ANY else ANY
             self.assign(s.target, e, s.iter)
         self.loop(s.body, s.orelse, first, None)
+        if stop is not None:
+            self.past_end(s.target, s.body, stop)
+        if items and len(items) <= 16 and not s.orelse and self.f.alive and self.can():
+            self.each(s, items)
+
+    def each(self, s, items) -> None:
+        """The body of a loop over items that are written out, once for each item."""
+        f = self.f
+        kept = dict(f.vars), f.breaks, f.continues, self.quiet, self.sure, set(f.maybe)
+        self.quiet += 1
+        try:
+            for x in items:
+                f.vars, f.alive, f.breaks, f.continues = dict(kept[0]), True, [], []
+                self.sure = self.quiet
+                self.assign(s.target, self.ev(x) if isinstance(x, ast.AST) else x, s.iter)
+                self.block(s.body)
+        finally:
+            f.vars, f.breaks, f.continues, self.quiet, self.sure, f.maybe = kept
+            f.alive = True
+
+    def stop(self, e):
+        """Where a `range(...)` ends: a number, or an int that is so much more than the length of something."""
+        if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "range" and 1 <= len(e.args) <= 2
+                and not e.keywords):
+            return None
+        x = e.args[-1]
+        try:
+            n = number(x)
+            if len(e.args) == 2 and number(e.args[0]) >= n:
+                return None
+            return n
+        except ValueError:
+            pass
+        k = 0
+        while isinstance(x, ast.BinOp) and isinstance(x.op, (ast.Add, ast.Sub)) and isinstance(x.right, ast.Constant) and \
+                isinstance(x.right.value, int):
+            k += x.right.value if isinstance(x.op, ast.Add) else -x.right.value
+            x = x.left
+        if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "len" and len(x.args) == 1 and \
+                isinstance(x.args[0], ast.Name):
+            return (x.args[0].id, k)
+        t = self.ev(e.args[-1])
+        return t.of if isinstance(t, P) else None
+
+    def past_end(self, target, body, stop) -> None:
+        """`xs[i]` in `for i in range(len(xs) + 1)`: the last time through, there is no such item."""
+        if not isinstance(target, ast.Name) or leaves(body):
+            return
+        stored = {n.id for s in body for n in ast.walk(s) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+        if target.id in stored:
+            return
+        for x in certain(body, target.id):
+            c, k = 0, x.slice
+            if isinstance(k, ast.BinOp) and isinstance(k.op, (ast.Add, ast.Sub)) and isinstance(k.right, ast.Constant) and \
+                    isinstance(k.right.value, int):
+                c, k = k.right.value if isinstance(k.op, ast.Add) else -k.right.value, k.left
+            if not (isinstance(k, ast.Name) and k.id == target.id):
+                continue
+            if any(isinstance(n, ast.Call) or isinstance(n, ast.Name) and n.id in stored for n in ast.walk(x.value)):
+                continue
+            self.quiet += 1
+            try:
+                t = self.ev(x.value)
+            finally:
+                self.quiet -= 1
+            if isinstance(stop, int):
+                size = t.size if isinstance(t, Seq) and t.kind in ("list", "tuple") else len(t.items) if isinstance(t, Tup) else None
+                if size is None or stop - 1 + c < size:
+                    continue
+                what = f"has {size} item(s)"
+            elif len(stop) == 2:
+                if not (isinstance(x.value, ast.Name) and x.value.id == stop[0] and stop[1] - 1 + c >= 0 and
+                        (isinstance(t, Seq) and t.kind in ("list", "tuple") or isinstance(t, P) and t.name == "str")):
+                    continue
+                if isinstance(t, Seq) and any(
+                        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+                        and n.func.value.id == stop[0] for s in body for n in ast.walk(s)):
+                    continue
+                what = "has fewer items"
+            else:
+                if t is not stop[0] or t.version != stop[1] or stop[2] - 1 + c < 0:
+                    continue
+                what = "has fewer items"
+            self.report("E0301", f"`{ast.unparse(x)}` is past the end the last time through this loop: "
+                                 f"`{ast.unparse(x.value)}` {what}", x, "let the loop end earlier, or test the index first")
 
     st_AsyncFor = st_For
 
@@ -1174,7 +1274,9 @@ class Walker:
             self.hashable(k)
             return self.put_item(obj, k, v)
         if isinstance(obj, Seq) and obj.kind in ("list", "deque"):
+            obj.items = None
             if isinstance(node.slice, ast.Slice):
+                self.changed(obj)
                 for x in members(v):
                     self.put(obj, x.elem if isinstance(x, Seq) and x.elem is not None else ANY)
                 return
@@ -1310,7 +1412,10 @@ class Walker:
         return Tup([self.ev(x) for x in e.elts])
 
     def literal(self, e, kind):
+        new = (id(e), Seq, kind) not in self.made
         out = self.make(e, Seq, kind)
+        if new and not any(isinstance(x, ast.Starred) for x in e.elts):
+            out.size, out.items = len(e.elts), e.elts
         for x in e.elts:
             if isinstance(x, ast.Starred):
                 self.put(out, self.items_of(self.ev(x.value), x))
@@ -1444,6 +1549,9 @@ class Walker:
 
     def binop(self, op, l, r, e, aug=False):
         sign, fn = OPS[type(op)]
+        if isinstance(l, P) and isinstance(r, P) and l.of and sign in "+-" and type(r.val) is int:
+            s, v, k = l.of
+            return P("int", of=(s, v, k + r.val if sign == "+" else k - r.val))
         if l is ANY or r is ANY:
             if sign == "+" and self.plain_add:
                 for x in (l, r):
@@ -2107,6 +2215,11 @@ class Walker:
         return Un((NONE, XI(re.Match)))
 
     def seq_method(self, t, kind, name, args, kw, e):
+        if name not in ("index", "count", "copy"):
+            kept = t.size
+            self.changed(t)
+            if name in ("sort", "reverse"):
+                t.size = kept
         if name in ("append", "add", "appendleft"):
             if kind == "set":
                 self.hashable(args[0])
@@ -2390,6 +2503,8 @@ class Walker:
                 fine = True
             if not fine:
                 raise Wrong("E0201", f"`len` needs something that holds values, got {show(args[0])}")
+        if isinstance(args[0], Seq) and args[0].kind in ("list", "tuple"):
+            return P("int", of=(args[0], args[0].version, 0))
         return INT
 
     def numbers(self, name, args, kinds, what):
@@ -2402,6 +2517,8 @@ class Walker:
         if not 1 <= len(args) <= 3:
             raise Wrong("E0202", f"`range` takes 1 to 3 arguments, got {len(args)}")
         self.numbers("range", args, ("int", "bool"), "whole numbers")
+        if len(args) == 3 and isinstance(args[2], P) and args[2].val is not ... and not args[2].val:
+            raise Wrong("E0201", "the step of `range` cannot be 0")
         return self.make(e, Seq, "range", INT)
 
     def bi_int(self, args, kw, e):
@@ -2728,6 +2845,47 @@ def bare(node) -> bool:
 
 
 NT = collections.namedtuple("NT", "")
+
+
+def number(e) -> int:
+    """The int that is written there; ValueError if it is not one."""
+    if isinstance(e, ast.BinOp) and isinstance(e.op, (ast.Add, ast.Sub, ast.Mult)):
+        return OPS[type(e.op)][1](number(e.left), number(e.right))
+    v = ast.literal_eval(e)
+    if type(v) is not int:
+        raise ValueError
+    return v
+
+
+def leaves(body) -> bool:
+    """May the loop with this body end before its time, or skip a part of its body?"""
+    return any(isinstance(n, (ast.Break, ast.Continue, ast.Return, ast.Raise, ast.Try, ast.With, ast.Yield, ast.YieldFrom, ast.Match, ast.Assert))
+               or isinstance(n, ast.Call) and "exit" in ast.unparse(n.func) for s in body for n in ast.walk(s))
+
+
+def certain(body, i: str):
+    """The subscripts in the body of a loop over `i` that are looked up every time through."""
+    todo = list(body)
+    while todo:
+        n = todo.pop(0)
+        if isinstance(n, ast.Subscript):
+            yield n
+        if isinstance(n, (ast.If, ast.While)):
+            todo.append(n.test)
+        elif isinstance(n, ast.For):
+            todo.append(n.iter)
+            if not any(isinstance(x, ast.Name) and x.id == i for x in ast.walk(n.iter)):
+                todo += n.body
+        elif isinstance(n, ast.BoolOp):
+            todo.append(n.values[0])
+        elif isinstance(n, ast.IfExp):
+            todo.append(n.test)
+        elif isinstance(n, ast.Compare):
+            todo += [n.left, n.comparators[0]]
+        elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            todo.append(n.generators[0].iter)
+        elif not isinstance(n, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            todo += ast.iter_child_nodes(n)
 
 
 def has_yield(node) -> bool:

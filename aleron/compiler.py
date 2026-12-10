@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from . import ast as A
 from . import flow
-from . import failures, inout, lift
+from . import failures, given, inout, lift
 from . import lint
 from . import scopes
 from .checker import Checker
@@ -95,6 +95,8 @@ def as_python(src: str, path: str | None) -> Result | None:
 
 
 def examine(src: str, path: str | None) -> Result:
+    if ("nn." in src or "torch" in src) and given.torch_style(src) and (r := as_python(src, path)):
+        return r
     prog, diags = load(src, path)
     if prog is None or any(d.severity == "error" for d in diags):
         return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, place(diags))
@@ -112,7 +114,9 @@ def examine(src: str, path: str | None) -> Result:
         diags = sorted(diags, key=lambda d: (d.line, d.col))
         if chk.vague and not any(d.severity == "error" for d in diags) and (r := plain_python(src, path, chk.vague)):
             return r
-    return Result(chk.prog, chk, place(diags) + (second(src, path, prog) if not any(d.severity == "error" for d in diags) else []) + extern_safety(chk))
+    told = {d.line for d in place(diags)}
+    more = [] if any(d.severity == "error" for d in diags) else [d for d in second(src, path, prog) if d.line not in told]
+    return Result(chk.prog, chk, diags + more + extern_safety(chk))
 
 
 def second(src: str, path: str | None, prog: A.Program) -> list[Diag]:

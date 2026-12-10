@@ -222,7 +222,15 @@ def run_fenced(file: str) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     guard.install([file])
     try:
-        runpy.run_path(file, run_name="__main__")
+        from . import given
+        src = read(file)
+        if file.endswith(".ale") and given.missing(src, compile(src, file, "exec", 0x400)):
+            main = type(sys)("__main__")
+            main.__file__ = file
+            sys.modules["__main__"] = main
+            exec(compile(given.program(src), file, "exec"), main.__dict__)
+        else:
+            runpy.run_path(file, run_name="__main__")
     except guard.Denied as ex:
         sys.stdout.flush()
         print(f"{file}: {ex}", file=sys.stderr)
@@ -296,7 +304,8 @@ def run_py(file: str, c: dict) -> int:
         why = f" (auto: est. {est['numpy_seconds']:.2g} s of numpy compute; ALERON_BACKEND=torch|numpy to override)"
     from . import runtime
     if c["tensors"]:
-        print(f"// backend: {runtime.BACKEND}{why}", file=sys.stderr)
+        if os.environ.get("ALERON_VERBOSE"):
+            print(f"// backend: {runtime.BACKEND}{why}", file=sys.stderr)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)

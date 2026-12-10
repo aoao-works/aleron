@@ -371,8 +371,6 @@ def cmd_guide(a) -> int:
         print((here / "GUIDE.md").read_text(encoding="utf-8"), end="")
         return 0
     names = topics if "all" in a.topic else a.topic
-    if names == ["ml"]:                # what a program that trains a model needs: the page and this topic
-        print((here / "GUIDE.md").read_text(encoding="utf-8").split("Machine learning: ")[0], end="")
     bad = [t for t in names if t not in topics]
     if bad:
         print(f"unknown topic {bad[0]!r}; topics: {', '.join(topics)}, all")
