@@ -1657,7 +1657,9 @@ class Checker:
             return UNKNOWN
         visible = [k for s in self.scopes for k in s] + sorted(self.cur.derivable)
         s = suggest(n, visible)
-        self.error("E0101", f"unknown name `{n}`", e, fix=f"did you mean `{s}`?" if s else None)
+        # (a name that other branches give a value: plain.py looks closer)
+        self.error("E0101", f"unknown name `{n}`", e, fix=f"did you mean `{s}`?" if s else None,
+                   python=self.cur is not None and n in getattr(self.cur.node, "written", ()))
         return UNKNOWN
 
     def dim_of_expr(self, e) -> Dim | None:

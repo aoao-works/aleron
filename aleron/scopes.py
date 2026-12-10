@@ -88,7 +88,8 @@ class Fn:
                 todo.extend(x)
             elif isinstance(x, A.Node):
                 if isinstance(x, A.Assign):
-                    out.add(x.name)
+                    if not getattr(x, "mutates", False):       # `xs.append(v)` gives no value to a name that has none
+                        out.add(x.name)
                 elif isinstance(x, A.LetTuple) and getattr(x, "bare", False):
                     out.update(x.names)
                 elif isinstance(x, (A.For, A.ForBatch)):
@@ -359,7 +360,7 @@ class Fn:
         for s in b.stmts:
             if isinstance(s, (A.Return, A.Break, A.Continue)):
                 return None
-            if isinstance(s, A.Assign):
+            if isinstance(s, A.Assign) and not getattr(s, "mutates", False):
                 names.add(s.name)
             elif isinstance(s, A.Attempt):
                 inner = self.tried(s)
