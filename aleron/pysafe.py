@@ -36,7 +36,7 @@ _DUNDER_OK = {"__init__", "__name__", "__len__", "__getitem__", "__call__", "__i
               "__exit__", "__repr__", "__str__", "__eq__", "__hash__", "__doc__", "__version__", "__file__",
               "__class__", "__module__", "__qualname__"}
 _PROC_MODULES = {"subprocess", "ctypes", "cffi", "pty", "pexpect", "winreg", "_winapi", "msvcrt", "_ctypes", "_posixsubprocess",
-                 "nt", "posix", "webbrowser", "_overlapped", "tkinter", "turtle", "_tkinter"}
+                 "nt", "posix", "webbrowser", "_overlapped"}
 _OS_PROC = {"system", "popen", "fork", "forkpty", "kill", "killpg", "startfile", "execv", "execve", "execl",
             "execle", "execlp", "execlpe", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv",
             "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp"}
@@ -233,7 +233,10 @@ def safety_checks(src: str, allow_net=(), path: str = "") -> list:
             mods = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""]
             for m in mods:
                 root = m.split(".")[0]
-                if root in _PROC_MODULES:
+                if root in ("tkinter", "turtle", "_tkinter"):
+                    err("E0702", n, f"imports `{m}`: Tcl, which draws its windows, can start programs and read any file",
+                        "print the result, or write it to a file (the person who runs it can use `python` for a window)")
+                elif root in _PROC_MODULES:
                     err("E0702", n, f"imports `{m}`: it starts processes or calls native code",
                         "an ML program needs neither; compute in Python / PyTorch")
                 elif root in _LOAD_CODE_MODULES and not (root == "importlib" and isinstance(n, ast.ImportFrom)
