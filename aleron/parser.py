@@ -7,7 +7,7 @@ import re
 from . import ast as A
 from .ast import pos
 from .diagnostics import Diag, AleronError
-from . import pylib
+from . import nnstyle, pylib
 from .lexer import Tok, describe, lex
 
 CONST_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
@@ -21,6 +21,7 @@ PY_ONLY = {
     "yield": "return a List: build it with `xs.append(x)`",
 }
 FORMAT_SPEC = re.compile(r"(.?[<>^])?\+?0?\d*,?(\.\d+)?[fdge%sxb]?")
+NO_GRAD = ("no_grad", "inference_mode")
 CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 
 
@@ -41,8 +42,19 @@ class Parser:
         self.i = 0
         self.model = any(t.val == "model" and k.kind == "ident" and (not i or toks[i - 1].kind == "nl")
                          for i, (t, k) in enumerate(zip(toks, toks[1:])))
-        self.modules: dict = {"torch": "torch", "F": "torch.nn.functional"} if self.model else {}     # name -> the module it stands for (`import math as m`)
+        self.nn = None              # nnstyle.Reader, where the program uses PyTorch's own names
+        if any(t.kind == "ident" and t.val in ("nn", "torch", "optim") and k.kind == "op" and k.val == "."
+               for t, k in zip(toks, toks[1:])):
+            self.model = True
+            self.nn = nnstyle.Reader([])
+            plain_model(toks)
+        self.modules: dict = {"torch": "torch", "F": "torch.nn.functional", "nn": "torch.nn",
+                              "optim": "torch.optim"} if self.model else {}     # name -> the module it stands for (`import math as m`)
         self.names: dict = {}       # name -> (module, name): `from math import sqrt as root`
+        own = given(toks)           # what Python's own modules hold needs no import
+        self.names.update({n: (m, n) for m in ("collections", "heapq", "bisect", "itertools", "functools")
+                           for n in pylib.MODULES.get(m, ()) if n not in own and calls(toks, n, "(")})
+        self.modules.update({m: m for m in pylib.MODULES if m not in own and calls(toks, m, ".")})
         self.files = 0              # `with open(...)` so far
         self.raises: set = set()    # the program's own exception classes
 
@@ -103,6 +115,10 @@ class Parser:
     # ---- program ----
     def parse_program(self) -> A.Program:
         items, main = [], []
+        if self.nn:
+            self.nn.items = items
+            if any(t.kind == "ident" and t.val == "copy" and k.kind == "op" and k.val == "." for t, k in zip(self.t, self.t[1:])):
+                self.modules["copy"] = "copy"
 
         def top(at, *stmts):
             main.extend(stmts)
@@ -175,6 +191,8 @@ class Parser:
             items.append(A.FnDef("main", [], None, None, A.Block(main, **at), **at))
             items[-1].py = True
             items[-1].script = True
+        if self.nn:
+            self.nn.convert()
         pylib.add(items)
         return A.Program(items, line=1, col=1)
 
@@ -563,6 +581,9 @@ class Parser:
                 return False
             for part in rest.split(" , "):
                 attr, _, name = part.partition(" as ")
+                if mod == "torch" and attr in ("nn", "optim") or mod == "torch.nn" and attr == "functional":
+                    self.modules[name or attr] = f"{mod}.{attr}"
+                    continue
                 if mod not in pylib.IGNORED:          # (a name it does not have is an error where it is used)
                     self.names[name or attr] = (mod, attr)
         self.i += len(toks)
@@ -590,6 +611,11 @@ class Parser:
         while self.at_op("@"):
             at = self.next()
             name = self.parse_postfix()
+            if self.nn and isinstance(name, A.Call) and isinstance(name.func, A.Name) and name.func.name in NO_GRAD:
+                self.skip_nl()
+                if self.at_kw("fn"):
+                    return [self.parse_fn()]
+                continue
             kw_of = name.kwargs if isinstance(name, A.Call) else []
             name = name.func if isinstance(name, A.Call) else name
             if not (isinstance(name, A.Name) and name.name == "dataclass"):
@@ -602,6 +628,10 @@ class Parser:
         name = self.expect_ident("a class name")
         if self.at_op("("):
             self.next()
+            base = self.parse_postfix() if self.nn and not self.at_op(")") else None
+            if base is not None and isinstance(base, A.Name) and base.name in ("nn.Module", "Module"):
+                self.expect_op(")")
+                return self.nn.module(name.val, self.parse_block(), kw)
             if not self.at_op(")") and not (self.peek().val == "object" and self.next()):
                 self.fail("classes have no base class here", fix="put the fields of the base into the class")
             self.expect_op(")")
@@ -726,6 +756,8 @@ class Parser:
         opened = []
         while True:
             e = self.parse_postfix()
+            if self.nn and isinstance(e, A.Call) and isinstance(e.func, A.Name) and e.func.name in NO_GRAD:
+                return self.parse_block().stmts
             if not (isinstance(e, A.Call) and isinstance(e.func, A.Name) and e.func.name == "open" and e.args):
                 raise AleronError(Diag("E0001", "`with` is for files here", tok.line, tok.col, fix="with open(path) as f: ..."))
             if not (self.peek().kind == "ident" and self.peek().val == "as"):
@@ -784,7 +816,8 @@ class Parser:
             return self.parse_fn()
         if tok.kind == "ident" and tok.val == "try" and (self.at_op("{", 1) or self.at_op(":", 1)):
             return self.parse_try()
-        if tok.kind == "ident" and tok.val == "with" and self.peek(1).kind == "ident" and self.at_op("(", 2):
+        if tok.kind == "ident" and tok.val == "with" and self.peek(1).kind == "ident" and (
+                self.at_op("(", 2) or self.nn and self.at_op(".", 2)):
             return self.parse_with()
         if tok.kind == "ident" and tok.val == "raise" and self.peek(1).kind in ("ident", "nl", "eof", "op") \
                 and not (self.peek(1).kind == "op" and not self.at_op("}", 1)):
@@ -1420,6 +1453,21 @@ class Parser:
                 return e
 
     def module_item(self, mod: str, attr: str, tok):
+        at = {"line": tok.line, "col": tok.col}
+        if mod == "copy" and self.nn and attr in ("deepcopy", "copy"):
+            return A.Name("deepcopy", **at)
+        if self.nn and mod == "torch" and attr in ("nn", "optim") and attr in self.modules:
+            return A.Name(attr, **at)
+        if self.nn and mod == "torch.nn":
+            if attr == "functional":
+                return A.Name("F", **at)
+            if attr not in nnstyle.NN:
+                nnstyle.odd(A.Name(attr, **at), f"`nn.{attr}`")
+            return A.Name("nn." + attr, **at)
+        if self.nn and mod == "torch.optim":
+            if attr not in nnstyle.OPTIMS:
+                nnstyle.odd(A.Name(attr, **at), f"`optim.{attr}`")
+            return A.Name(nnstyle.OPTIMS[attr], **at)
         if mod.split(".")[0] == "torch" and self.model:             # torch.cat(...), F.relu(...) beside an Aleron model
             name = {"cat": "concat", "mse_loss": "mse", "float32": "f32", "int64": "i64", "long": "i64", "float": "f32", "manual_seed": "_nothing"}.get(attr, attr)
             return A.Name(name, line=tok.line, col=tok.col)
@@ -1458,6 +1506,9 @@ class Parser:
                 for t in sub:
                     t.line, t.col = tok.line, tok.col + off + t.col - 1
                 p = Parser(sub)
+                p.model, p.nn, p.modules, p.names = self.model, self.nn, self.modules, self.names
+                if self.nn:
+                    plain_model(sub)
                 x = p.parse_expr()
                 p.skip_nl()
                 if p.peek().kind != "eof":
@@ -1845,6 +1896,23 @@ def replace_index(e, old, new) -> None:
         if isinstance(e, A.Index) and e.parts[0][1] is old:
             e.parts = [("at", new)]
         e = e.obj
+
+
+def plain_model(toks: list[Tok]) -> None:
+    """`model = nn.Sequential(...)`: a name like any other."""
+    for t, k in zip(toks, toks[1:]):
+        if t.kind == "kw" and t.val == "model" and k.kind != "ident":
+            t.kind = "ident"
+
+
+def given(toks: list[Tok]) -> set:
+    """The names that the program itself gives a meaning."""
+    return {t.val for p, t, k in zip([None, *toks], toks, toks[1:]) if t.kind == "ident" and (
+        k.kind == "op" and k.val in ("=", ",", ":") or p is not None and p.kind == "kw" and p.val in ("fn", "for", "struct", "model", "let", "var"))}
+
+
+def calls(toks: list[Tok], name: str, how: str) -> bool:
+    return any(t.kind == "ident" and t.val == name and k.kind == "op" and k.val == how for t, k in zip(toks, toks[1:]))
 
 
 def parse(toks: list[Tok]) -> A.Program:

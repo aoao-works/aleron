@@ -95,8 +95,20 @@ def as_python(src: str, path: str | None) -> Result | None:
 
 
 def examine(src: str, path: str | None) -> Result:
-    if ("nn." in src or "torch" in src) and given.torch_style(src) and (r := as_python(src, path)):
-        return r
+    if ("nn." in src or "torch" in src) and given.torch_style(src):
+        r = None
+        try:                                 # PyTorch that Aleron can read: its shapes are checked, and it starts faster
+            r = native(src, path)
+            if r.ok or any(d.code[:3] in ("E03", "E06", "E07") for d in r.diags):
+                return r
+        except Exception:
+            if os.environ.get("ALERON_STRICT"):
+                raise
+        return as_python(src, path) or r or native(src, path)
+    return native(src, path)
+
+
+def native(src: str, path: str | None) -> Result:
     prog, diags = load(src, path)
     if prog is None or any(d.severity == "error" for d in diags):
         return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, place(diags))

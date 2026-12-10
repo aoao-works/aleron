@@ -59,6 +59,21 @@ def index_key(shape, parts):
     return tuple(key)
 
 
+def b_index_py(x, parts):
+    """As Python counts: from the end where a number is negative, and a slice ends where the rows do."""
+    shape, key = tuple(x.shape), []
+    for k, p in enumerate(parts):
+        if p is None:
+            key.append(slice(None))
+        elif isinstance(p, tuple):
+            key.append(slice(*slice(*p).indices(shape[k])))
+        else:
+            if not -shape[k] <= p < shape[k]:
+                raise IndexError(f"index {p} is out of range for dim {k} of size {shape[k]}")
+            key.append(p)
+    return _b.index(x, tuple(key))
+
+
 def b_index(x, parts):
     return _b.index(x, index_key(tuple(x.shape), parts))
 
@@ -79,6 +94,16 @@ def index_any(x, parts):
         return b_index(x, parts)
     k = parts[0]
     return x[k[0]:k[1]] if isinstance(k, tuple) else x[:] if k is None else x[k]
+
+
+def auto_seed() -> int:
+    """Another number every time, the same ones in every run."""
+    global _seeds
+    _seeds += 1
+    return _seeds
+
+
+_seeds = 1000
 
 
 def b_copy(model):
@@ -396,7 +421,7 @@ def b_read_file(path: str):
         return Err(f"{type(ex).__name__}: {ex}")
 
 
-def b_read_csv(path: str, cols: int | None = None, header: bool = False):
+def b_read_csv(path: str, cols: int | None = None, header: bool | None = None):
     """Numeric CSV -> Ok(Tensor[f32, rows, cols]). Every row must have exactly `cols` numbers."""
     import numpy as np
     no = _no(path)
@@ -409,6 +434,8 @@ def b_read_csv(path: str, cols: int | None = None, header: bool = False):
         return Err(f"cannot read {path}: not UTF-8 text")
     except OSError as ex:
         return Err(f"cannot read {path}: {ex.strerror or ex}")
+    if header is None:               # not said: a first line without any number is one
+        header = bool(lines) and bool(lines[0].strip()) and not any(_number(p) for p in lines[0].split(","))
     data, first = [], 2 if header else 1
     for n, line in enumerate(lines[1:] if header else lines, start=first):
         if not line.strip():
@@ -425,6 +452,14 @@ def b_read_csv(path: str, cols: int | None = None, header: bool = False):
     if not data:
         return Err(f"{path}: no data rows")
     return Ok(from_numpy(np.asarray(data, dtype=np.float32)))  # noqa: F821 - re-exported from the backend
+
+
+def _number(text: str) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
 
 
 def b_tensor(x, dtype=None):

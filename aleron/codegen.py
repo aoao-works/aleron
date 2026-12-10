@@ -516,6 +516,8 @@ class Gen:
 
     def plain(self, e) -> str:
         if isinstance(e, A.Num):
+            if getattr(e, "auto", False):
+                return "_rt.auto_seed()"
             return str(e.value)
         if isinstance(e, A.FloatLit):
             return e.text
@@ -569,6 +571,8 @@ class Gen:
             p = e.parts[0]
             return f"{self.expr(e.obj)}[{self.expr(p[1])}{':' if p[0] == 'from' else ''}]"
         if isinstance(e, A.Slice):
+            if getattr(e, "py", False):
+                return f"_rt.b_index_py({self.expr(e.obj)}, [({self.expr(e.start)}, {self.expr(e.end)})])"
             return f"_rt.b_slice({self.expr(e.obj)}, {self.expr(e.start)}, {self.expr(e.end)})"
         if isinstance(e, A.Index) and getattr(e, "take", False):
             return f"_rt.b_take({self.expr(e.obj)}, {self.expr(e.parts[0][1])})"
@@ -577,7 +581,7 @@ class Gen:
                               f"({self.expr(p[1])}, {self.expr(p[2])})" if p[0] == "range" else
                               f"({self.expr(p[1])}, None)" if p[0] == "from" else self.expr(p[1])
                               for p in e.parts)
-            fn = "b_index" if isinstance(getattr(e.obj, "ty", None), TensorT) else "index_any"
+            fn = "b_index_py" if getattr(e, "py", False) else "b_index" if isinstance(getattr(e.obj, "ty", None), TensorT) else "index_any"
             return f"_rt.{fn}({self.expr(e.obj)}, [{parts}])"
         if isinstance(e, A.If) and (code := self.ternary(e)) is not None:
             return code
