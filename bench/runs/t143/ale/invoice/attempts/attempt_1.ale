@@ -1,0 +1,77 @@
+
+def cents(text):
+    whole, frac = text.split(".")
+    return int(whole) * 100 + int(frac)
+
+
+def money(c):
+    return str(c // 100) + "." + str(c % 100).zfill(2)
+
+
+def half_up(num, den):
+    return (num * 2 + den) // (2 * den)
+
+
+orders = json.load(open("orders.json"))
+rates = json.load(open("rates.json"))
+
+out = []
+totals = {}
+counts = {}
+vat_sum = 0
+
+for order in orders:
+    oid = order["id"]
+    lines = order["lines"]
+    if len(lines) == 0:
+        out.append(oid + " rejected: no lines")
+        continue
+    bad = False
+    for line in lines:
+        if line["qty"] < 1:
+            bad = True
+    if bad:
+        out.append(oid + " rejected: quantity")
+        continue
+
+    subtotal = 0
+    for line in lines:
+        subtotal += line["qty"] * cents(line["price"])
+
+    discount = 0
+    suffix = ""
+    coupon = order.get("coupon")
+    if coupon is not None:
+        if coupon in rates["coupons"]:
+            rule = rates["coupons"][coupon]
+            if "percent" in rule:
+                discount = half_up(subtotal * rule["percent"], 100)
+            else:
+                if subtotal >= cents(rule["min"]):
+                    discount = cents(rule["amount"])
+        else:
+            suffix = " (unknown coupon " + coupon + ")"
+
+    base = subtotal - discount
+    rate = rates["vat"].get(order["country"], 0)
+    vat = half_up(base * rate, 100)
+    total = base + vat
+
+    vat_sum += vat
+    name = order["customer"]
+    totals[name] = totals.get(name, 0) + total
+    counts[name] = counts.get(name, 0) + 1
+
+    out.append(oid + " " + name + ": " + money(subtotal) + " - " + money(discount)
+               + " + " + money(vat) + " = " + money(total) + suffix)
+
+out.append("")
+
+ranked = sorted(totals.keys(), key=lambda n: (-totals[n], n))
+for name in ranked:
+    out.append(name + " " + money(totals[name]) + " (" + str(counts[name]) + ")")
+
+out.append("vat " + money(vat_sum))
+
+for line in out:
+    print(line)

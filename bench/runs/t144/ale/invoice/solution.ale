@@ -1,0 +1,86 @@
+def to_cents(text):
+    text = text.strip()
+    if "." in text:
+        whole, frac = text.split(".")
+    else:
+        whole, frac = text, ""
+    frac = (frac + "00")[:2]
+    return int(whole) * 100 + int(frac)
+
+
+def money(c):
+    return str(c // 100) + "." + str(c % 100).zfill(2)
+
+
+def half_up(numer, denom):
+    return (numer * 2 + denom) // (denom * 2)
+
+
+orders = json.load(open("orders.json"))
+rates = json.load(open("rates.json"))
+vat_rates = rates["vat"]
+coupons = rates["coupons"]
+
+out = []
+totals = {}
+counts = {}
+vat_sum = 0
+
+for order in orders:
+    oid = order["id"]
+    lines = order.get("lines", [])
+    if len(lines) == 0:
+        out.append(oid + " rejected: no lines")
+        continue
+    bad = False
+    for line in lines:
+        if line["qty"] < 1:
+            bad = True
+    if bad:
+        out.append(oid + " rejected: quantity")
+        continue
+
+    subtotal = 0
+    for line in lines:
+        subtotal += line["qty"] * to_cents(line["price"])
+
+    discount = 0
+    note = ""
+    coupon = order.get("coupon")
+    if coupon is not None:
+        if coupon in coupons:
+            rule = coupons[coupon]
+            if "percent" in rule:
+                discount = half_up(subtotal * rule["percent"], 100)
+            else:
+                if subtotal >= to_cents(rule["min"]):
+                    discount = to_cents(rule["amount"])
+                else:
+                    discount = 0
+        else:
+            note = " (unknown coupon " + coupon + ")"
+
+    base = subtotal - discount
+    country = order["country"]
+    rate = vat_rates.get(country, 0)
+    vat = half_up(base * rate, 100)
+    total = base + vat
+
+    out.append(oid + " " + order["customer"] + ": " + money(subtotal) + " - "
+               + money(discount) + " + " + money(vat) + " = " + money(total) + note)
+
+    customer = order["customer"]
+    totals[customer] = totals.get(customer, 0) + total
+    counts[customer] = counts.get(customer, 0) + 1
+    vat_sum += vat
+
+for line in out:
+    print(line)
+
+print("")
+
+names = sorted(totals.keys(), key=lambda n: (-totals[n], n))
+for name in names:
+    print(name + " " + money(totals[name]) + " (" + str(counts[name]) + ")")
+
+print("vat " + money(vat_sum))

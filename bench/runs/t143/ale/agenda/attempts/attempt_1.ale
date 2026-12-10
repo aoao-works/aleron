@@ -1,0 +1,165 @@
+import re
+
+DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def days_from_civil(year, month, day):
+    if month <= 2:
+        year = year - 1
+    era = year // 400
+    yoe = year - era * 400
+    mp = (month + 9) % 12
+    doy = (153 * mp + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def civil_from_days(z):
+    z = z + 719468
+    era = z // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    year = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    day = doy - (153 * mp + 2) // 5 + 1
+    if mp < 10:
+        month = mp + 3
+    else:
+        month = mp - 9
+    if month <= 2:
+        year = year + 1
+    return year, month, day
+
+
+def date_text(days):
+    y, m, d = civil_from_days(days)
+    return str(y).zfill(4) + "-" + str(m).zfill(2) + "-" + str(d).zfill(2)
+
+
+def clock(minute_of_day):
+    return str(minute_of_day // 60).zfill(2) + ":" + str(minute_of_day % 60).zfill(2)
+
+
+def weekday(days):
+    return (days + 3) % 7
+
+
+# every occurrence: (start minute since 1970, minutes long, title)
+events = []
+for raw in open("events.txt").read().split("\n"):
+    text = raw.strip()
+    if text == "" or text.startswith("#"):
+        continue
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (\d+) (\S+) (.*)$", text)
+    year = int(m.group(1))
+    month = int(m.group(2))
+    day = int(m.group(3))
+    hour = int(m.group(4))
+    minute = int(m.group(5))
+    length = int(m.group(6))
+    repeat = m.group(7)
+    title = m.group(8)
+    if ":" in repeat:
+        parts = repeat.split(":")
+        kind = parts[0]
+        count = int(parts[1])
+    else:
+        kind = repeat
+        count = 1
+
+    first = days_from_civil(year, month, day)
+    days_list = []
+    if kind == "once":
+        days_list.append(first)
+    elif kind == "daily":
+        for k in range(count):
+            days_list.append(first + k)
+    elif kind == "weekly":
+        for k in range(count):
+            days_list.append(first + 7 * k)
+    elif kind == "workdays":
+        cur = first
+        while len(days_list) < count:
+            if weekday(cur) < 5:
+                days_list.append(cur)
+            cur += 1
+    else:
+        y2 = year
+        m2 = month
+        while len(days_list) < count:
+            if m2 < 12:
+                ny = y2
+                nm = m2 + 1
+            else:
+                ny = y2 + 1
+                nm = 1
+            month_days = days_from_civil(ny, nm, 1) - days_from_civil(y2, m2, 1)
+            if day <= month_days:
+                days_list.append(days_from_civil(y2, m2, day))
+            m2 = nm
+            y2 = ny
+
+    for d in days_list:
+        events.append((d * 1440 + hour * 60 + minute, length, title))
+
+window_first = days_from_civil(2024, 2, 26)
+window_last = days_from_civil(2024, 3, 10)
+chosen = []
+for e in events:
+    if e[0] // 1440 >= window_first and e[0] // 1440 <= window_last:
+        chosen.append(e)
+chosen = sorted(chosen, key=lambda e: (e[0], e[2]))
+
+for day in range(window_first, window_last + 1):
+    todays = [e for e in chosen if e[0] // 1440 == day]
+    if len(todays) == 0:
+        continue
+    print(date_text(day) + " " + DAY_NAMES[weekday(day)])
+    for e in todays:
+        start_of_day = e[0] % 1440
+        end_of_day = (e[0] + e[1]) % 1440
+        print("  " + clock(start_of_day) + "-" + clock(end_of_day) + " " + e[2])
+
+# conflicts: two events that overlap, both at least a minute long
+conflicts = []
+for i in range(len(chosen)):
+    a = chosen[i]
+    for j in range(i + 1, len(chosen)):
+        b = chosen[j]
+        if a[1] >= 1 and b[1] >= 1 and b[0] < a[0] + a[1]:
+            conflicts.append((b[0], a[2], b[2]))
+conflicts = sorted(conflicts)
+
+print("conflicts:")
+if len(conflicts) == 0:
+    print("  none")
+for c in conflicts:
+    print("  " + date_text(c[0] // 1440) + " " + clock(c[0] % 1440) + " " + c[1] + " / " + c[2])
+
+# busy time: the union of the events, minute by minute
+spans = []
+for e in chosen:
+    if e[1] >= 1:
+        spans.append((e[0], e[0] + e[1]))
+spans = sorted(spans)
+merged = []
+for s in spans:
+    if len(merged) > 0 and s[0] <= merged[-1][1]:
+        if s[1] > merged[-1][1]:
+            merged[-1][1] = s[1]
+    else:
+        merged.append([s[0], s[1]])
+
+busy = 0
+for s in merged:
+    busy += s[1] - s[0]
+
+longest_gap = 0
+for k in range(1, len(merged)):
+    gap = merged[k][0] - merged[k - 1][1]
+    if gap > longest_gap:
+        longest_gap = gap
+
+print("busy " + str(busy // 60) + "h" + str(busy % 60).zfill(2) + "m")
+print("longest free " + str(longest_gap // 60) + "h" + str(longest_gap % 60).zfill(2) + "m")

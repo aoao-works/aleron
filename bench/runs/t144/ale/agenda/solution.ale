@@ -1,0 +1,179 @@
+MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+WINDOW_LO = None
+WINDOW_HI = None
+
+
+def is_leap(y):
+    return y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)
+
+
+def month_len(y, m):
+    if m == 2 and is_leap(y):
+        return 29
+    return MONTH_DAYS[m - 1]
+
+
+def day_number(y, m, d):
+    n = 0
+    for yy in range(1970, y):
+        if is_leap(yy):
+            n += 366
+        else:
+            n += 365
+    for mm in range(1, m):
+        n += month_len(y, mm)
+    return n + d - 1
+
+
+def ymd(dn):
+    y = 1970
+    rest = dn
+    while True:
+        if is_leap(y):
+            yl = 366
+        else:
+            yl = 365
+        if rest < yl:
+            break
+        rest -= yl
+        y += 1
+    m = 1
+    while True:
+        ml = month_len(y, m)
+        if rest < ml:
+            break
+        rest -= ml
+        m += 1
+    return y, m, rest + 1
+
+
+def date_text(minute):
+    y, m, d = ymd(minute // 1440)
+    return str(y).zfill(4) + "-" + str(m).zfill(2) + "-" + str(d).zfill(2)
+
+
+def clock_text(minute):
+    t = minute % 1440
+    return str(t // 60).zfill(2) + ":" + str(t % 60).zfill(2)
+
+
+def weekday(dn):
+    return (dn + 3) % 7
+
+
+def hm_text(minutes):
+    return str(minutes // 60) + "h" + str(minutes % 60).zfill(2) + "m"
+
+
+def repeat_days(dn0, rep):
+    if rep == "once":
+        return [dn0]
+    pos = rep.find(":")
+    kind = rep[:pos]
+    n = int(rep[pos + 1:])
+    out = []
+    if kind == "daily":
+        for i in range(n):
+            out.append(dn0 + i)
+    elif kind == "weekly":
+        for i in range(n):
+            out.append(dn0 + 7 * i)
+    elif kind == "workdays":
+        dn = dn0
+        while len(out) < n:
+            if weekday(dn) < 5:
+                out.append(dn)
+            dn += 1
+    else:
+        y, m, d = ymd(dn0)
+        idx = y * 12 + (m - 1)
+        k = 0
+        while len(out) < n:
+            yy = (idx + k) // 12
+            mm = (idx + k) % 12 + 1
+            if d <= month_len(yy, mm):
+                out.append(day_number(yy, mm, d))
+            k += 1
+    return out
+
+
+WINDOW_LO = day_number(2024, 2, 26)
+WINDOW_HI = day_number(2024, 3, 10)
+
+occurrences = []
+for raw in open("events.txt").read().split("\n"):
+    line = raw.strip()
+    if line == "" or line[0] == "#":
+        continue
+    parts = line.split(" ")
+    date_s = parts[0]
+    time_s = parts[1]
+    dur = int(parts[2])
+    rep = parts[3]
+    title = " ".join(parts[4:])
+    dn0 = day_number(int(date_s[0:4]), int(date_s[5:7]), int(date_s[8:10]))
+    hh = int(time_s[0:2])
+    mm = int(time_s[3:5])
+    for dn in repeat_days(dn0, rep):
+        if WINDOW_LO <= dn <= WINDOW_HI:
+            start = dn * 1440 + hh * 60 + mm
+            occurrences.append((start, dur, title))
+
+occurrences = sorted(occurrences, key=lambda o: (o[0], o[2]))
+
+# the day lines and their events
+last_day = None
+for occ in occurrences:
+    start, dur, title = occ
+    day = start // 1440
+    if day != last_day:
+        print(date_text(start) + " " + DOW[weekday(day)])
+        last_day = day
+    print("  " + clock_text(start) + "-" + clock_text(start + dur) + " " + title)
+
+# conflicts
+conflicts = []
+for i in range(len(occurrences)):
+    sa, da, ta = occurrences[i]
+    for j in range(i + 1, len(occurrences)):
+        sb, db, tb = occurrences[j]
+        if da >= 1 and db >= 1 and sb < sa + da:
+            conflicts.append((sb, ta, tb))
+conflicts = sorted(conflicts)
+
+print("conflicts:")
+if len(conflicts) == 0:
+    print("  none")
+for c in conflicts:
+    sb, ta, tb = c
+    print("  " + date_text(sb) + " " + clock_text(sb) + " " + ta + " / " + tb)
+
+# busy time and the longest free time
+spans = []
+for occ in occurrences:
+    start, dur, title = occ
+    if dur >= 1:
+        spans.append((start, start + dur))
+spans = sorted(spans)
+
+stretches = []
+for s in spans:
+    if len(stretches) > 0 and s[0] <= stretches[-1][1]:
+        if s[1] > stretches[-1][1]:
+            stretches[-1][1] = s[1]
+    else:
+        stretches.append([s[0], s[1]])
+
+busy = 0
+for st in stretches:
+    busy += st[1] - st[0]
+
+longest_free = 0
+for i in range(1, len(stretches)):
+    gap = stretches[i][0] - stretches[i - 1][1]
+    if gap > longest_free:
+        longest_free = gap
+
+print("busy " + hm_text(busy))
+print("longest free " + hm_text(longest_free))

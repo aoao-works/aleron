@@ -1,0 +1,131 @@
+import re
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def styled(text):
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"\*(.+?)\*", r"<i>\1</i>", text)
+    text = re.sub(r"\[([^\]]*)\]\(([^)]*)\)", r'<a href="\2">\1</a>', text)
+    return text
+
+
+def inline(text):
+    parts = escape(text).split("`")
+    result = ""
+    for index in range(len(parts)):
+        if index % 2 == 1:
+            result = result + "<code>" + parts[index] + "</code>"
+        else:
+            result = result + styled(parts[index])
+    return result
+
+
+def render(kind, items):
+    if kind == "p":
+        return ["<p>" + inline(" ".join([item.strip() for item in items])) + "</p>"]
+    if kind == "ul" or kind == "ol":
+        result = ["<" + kind + ">"]
+        for item in items:
+            result.append("<li>" + inline(item.strip()) + "</li>")
+        result.append("</" + kind + ">")
+        return result
+    if kind == "quote":
+        return ["<blockquote>" + inline(" ".join([item.strip() for item in items])) + "</blockquote>"]
+    return []
+
+
+text = open("doc.md").read()
+lines = [raw.rstrip("\r") for raw in text.split("\n")]
+if lines[-1] == "":
+    lines.pop()
+
+out = []
+kind = None
+items = []
+in_code = False
+code = []
+
+for line in lines:
+    if in_code:
+        if line == "```":
+            out.append("<pre>")
+            for c in code:
+                out.append(escape(c))
+            out.append("</pre>")
+            in_code = False
+            code = []
+        else:
+            code.append(line)
+        continue
+
+    if line == "```":
+        out = out + render(kind, items)
+        kind = None
+        items = []
+        in_code = True
+        code = []
+        continue
+
+    if line.strip() == "":
+        out = out + render(kind, items)
+        kind = None
+        items = []
+        continue
+
+    heading = re.match(r"^(#{1,3}) (.*)$", line)
+    if heading:
+        out = out + render(kind, items)
+        kind = None
+        items = []
+        level = str(len(heading.group(1)))
+        out.append("<h" + level + ">" + inline(heading.group(2).strip()) + "</h" + level + ">")
+        continue
+
+    if re.match(r"^-{3,}$", line):
+        out = out + render(kind, items)
+        kind = None
+        items = []
+        out.append("<hr>")
+        continue
+
+    ordered = re.match(r"^\d+\. (.*)$", line)
+
+    if line.startswith("- "):
+        if kind != "ul":
+            out = out + render(kind, items)
+            kind = "ul"
+            items = []
+        items.append(line[2:])
+    elif ordered:
+        if kind != "ol":
+            out = out + render(kind, items)
+            kind = "ol"
+            items = []
+        items.append(ordered.group(1))
+    elif line.startswith("> "):
+        if kind != "quote":
+            out = out + render(kind, items)
+            kind = "quote"
+            items = []
+        items.append(line[2:])
+    elif line.startswith("  ") and (kind == "ul" or kind == "ol"):
+        items[-1] = items[-1] + " " + line.strip()
+    else:
+        if kind != "p":
+            out = out + render(kind, items)
+            kind = "p"
+            items = []
+        items.append(line)
+
+out = out + render(kind, items)
+if in_code:
+    out.append("<pre>")
+    for c in code:
+        out.append(escape(c))
+    out.append("</pre>")
+
+for result_line in out:
+    print(result_line)

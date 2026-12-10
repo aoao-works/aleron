@@ -1,0 +1,114 @@
+def dist(a, b):
+    dx = a[1] - b[1]
+    dy = a[2] - b[2]
+    sq = dx * dx + dy * dy
+    k = int(sq ** 0.5)
+    while k * k > sq:
+        k -= 1
+    while (k + 1) * (k + 1) <= sq:
+        k += 1
+    if sq > k * k + k:
+        k += 1
+    return k
+
+
+cities = []
+for raw in open("cities.txt").read().split("\n"):
+    line = raw.strip()
+    if line == "":
+        continue
+    parts = line.split(" ")
+    cities.append((parts[0], int(parts[1]), int(parts[2])))
+
+n = len(cities)
+d = []
+for i in range(n):
+    row = []
+    for j in range(n):
+        row.append(dist(cities[i], cities[j]))
+    d.append(row)
+
+INF = 10 ** 9
+full = (1 << (n - 1)) - 1
+
+# g[mask][j]: the shortest way from city j through the cities of mask, back to city 0
+g = [None] * (full + 1)
+g[0] = []
+for j in range(n):
+    g[0].append(d[j][0])
+for mask in range(1, full + 1):
+    row = []
+    for j in range(n):
+        best = INF
+        for b in range(n - 1):
+            bit = 1 << b
+            if mask & bit:
+                k = b + 1
+                cand = d[j][k] + g[mask ^ bit][k]
+                if cand < best:
+                    best = cand
+        row.append(best)
+    g[mask] = row
+
+best_len = g[full][0]
+
+# cities in alphabetical order (indices), start excluded
+order = []
+for i in range(1, n):
+    order.append(i)
+order = sorted(order, key=lambda i: cities[i][0])
+
+# the alphabetically first best trip: always the first name that keeps the length best
+trip = [0]
+cur = 0
+rem = full
+while rem != 0:
+    chosen = -1
+    for k in order:
+        bit = 1 << (k - 1)
+        if rem & bit:
+            cand = d[cur][k] + g[rem ^ bit][k]
+            if cand == g[rem][cur]:
+                chosen = k
+                break
+    trip.append(chosen)
+    rem = rem ^ (1 << (chosen - 1))
+    cur = chosen
+
+# nearest neighbour trip
+near = [0]
+visited = [False] * n
+visited[0] = True
+cur = 0
+near_len = 0
+for step in range(n - 1):
+    pick = -1
+    pick_d = INF
+    for k in order:
+        if not visited[k] and d[cur][k] < pick_d:
+            pick_d = d[cur][k]
+            pick = k
+    visited[pick] = True
+    near.append(pick)
+    near_len += pick_d
+    cur = pick
+near_len += d[cur][0]
+
+names_best = " ".join([cities[i][0] for i in trip])
+names_near = " ".join([cities[i][0] for i in near])
+print("best " + str(best_len) + ": " + names_best)
+print("nearest " + str(near_len) + ": " + names_near)
+
+percent = (near_len - best_len) * 100 / near_len
+longest_len = -1
+longest_a = ""
+longest_b = ""
+for i in range(n):
+    a = trip[i]
+    b = trip[(i + 1) % n]
+    leg = d[a][b]
+    if leg > longest_len:
+        longest_len = leg
+        longest_a = cities[a][0]
+        longest_b = cities[b][0]
+print("saved " + ("%.1f" % percent) + "%, longest leg " + longest_a + "-" + longest_b + " " + str(longest_len))

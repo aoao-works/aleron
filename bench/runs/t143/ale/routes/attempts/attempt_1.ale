@@ -1,0 +1,105 @@
+names = []
+xs = []
+ys = []
+for raw in open("cities.txt").read().split("\n"):
+    parts = raw.split()
+    if len(parts) < 3:
+        continue
+    names.append(" ".join(parts[:-2]))
+    xs.append(int(parts[-2]))
+    ys.append(int(parts[-1]))
+
+n = len(names)
+
+
+def distance(a, b):
+    dx = xs[a] - xs[b]
+    dy = ys[a] - ys[b]
+    return int((dx * dx + dy * dy) ** 0.5 + 0.5)
+
+
+d = []
+for a in range(n):
+    row = []
+    for b in range(n):
+        row.append(distance(a, b))
+    d.append(row)
+
+# H[rem][j]: shortest walk from city j through every city in rem, then back to city 0
+size = 1 << n
+H = [[0] * n for _ in range(size)]
+for rem in range(size):
+    if rem & 1:
+        continue
+    for j in range(n):
+        if rem & (1 << j):
+            continue
+        if rem == 0:
+            H[rem][j] = d[j][0]
+        else:
+            best = -1
+            for k in range(n):
+                if rem & (1 << k):
+                    value = d[j][k] + H[rem ^ (1 << k)][k]
+                    if best < 0 or value < best:
+                        best = value
+            H[rem][j] = best
+
+everything = (size - 1) ^ 1
+best_length = H[everything][0]
+
+# the best trip, alphabetically first among the shortest
+by_name = sorted(range(1, n), key=lambda c: names[c])
+best_trip = [0]
+cur = 0
+rem = everything
+while rem != 0:
+    chosen = -1
+    for k in by_name:
+        if rem & (1 << k):
+            if d[cur][k] + H[rem ^ (1 << k)][k] == H[rem][cur]:
+                chosen = k
+                break
+    best_trip.append(chosen)
+    rem = rem ^ (1 << chosen)
+    cur = chosen
+
+# the nearest-neighbour trip
+near_trip = [0]
+left = list(range(1, n))
+cur = 0
+while len(left) > 0:
+    chosen = min(left, key=lambda c: (d[cur][c], names[c]))
+    near_trip.append(chosen)
+    left.remove(chosen)
+    cur = chosen
+
+
+def trip_length(trip):
+    total = 0
+    for i in range(len(trip)):
+        total += d[trip[i]][trip[(i + 1) % len(trip)]]
+    return total
+
+
+near_length = trip_length(near_trip)
+
+best_names = " ".join([names[c] for c in best_trip])
+near_names = " ".join([names[c] for c in near_trip])
+
+worst_leg = -1
+worst_a = 0
+worst_b = 0
+for i in range(len(best_trip)):
+    a = best_trip[i]
+    b = best_trip[(i + 1) % len(best_trip)]
+    if d[a][b] > worst_leg:
+        worst_leg = d[a][b]
+        worst_a = a
+        worst_b = b
+
+saved = (near_length - best_length) * 100 / near_length
+
+print("best " + str(best_length) + ": " + best_names)
+print("nearest " + str(near_length) + ": " + near_names)
+print("saved " + "{:.1f}".format(saved) + "%, longest leg " + names[worst_a] + "-" + names[worst_b] + " " + str(worst_leg))

@@ -1,0 +1,151 @@
+def split_csv(line):
+    fields = []
+    cur = ""
+    inq = False
+    i = 0
+    n = len(line)
+    while i < n:
+        c = line[i]
+        if inq:
+            if c == '"':
+                if i + 1 < n and line[i + 1] == '"':
+                    cur += '"'
+                    i += 1
+                else:
+                    inq = False
+            else:
+                cur += c
+        else:
+            if c == '"':
+                inq = True
+            elif c == ",":
+                fields.append(cur)
+                cur = ""
+            else:
+                cur += c
+        i += 1
+    fields.append(cur)
+    return fields
+
+
+def is_num(s):
+    if s == "":
+        return False
+    body = s
+    if body[0] == "-" or body[0] == "+":
+        body = body[1:]
+    dots = 0
+    digits = 0
+    for ch in body:
+        if ch == ".":
+            dots += 1
+        elif ch.isdigit():
+            digits += 1
+        else:
+            return False
+    return dots <= 1 and digits > 0
+
+
+def equal(a, b):
+    if a == b:
+        return True
+    if is_num(a) and is_num(b):
+        return float(a) == float(b)
+    return False
+
+
+def load(path):
+    lines = []
+    for raw in open(path).read().split("\n"):
+        line = raw.rstrip("\r")
+        if line.strip() != "":
+            lines.append(line)
+    header = []
+    for h in split_csv(lines[0]):
+        header.append(h.strip())
+    rows = {}
+    for line in lines[1:]:
+        f = split_csv(line)
+        d = {}
+        for j in range(len(header)):
+            if j < len(f):
+                d[header[j]] = f[j].strip()
+            else:
+                d[header[j]] = ""
+        rows[int(d["id"])] = d
+    return header, rows
+
+
+old_h, old = load("old.csv")
+new_h, new = load("new.csv")
+
+added = []
+for c in new_h:
+    if c not in old_h:
+        added.append(c)
+removed = []
+for c in old_h:
+    if c not in new_h:
+        removed.append(c)
+print("columns added: " + (", ".join(added) if len(added) > 0 else "none"))
+print("columns removed: " + (", ".join(removed) if len(removed) > 0 else "none"))
+
+only_old = []
+only_new = []
+both = []
+for k in old:
+    if k in new:
+        both.append(k)
+    else:
+        only_old.append(k)
+for k in new:
+    if k not in old:
+        only_new.append(k)
+only_old = sorted(only_old)
+only_new = sorted(only_new)
+both = sorted(both)
+
+for k in only_old:
+    print("- " + str(k))
+for k in only_new:
+    print("+ " + str(k))
+
+common = []
+for c in old_h:
+    if c in new_h and c != "id":
+        common.append(c)
+
+changes = {}
+for c in common:
+    changes[c] = []
+
+same = 0
+for k in both:
+    diffs = []
+    for c in common:
+        a = old[k][c]
+        b = new[k][c]
+        if not equal(a, b):
+            sa = a if a != "" else "(empty)"
+            sb = b if b != "" else "(empty)"
+            diffs.append(c + " " + sa + " -> " + sb)
+            changes[c].append((a, b))
+    if len(diffs) > 0:
+        print("* " + str(k) + ": " + "; ".join(diffs))
+    else:
+        same += 1
+
+print("same " + str(same))
+
+for c in common:
+    ch = changes[c]
+    text = c + " changed " + str(len(ch))
+    total = 0.0
+    count = 0
+    for pair in ch:
+        if is_num(pair[0]) and is_num(pair[1]):
+            total += float(pair[1]) - float(pair[0])
+            count += 1
+    if count > 0:
+        text += " mean " + ("%+.2f" % (total / count))
+    print(text)

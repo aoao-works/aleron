@@ -1,0 +1,133 @@
+import re
+
+PATTERN = r'^(\S+) - - \[(\d\d)/(\w\w\w)/(\d\d\d\d):(\d\d):(\d\d):(\d\d) \+0000\] "([A-Z]+) (\S+) HTTP/1\.1" (\d\d\d) (\d+|-)$'
+
+MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+          "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+
+
+def days_from_civil(year, month, day):
+    if month <= 2:
+        year = year - 1
+    era = year // 400
+    yoe = year - era * 400
+    mp = (month + 9) % 12
+    doy = (153 * mp + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+text = open("access.log").read()
+lines = text.split("\n")
+if lines[-1] == "":
+    lines.pop()
+
+malformed = 0
+requests = []
+for raw in lines:
+    line = raw.rstrip("\r")
+    m = re.match(PATTERN, line)
+    if m is None:
+        malformed += 1
+        continue
+    address = m.group(1)
+    day = int(m.group(2))
+    month = MONTHS[m.group(3)]
+    year = int(m.group(4))
+    hour = int(m.group(5))
+    minute = int(m.group(6))
+    second = int(m.group(7))
+    path = m.group(9).split("?")[0]
+    status = int(m.group(10))
+    size_text = m.group(11)
+    size = 0 if size_text == "-" else int(size_text)
+    seconds = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second
+    hour_key = str(year).zfill(4) + "-" + str(month).zfill(2) + "-" + str(day).zfill(2) + " " + str(hour).zfill(2)
+    requests.append((address, path, status, size, seconds, hour_key))
+
+print("requests " + str(len(requests)) + " malformed " + str(malformed))
+
+c2 = 0
+c3 = 0
+c4 = 0
+c5 = 0
+total_bytes = 0
+path_count = {}
+path_bytes = {}
+errors = {}
+first_seen = {}
+hours = {}
+times = {}
+
+for index in range(len(requests)):
+    address, path, status, size, seconds, hour_key = requests[index]
+    if status // 100 == 2:
+        c2 += 1
+    elif status // 100 == 3:
+        c3 += 1
+    elif status // 100 == 4:
+        c4 += 1
+    elif status // 100 == 5:
+        c5 += 1
+    total_bytes += size
+    path_count[path] = path_count.get(path, 0) + 1
+    path_bytes[path] = path_bytes.get(path, 0) + size
+    if status // 100 == 4 or status // 100 == 5:
+        errors[address] = errors.get(address, 0) + 1
+    if address not in first_seen:
+        first_seen[address] = index
+        times[address] = []
+    times[address].append(seconds)
+    hours[hour_key] = hours.get(hour_key, 0) + 1
+
+print("status 2xx " + str(c2) + " 3xx " + str(c3) + " 4xx " + str(c4) + " 5xx " + str(c5))
+print("sent " + str(total_bytes) + " bytes")
+
+ranked_paths = sorted(path_count.keys(), key=lambda p: (-path_count[p], p))
+for path in ranked_paths[:5]:
+    mean = path_bytes[path] / path_count[path]
+    print(path + " " + str(path_count[path]) + " " + "{:.1f}".format(mean))
+
+worst = None
+worst_count = 0
+for address in first_seen.keys():
+    count = errors.get(address, 0)
+    if count > worst_count:
+        worst = address
+        worst_count = count
+print("most errors " + str(worst) + " " + str(worst_count))
+
+busiest = None
+busiest_count = 0
+for key in sorted(hours.keys()):
+    if hours[key] > busiest_count:
+        busiest = key
+        busiest_count = hours[key]
+print("busiest hour " + busiest + ":00 " + str(busiest_count))
+
+sessions = 0
+longest = None
+longest_by = None
+longest_start = 0
+for address in first_seen.keys():
+    stamps = times[address]
+    start = stamps[0]
+    previous = stamps[0]
+    for t in stamps[1:]:
+        if t - previous > 1800:
+            sessions += 1
+            length = previous - start
+            if longest is None or length > longest or (length == longest and start < longest_start):
+                longest = length
+                longest_by = address
+                longest_start = start
+            start = t
+        previous = t
+    sessions += 1
+    length = previous - start
+    if longest is None or length > longest or (length == longest and start < longest_start):
+        longest = length
+        longest_by = address
+        longest_start = start
+
+print("sessions " + str(sessions) + " longest " + str(longest) + " s by " + longest_by)

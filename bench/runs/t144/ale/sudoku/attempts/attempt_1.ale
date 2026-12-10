@@ -1,0 +1,145 @@
+def search(g, rows, cols, boxes, found):
+    best_r = -1
+    best_c = -1
+    best_cands = []
+    best_n = 10
+    for r in range(9):
+        for c in range(9):
+            if g[r][c] == 0:
+                used = rows[r] | cols[c] | boxes[(r // 3) * 3 + c // 3]
+                cands = []
+                for d in range(1, 10):
+                    if used & (1 << d) == 0:
+                        cands.append(d)
+                if len(cands) < best_n:
+                    best_n = len(cands)
+                    best_r = r
+                    best_c = c
+                    best_cands = cands
+    if best_r == -1:
+        snap = []
+        for r in range(9):
+            snap.append("".join([str(x) for x in g[r]]))
+        found.append(snap)
+        return len(found)
+    if best_n == 0:
+        return len(found)
+    r = best_r
+    c = best_c
+    b = (r // 3) * 3 + c // 3
+    for d in best_cands:
+        g[r][c] = d
+        rows[r] = rows[r] | (1 << d)
+        cols[c] = cols[c] | (1 << d)
+        boxes[b] = boxes[b] | (1 << d)
+        search(g, rows, cols, boxes, found)
+        g[r][c] = 0
+        rows[r] = rows[r] & ~(1 << d)
+        cols[c] = cols[c] & ~(1 << d)
+        boxes[b] = boxes[b] & ~(1 << d)
+        if len(found) >= 2:
+            return len(found)
+    return len(found)
+
+
+def clashes(g):
+    for i in range(9):
+        row_seen = []
+        col_seen = []
+        box_seen = []
+        br = (i // 3) * 3
+        bc = (i % 3) * 3
+        for j in range(9):
+            a = g[i][j]
+            if a != 0:
+                if a in row_seen:
+                    return True
+                row_seen.append(a)
+            b = g[j][i]
+            if b != 0:
+                if b in col_seen:
+                    return True
+                col_seen.append(b)
+            x = g[br + j // 3][bc + j % 3]
+            if x != 0:
+                if x in box_seen:
+                    return True
+                box_seen.append(x)
+    return False
+
+
+text = open("puzzles.txt").read().split("\n")
+puzzles = []
+current = []
+for raw in text:
+    line = raw.rstrip("\r")
+    if line.strip() == "":
+        if len(current) > 0:
+            puzzles.append(current)
+            current = []
+    else:
+        current.append(line)
+if len(current) > 0:
+    puzzles.append(current)
+
+solved_count = 0
+k = 0
+for lines in puzzles:
+    k += 1
+    given = 0
+    for line in lines:
+        for ch in line:
+            if ch in "123456789":
+                given += 1
+    head = "puzzle " + str(k) + ": " + str(given) + " given, "
+
+    valid = len(lines) == 9
+    if valid:
+        for line in lines:
+            if len(line) != 9:
+                valid = False
+            for ch in line:
+                if ch not in "123456789.":
+                    valid = False
+    if not valid:
+        print(head + "wrong lines")
+        continue
+
+    g = []
+    rows = [0] * 9
+    cols = [0] * 9
+    boxes = [0] * 9
+    for r in range(9):
+        row = []
+        for c in range(9):
+            ch = lines[r][c]
+            if ch == ".":
+                row.append(0)
+            else:
+                d = int(ch)
+                row.append(d)
+                rows[r] = rows[r] | (1 << d)
+                cols[c] = cols[c] | (1 << d)
+                boxes[(r // 3) * 3 + c // 3] = boxes[(r // 3) * 3 + c // 3] | (1 << d)
+        g.append(row)
+
+    if clashes(g):
+        print(head + "wrong clash")
+        continue
+
+    found = []
+    search(g, rows, cols, boxes, found)
+    if len(found) == 0:
+        print(head + "no solution")
+    elif len(found) >= 2:
+        print(head + "several solutions")
+    else:
+        sol = found[0]
+        total = 0
+        for i in range(9):
+            total += int(sol[i][i]) + int(sol[i][8 - i])
+        total -= int(sol[4][4])
+        solved_count += 1
+        print(head + "solved " + sol[0] + " " + str(total))
+
+print(str(solved_count) + " of " + str(len(puzzles)) + " solved")

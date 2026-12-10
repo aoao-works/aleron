@@ -1,0 +1,81 @@
+import re
+
+
+def check_value(value, desc, path, out):
+    kind = desc["type"]
+    if kind == "string":
+        if not isinstance(value, str):
+            out.append((path, "expected string"))
+            return
+        if "pattern" in desc and re.fullmatch(desc["pattern"], value) is None:
+            out.append((path, "does not match " + desc["pattern"]))
+        if "enum" in desc and value not in desc["enum"]:
+            out.append((path, "not one of " + "|".join(desc["enum"])))
+    elif kind == "integer" or kind == "number":
+        if isinstance(value, bool):
+            out.append((path, "expected " + kind))
+            return
+        if kind == "integer" and not isinstance(value, int):
+            out.append((path, "expected integer"))
+            return
+        if kind == "number" and not (isinstance(value, int) or isinstance(value, float)):
+            out.append((path, "expected number"))
+            return
+        if "min" in desc and value < desc["min"]:
+            out.append((path, "below " + str(desc["min"])))
+        if "max" in desc and value > desc["max"]:
+            out.append((path, "above " + str(desc["max"])))
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            out.append((path, "expected boolean"))
+    elif kind == "list":
+        if not isinstance(value, list):
+            out.append((path, "expected list"))
+            return
+        if "maxItems" in desc and len(value) > desc["maxItems"]:
+            out.append((path, "more than " + str(desc["maxItems"]) + " items"))
+        if "items" in desc:
+            for i in range(len(value)):
+                check_value(value[i], desc["items"], path + "[" + str(i) + "]", out)
+    elif kind == "object":
+        if not isinstance(value, dict):
+            out.append((path, "expected object"))
+            return
+        fields = desc["fields"]
+        for name in fields:
+            sub = fields[name]
+            if name in value:
+                check_value(value[name], sub, path + "." + name, out)
+            elif not ("optional" in sub and sub["optional"]):
+                out.append((path + "." + name, "missing"))
+        for name in value:
+            if name not in fields:
+                out.append((path + "." + name, "unknown field"))
+
+
+records = json.load(open("records.json"))
+schema = json.load(open("schema.json"))
+
+total = len(records)
+fine = 0
+fault_total = 0
+name_counts = {}
+
+for k in range(len(records)):
+    out = []
+    check_value(records[k], schema, "", out)
+    if len(out) == 0:
+        fine += 1
+    for path, message in out:
+        print("record " + str(k) + path + ": " + message)
+        fault_total += 1
+        names = re.findall(r"\.([^.\[\]]+)", path)
+        if len(names) > 0:
+            last = names[-1]
+            name_counts[last] = name_counts.get(last, 0) + 1
+
+print(str(fine) + " of " + str(total) + " records are fine, " + str(fault_total) + " faults")
+
+ranked = sorted(name_counts.keys(), key=lambda n: (-name_counts[n], n))
+for name in ranked[:3]:
+    print(name + " " + str(name_counts[name]))
