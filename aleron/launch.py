@@ -24,7 +24,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEOPT = 0x40000000  # the exit code of a translated Python program that gave up, plus the bytes it had printed
-GAVE_UP, ONE = 97, 98                       # the same where exit codes are small; the program's own exit code 1
+GAVE_UP, ONE, QUICK = 97, 98, 96            # the same where exit codes are small; the program's own exit code 1; done in no time
 SLOW = 0.4          # a py run this long (seconds) is started on js the next time
 
 
@@ -250,12 +250,8 @@ def run(file: str) -> int:
         print(no)
         return 1
     node = on_js(c, c["heavy"])
-    if node and not c.get("pyjs"):
-        return run_js(node, c)
     if node:
-        code = run_translated(node, file, c)
-        if code is not None:
-            return code
+        return run_js(node, c)
     return run_py(file, c)
 
 
@@ -272,13 +268,13 @@ def on_js(c: dict, heavy: bool) -> str | None:
 def run_plain(file: str, c: dict) -> int:
     """Run a Python program that plain.py has checked."""
     mark, sign = slot(file) + ".slow", str(zlib.crc32(read(file).encode()))
-    try:                                     # how long it took on py (seconds), 0 if that was shorter than on js
+    try:                                     # how long it took on py (seconds), 0: shorter than on js, -1: probably
         with open(mark) as f:
             had, took = f.read().split()
             took = float(took) if had == sign else None
     except (OSError, ValueError):
         took = None
-    if c.get("later") and (took or os.environ.get("ALERON_ENGINE") == "js"):
+    if c.get("later") and (took and took > 0 or os.environ.get("ALERON_ENGINE") == "js"):
         c["js"], c["later"] = translate(read(file), c, file.endswith(".py")), False
         c["has_js"] = c["js"] is not None
         store(file, c)
@@ -287,17 +283,17 @@ def run_plain(file: str, c: dict) -> int:
         start = time.perf_counter()
         code = run_translated(node, file, c)
         if code is not None:
-            if took and time.perf_counter() - start > took:
+            if took and 0 < took < time.perf_counter() - start or took is None and code == QUICK:
                 try:
                     with open(mark, "w") as f:
-                        f.write(sign + " 0")
+                        f.write(sign + (" 0" if took else " -1"))
                 except OSError:
                     pass
-            return code
+            return 0 if code == QUICK else code
     log = None
-    if (c["has_js"] or c.get("later")) and took is None:
+    if (c["has_js"] or c.get("later")) and (took is None or took < 0):
         try:                                 # opened now: a program that is fenced in cannot open it
-            log = os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+            log = os.open(mark, os.O_WRONLY | os.O_CREAT)
         except OSError:
             pass
     start = time.perf_counter()
@@ -307,6 +303,7 @@ def run_plain(file: str, c: dict) -> int:
         took = time.perf_counter() - start
         if log is not None and took > SLOW:
             try:
+                os.ftruncate(log, 0)
                 os.write(log, f"{sign} {took:.3f}".encode())
             except OSError:                  # the program closed it
                 pass

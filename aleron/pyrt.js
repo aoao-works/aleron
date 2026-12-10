@@ -3,7 +3,7 @@
 //   str, bool, None: string, boolean, null. list, tuple: Array. dict: Map. set: Set. (TMap, TSet: tuples as keys)
 // Where the two languages would differ, and wherever an exception leaves the program, `deopt` gives up: the program
 // is run again by Python, which leaves out what has been printed already.
-const DEOPT = 0x40000000, SMALL = 97, ONE = 98;   // exit codes that launch.py knows
+const DEOPT = 0x40000000, SMALL = 97, ONE = 98, QUICK = 96;   // exit codes that launch.py knows
 class Deopt extends Error {}
 function deopt(why) { throw new Deopt(why); }
 const U = (x) => (x === undefined ? deopt("a name without a value") : x);
@@ -1500,12 +1500,12 @@ function pyRun(main) {
     else if (e instanceof E.SystemExit && typeof c === "number") code = c & 255;
     else if (e instanceof E.SystemExit && typeof c === "string") { perr(c + "\n"); code = 1; }
     else code = -1;
-    if (code === -1 || code === SMALL || code === ONE || code === 134) {
+    if (code === -1 || code === SMALL || code === ONE || code === QUICK || code === 134) {
       if (WHY) process.stderr.write("deopt: " + (e.stack || e.constructor.name + " " + JSON.stringify(e.args_)) + "\n");
       process.exit(CANSEND ? DEOPT + Math.min(odone, DEOPT - 1) : SMALL);
     }
   }
   flushText(opend + obuf.join(""));
   if (oerr.length) process.stderr.write(oerr.join("").replaceAll("\n", EOL));
-  process.exitCode = code === 1 ? ONE : code;        // 1 is what Node.js itself uses when it cannot run the program
+  process.exitCode = code === 1 ? ONE : code === 0 && performance.now() - T0 < 25 ? QUICK : code;        // 1 is what Node.js itself uses when it cannot run the program
 }

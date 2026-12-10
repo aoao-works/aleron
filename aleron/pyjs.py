@@ -1833,6 +1833,20 @@ class Gen(pyjslib.Library):
            ast.Pow: ("ipowd", "powm", "__pow__", "__rpow__")}
     BITS = {ast.BitAnd: ("band", "setAnd"), ast.BitOr: ("bor", "setOr"), ast.BitXor: ("bxor", "setXor"), ast.LShift: ("lsh", None), ast.RShift: ("rsh", None)}
 
+    def by_number(self, op: str, n: int) -> str:
+        """a % n or a // n for a number written in the program."""
+        name = f"${op}{n}"
+        if name not in self.small:
+            self.small.add(name)
+            two = not n & (n - 1)
+            if op == "mod":
+                short = f"if ((a | 0) === a) return a & {n - 1}; " if two else ""
+                body = f"{short}const r = a % {n}; return r < 0 ? r + {n} : r + 0;"
+            else:
+                body = f"return {f'(a | 0) === a ? a >> {n.bit_length() - 1} : ' if two else ''}Math.floor(a / {n});"
+            self.consts.append(f"function {name}(a) {{ if (typeof a === 'number') {{ {body} }} return {op}(a, {n}); }}")
+        return name
+
     def binop(self, op, a, at, b, bt, node):
         code, ty = self.operate(op, a, at, b, bt, node)
         return code, frozenset(ty)
@@ -1872,6 +1886,8 @@ class Gen(pyjslib.Library):
                     p = {x, y}
                     ty.add("f" if "f" in p else "e" if "e" in p else "i")
             if ty == {"i"}:
+                if k in (ast.Mod, ast.FloorDiv) and b.isdecimal() and 0 < int(b) < 2 ** 30:
+                    return f"{self.by_number(fast, int(b))}({a})", ty
                 return f"{fast}({a}, {b})", ty
             if floats(at) or floats(bt):
                 if k is ast.FloorDiv:
@@ -2281,7 +2297,7 @@ class Gen(pyjslib.Library):
     # ---- the program
     def walk(self) -> str:
         self.lines, self.loops, self.caught, self.klass = [], [], [], []
-        self.descs, self.desc_lines, self.consts = {}, [], []
+        self.descs, self.desc_lines, self.consts, self.small = {}, [], [], set()
         self.n = 0
         self.discard = None
         self.reads_files = False

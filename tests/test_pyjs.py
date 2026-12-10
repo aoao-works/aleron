@@ -342,3 +342,23 @@ def test_a_crash_shows_the_program_only(tmp_path):
     f.write_text("import json\ndef f(x):\n    return 1 // x\nprint(json.dumps(f(len(''))))\n", encoding="utf-8")
     r = ale(f, tmp_path, "auto")
     assert r.returncode == 1 and "ZeroDivisionError" in r.stderr and "line 3" in r.stderr and "launch.py" not in r.stderr
+
+
+def test_a_program_that_is_quick_after_all(tmp_path, monkeypatch, capfd):
+    """It looked long, and Node.js was done in no time: from then on Python runs it."""
+    if launch.find_node() is None:
+        pytest.skip("no node")
+    monkeypatch.setenv("ALERON_CACHE", str(tmp_path / "cache"))
+    monkeypatch.delenv("ALERON_ENGINE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    f = tmp_path / "q.py"
+    f.write_text("def f(n):\n    t = 0\n    for i in range(n):\n        for j in range(n):\n            t += i * j\n    return t\n"
+                 "for n in [3, 5]:\n    print(f(n))\nx = 100000000\nwhile x > 99999990:\n    for k in range(1000):\n"
+                 "        for m in range(5000):\n            break\n    x -= 10\n")
+    assert pywork.heavy(ast.parse(f.read_text()))
+    ran = []
+    js = launch.run_js
+    monkeypatch.setattr(launch, "run_js", lambda *a: ran.append(js(*a)) or ran[-1])
+    monkeypatch.setattr(launch, "run_fenced", lambda *a: ran.append("py") or 0)
+    assert [launch.run(str(f)) for _ in range(3)] == [0, 0, 0]
+    assert ran == [launch.QUICK, "py", "py"]
