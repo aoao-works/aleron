@@ -13,10 +13,10 @@ t < ~2.4 s.
 """
 from __future__ import annotations
 
-import dataclasses
 import os
 
 from . import ast as A
+from . import record
 from .scopes import REBOUND
 
 CONV_COST = 0.5                   # im2col + GEMM convolution, relative to plain matmul (measured on fusion)
@@ -32,10 +32,10 @@ def _walk(node):
     elif isinstance(node, tuple):
         for x in node:
             yield from _walk(x)
-    elif dataclasses.is_dataclass(node):
+    elif record.is_dataclass(node):
         yield node
-        for f in dataclasses.fields(node):
-            yield from _walk(getattr(node, f.name))
+        for f in record.fields(node):
+            yield from _walk(getattr(node, f))
 
 
 def _static_int(e, chk):

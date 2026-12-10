@@ -11,7 +11,7 @@ import collections
 import copy
 import difflib
 import re
-from dataclasses import dataclass, field
+from .record import dataclass, field
 
 from . import ast as A
 from .ast import expr_key, src_of

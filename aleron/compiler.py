@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import os
 import re
-from dataclasses import dataclass, field
+from .record import dataclass, field
 
 from . import trees
 from . import ast as A

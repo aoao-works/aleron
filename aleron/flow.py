@@ -30,7 +30,7 @@ It also finds evaluation-only calls: user-function and layer calls whose result 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from .record import dataclass, replace
 
 from . import ast as A
 from .ast import expr_key, src_of

@@ -1,7 +1,7 @@
 """Types."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from .record import dataclass
 
 from .dims import Dim, shape_str
 

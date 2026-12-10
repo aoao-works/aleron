@@ -1,7 +1,7 @@
 """AST. Every node carries line/col; expressions get `.ty` from the checker."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from .record import dataclass
 from typing import Any
 
 

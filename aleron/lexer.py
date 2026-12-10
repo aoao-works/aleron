@@ -7,7 +7,7 @@ Python's other spellings are read too: `def`, `True` / `False`, `#` comments, '.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from .record import dataclass
 
 from .diagnostics import Diag, AleronError
 
