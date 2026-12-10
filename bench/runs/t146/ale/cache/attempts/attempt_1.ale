@@ -1,0 +1,74 @@
+def victim(cache):
+    entries = cache["entries"]
+    kind = cache["kind"]
+    if kind == "fifo":
+        return min(entries, key=lambda k: entries[k][1])
+    if kind == "lru":
+        return min(entries, key=lambda k: entries[k][2])
+    return min(entries, key=lambda k: (entries[k][3], entries[k][2]))
+
+
+with open("commands.txt") as f:
+    commands = f.read().splitlines()
+
+caches = {}
+clock = 0
+for line in commands:
+    parts = line.split()
+    if not parts:
+        continue
+    cmd = parts[0]
+    if cmd == "new":
+        caches[parts[1]] = {"kind": parts[2], "cap": int(parts[3]), "entries": {},
+                            "hits": 0, "misses": 0, "thrown": 0}
+        continue
+    name = parts[1]
+    cache = caches.get(name)
+    if cache is None:
+        print(f"no cache {name}")
+        continue
+    entries = cache["entries"]
+    if cmd == "put":
+        key = parts[2]
+        value = parts[3]
+        clock += 1
+        if key in entries:
+            e = entries[key]
+            e[0] = value
+            e[2] = clock
+            e[3] += 1
+        elif cache["cap"] > 0:
+            if len(entries) >= cache["cap"]:
+                del entries[victim(cache)]
+                cache["thrown"] += 1
+            entries[key] = [value, clock, clock, 1]
+    elif cmd == "get":
+        key = parts[2]
+        e = entries.get(key)
+        if e is None:
+            cache["misses"] += 1
+            print("miss")
+        else:
+            clock += 1
+            cache["hits"] += 1
+            e[2] = clock
+            e[3] += 1
+            print(e[0])
+    elif cmd == "drop":
+        key = parts[2]
+        if key in entries:
+            del entries[key]
+            print("dropped")
+        else:
+            print("miss")
+    elif cmd == "keys":
+        if not entries:
+            print("empty")
+        else:
+            print(",".join(sorted(entries)))
+    elif cmd == "stats":
+        hits = cache["hits"]
+        misses = cache["misses"]
+        gets = hits + misses
+        rate = hits * 100 / gets if gets else 0.0
+        print(f"{name} hits {hits} misses {misses} thrown out {cache['thrown']} rate {rate:.1f}%")

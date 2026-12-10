@@ -1,0 +1,21 @@
+{"ts": 1796929082.8515556, "trial": "t145", "lang": "py", "task": "invoice", "n": 1, "chars": 1838, "lines": 67, "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929083.2816126, "trial": "t145", "lang": "py", "task": "weblog", "n": 1, "chars": 2718, "lines": 81, "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929083.7575583, "trial": "t145", "lang": "py", "task": "cache", "n": 1, "chars": 2618, "lines": 95, "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929084.1333816, "trial": "t145", "lang": "py", "task": "markdown", "n": 1, "chars": 2780, "lines": 105, "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929084.5780778, "trial": "t145", "lang": "py", "task": "sudoku", "n": 1, "chars": 3441, "lines": 123, "seconds": 15.07, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929101.1248415, "trial": "t145", "lang": "py", "task": "routes", "n": 1, "chars": 2537, "lines": 90, "seconds": 0.24, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929101.7662518, "trial": "t145", "lang": "py", "task": "interp", "n": 1, "chars": 8481, "lines": 295, "seconds": 1.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929104.1469817, "trial": "t145", "lang": "py", "task": "schema", "n": 1, "chars": 2751, "lines": 82, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929104.5955317, "trial": "t145", "lang": "py", "task": "diffcsv", "n": 1, "chars": 2346, "lines": 85, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929105.0339692, "trial": "t145", "lang": "py", "task": "agenda", "n": 1, "chars": 3669, "lines": 109, "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929171.902201, "trial": "t145", "lang": "ale", "task": "invoice", "n": 1, "chars": 1941, "lines": 72, "codes": [], "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929175.8604069, "trial": "t145", "lang": "ale", "task": "weblog", "n": 1, "chars": 3348, "lines": 106, "codes": [], "seconds": 0.19, "error": "C:\\Users\\user\\Documents\\projects\\aleron\\bench\\runs\\t145\\ale\\weblog\\solution.ale:83: runtime error: TypeError: can only concatenate str (not \"NoneType\") to str\n  print('most errors ' + best_addr + ' ' + str(best_errors))", "outcome": "runtime_error"}
+{"ts": 1796929177.2070951, "trial": "t145", "lang": "ale", "task": "cache", "n": 1, "chars": 2177, "lines": 79, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929178.858376, "trial": "t145", "lang": "ale", "task": "markdown", "n": 1, "chars": 3188, "lines": 121, "codes": [], "seconds": 0.2, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929207.0241582, "trial": "t145", "lang": "ale", "task": "weblog", "n": 2, "chars": 4708, "lines": 156, "codes": [], "seconds": 0.16, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929213.0434606, "trial": "t145", "lang": "ale", "task": "sudoku", "n": 1, "chars": 3202, "lines": 108, "codes": [], "seconds": 2.84, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929218.9472709, "trial": "t145", "lang": "ale", "task": "routes", "n": 1, "chars": 2327, "lines": 83, "codes": [], "seconds": 0.21, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929221.130112, "trial": "t145", "lang": "ale", "task": "interp", "n": 1, "chars": 8246, "lines": 301, "codes": [], "seconds": 0.92, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929228.9185426, "trial": "t145", "lang": "ale", "task": "schema", "n": 1, "chars": 3026, "lines": 87, "codes": [], "seconds": 0.1, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929230.7429314, "trial": "t145", "lang": "ale", "task": "diffcsv", "n": 1, "chars": 3015, "lines": 123, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796929232.5310996, "trial": "t145", "lang": "ale", "task": "agenda", "n": 1, "chars": 4225, "lines": 157, "codes": [], "seconds": 0.19, "grade": "the output is exactly right", "outcome": "pass"}

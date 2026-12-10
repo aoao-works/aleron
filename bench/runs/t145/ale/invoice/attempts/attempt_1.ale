@@ -1,0 +1,72 @@
+def cents(text):
+    whole, _, frac = text.strip().partition('.')
+    frac = (frac + '00')[:2]
+    return int(whole) * 100 + int(frac)
+
+
+def rhu(n, d):
+    return (2 * n + d) // (2 * d)
+
+
+def money(c):
+    return str(c // 100) + '.' + str(c % 100).zfill(2)
+
+
+orders = json.load(open('orders.json'))
+rates = json.load(open('rates.json'))
+vat_rates = rates['vat']
+coupons = rates['coupons']
+
+out = []
+totals = {}
+vat_sum = 0
+
+for order in orders:
+    oid = order['id']
+    lines = order['lines']
+    if len(lines) == 0:
+        out.append(oid + ' rejected: no lines')
+        continue
+    if any(line['qty'] < 1 for line in lines):
+        out.append(oid + ' rejected: quantity')
+        continue
+
+    subtotal = 0
+    for line in lines:
+        subtotal += line['qty'] * cents(line['price'])
+
+    discount = 0
+    note = ''
+    coupon = order.get('coupon')
+    if coupon is not None:
+        if coupon in coupons:
+            rule = coupons[coupon]
+            if 'percent' in rule:
+                discount = rhu(subtotal * rule['percent'], 100)
+            elif subtotal >= cents(rule['min']):
+                discount = cents(rule['amount'])
+        else:
+            note = ' (unknown coupon ' + coupon + ')'
+
+    base = subtotal - discount
+    rate = vat_rates.get(order['country'], 0)
+    vat = rhu(base * rate, 100)
+    total = base + vat
+
+    out.append(oid + ' ' + order['customer'] + ': ' + money(subtotal) + ' - '
+               + money(discount) + ' + ' + money(vat) + ' = ' + money(total) + note)
+
+    customer = order['customer']
+    if customer not in totals:
+        totals[customer] = [0, 0]
+    totals[customer][0] += total
+    totals[customer][1] += 1
+    vat_sum += vat
+
+out.append('')
+for customer in sorted(totals, key=lambda c: (-totals[c][0], c)):
+    out.append(customer + ' ' + money(totals[customer][0]) + ' (' + str(totals[customer][1]) + ')')
+out.append('vat ' + money(vat_sum))
+
+for line in out:
+    print(line)

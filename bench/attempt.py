@@ -350,7 +350,7 @@ def main() -> int:
 
     with open(log, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    print(f"attempt {n}: {outcome.upper()}")
+    print(f"attempt {n}: {outcome.upper()}" + (" (the program was not run: this is not a submission)" if outcome == "static_error" else ""))
     print("\n".join(report))
     return 0 if outcome == "pass" else 1
 

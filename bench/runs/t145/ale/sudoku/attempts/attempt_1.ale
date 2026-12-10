@@ -1,0 +1,108 @@
+def solve(g, rows, cols, boxes, state):
+    best_cell = None
+    best_opts = None
+    for r in range(9):
+        for c in range(9):
+            if g[r][c] == 0:
+                b = (r // 3) * 3 + c // 3
+                opts = [d for d in range(1, 10)
+                        if d not in rows[r] and d not in cols[c] and d not in boxes[b]]
+                if best_opts is None or len(opts) < len(best_opts):
+                    best_cell = (r, c)
+                    best_opts = opts
+                    if len(opts) == 0:
+                        return
+    if best_cell is None:
+        state[0] += 1
+        if state[0] == 1:
+            state[1] = [row[:] for row in g]
+        return
+    r, c = best_cell
+    b = (r // 3) * 3 + c // 3
+    for d in best_opts:
+        g[r][c] = d
+        rows[r].add(d)
+        cols[c].add(d)
+        boxes[b].add(d)
+        solve(g, rows, cols, boxes, state)
+        g[r][c] = 0
+        rows[r].discard(d)
+        cols[c].discard(d)
+        boxes[b].discard(d)
+        if state[0] >= 2:
+            return
+
+
+def has_clash(g):
+    for i in range(9):
+        row = [g[i][c] for c in range(9) if g[i][c] != 0]
+        col = [g[r][i] for r in range(9) if g[r][i] != 0]
+        box = [g[(i // 3) * 3 + k // 3][(i % 3) * 3 + k % 3] for k in range(9)]
+        box = [v for v in box if v != 0]
+        for group in (row, col, box):
+            if len(group) != len(set(group)):
+                return True
+    return False
+
+
+text = open('puzzles.txt').read().replace('\r', '')
+groups = []
+cur = []
+for line in text.split('\n'):
+    if line.strip() == '':
+        if len(cur) > 0:
+            groups.append(cur)
+            cur = []
+    else:
+        cur.append(line)
+if len(cur) > 0:
+    groups.append(cur)
+
+solved_count = 0
+for k, grp in enumerate(groups, 1):
+    given = 0
+    for line in grp:
+        for ch in line:
+            if ch in '123456789':
+                given += 1
+    head = 'puzzle ' + str(k) + ': ' + str(given) + ' given, '
+
+    valid = len(grp) == 9
+    if valid:
+        for line in grp:
+            if len(line) != 9 or any(ch not in '123456789.' for ch in line):
+                valid = False
+    if not valid:
+        print(head + 'wrong lines')
+        continue
+
+    g = [[0 if ch == '.' else int(ch) for ch in line] for line in grp]
+    if has_clash(g):
+        print(head + 'wrong clash')
+        continue
+
+    rows = [set() for _ in range(9)]
+    cols = [set() for _ in range(9)]
+    boxes = [set() for _ in range(9)]
+    for r in range(9):
+        for c in range(9):
+            v = g[r][c]
+            if v != 0:
+                rows[r].add(v)
+                cols[c].add(v)
+                boxes[(r // 3) * 3 + c // 3].add(v)
+
+    state = [0, None]
+    solve(g, rows, cols, boxes, state)
+    if state[0] == 0:
+        print(head + 'no solution')
+    elif state[0] >= 2:
+        print(head + 'several solutions')
+    else:
+        sol = state[1]
+        first = ''.join(str(v) for v in sol[0])
+        diag = sum(sol[i][i] for i in range(9)) + sum(sol[i][8 - i] for i in range(9)) - sol[4][4]
+        print(head + 'solved ' + first + ' ' + str(diag))
+        solved_count += 1
+
+print(str(solved_count) + ' of ' + str(len(groups)) + ' solved')

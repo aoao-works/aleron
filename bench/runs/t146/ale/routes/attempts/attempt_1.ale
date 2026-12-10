@@ -1,0 +1,98 @@
+with open("cities.txt") as f:
+    rows = [line.split() for line in f.read().splitlines() if line.strip() != ""]
+
+names = [r[0] for r in rows]
+n = len(names)
+xs = [int(r[1]) for r in rows]
+ys = [int(r[2]) for r in rows]
+d = [[0] * n for _ in range(n)]
+for i in range(n):
+    for j in range(n):
+        dx = xs[i] - xs[j]
+        dy = ys[i] - ys[j]
+        d[i][j] = round((dx * dx + dy * dy) ** 0.5)
+
+# Held-Karp over the other cities (bit p stands for city p + 1).
+# F[S][p]: cheapest way to start at city p+1, visit every city of S once and go back to city 0.
+m = n - 1
+INF = 10 ** 18
+full = (1 << m) - 1
+F = [None] * (1 << m)
+for S in range(1, 1 << m):
+    row = [INF] * m
+    for p in range(m):
+        if ((S >> p) & 1) == 0:
+            continue
+        j = p + 1
+        rest = S ^ (1 << p)
+        if rest == 0:
+            row[p] = d[j][0]
+        else:
+            best = INF
+            for k in range(m):
+                if (rest >> k) & 1:
+                    val = d[j][k + 1] + F[rest][k]
+                    if val < best:
+                        best = val
+            row[p] = best
+    F[S] = row
+
+
+def best_next(cur, S):
+    best = INF
+    for p in range(m):
+        if (S >> p) & 1:
+            val = d[cur][p + 1] + F[S][p]
+            if val < best:
+                best = val
+    return best
+
+
+best_len = best_next(0, full)
+
+# Lexicographically first optimal trip, built city by city.
+order = sorted(range(m), key=lambda p: names[p + 1])
+trip = [0]
+S = full
+cur = 0
+while S:
+    target = best_next(cur, S)
+    pick = -1
+    for p in order:
+        if ((S >> p) & 1) and d[cur][p + 1] + F[S][p] == target:
+            pick = p
+            break
+    trip.append(pick + 1)
+    S = S ^ (1 << pick)
+    cur = pick + 1
+
+# Nearest neighbour trip.
+left = set(range(1, n))
+cur = 0
+near = [0]
+near_len = 0
+while left:
+    nxt = min(left, key=lambda j: (d[cur][j], names[j]))
+    near_len += d[cur][nxt]
+    near.append(nxt)
+    left.remove(nxt)
+    cur = nxt
+near_len += d[cur][0]
+
+best_names = " ".join(names[i] for i in trip)
+near_names = " ".join(names[i] for i in near)
+print(f"best {best_len}: {best_names}")
+print(f"nearest {near_len}: {near_names}")
+
+pct = (near_len - best_len) * 100 / near_len
+seq = trip + [0]
+legs = []
+for k in range(len(trip)):
+    a = seq[k]
+    b = seq[k + 1]
+    legs.append((d[a][b], names[a], names[b]))
+best_leg = legs[0]
+for leg in legs[1:]:
+    if leg[0] > best_leg[0]:
+        best_leg = leg
+print(f"saved {pct:.1f}%, longest leg {best_leg[1]}-{best_leg[2]} {best_leg[0]}")

@@ -1,0 +1,136 @@
+CODE_SPAN = re.compile(r"`([^`]*)`")
+LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+BOLD = re.compile(r"\*\*(.+?)\*\*")
+ITALIC = re.compile(r"\*(.+?)\*")
+PLACE = re.compile("\x01(\\d+)\x02")
+
+
+def escape(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def inline(text):
+    text = escape(text)
+    codes = []
+
+    def keep(m):
+        codes.append(m.group(1))
+        return "\x01" + str(len(codes) - 1) + "\x02"
+
+    text = CODE_SPAN.sub(keep, text)
+    text = BOLD.sub(r"<b>\1</b>", text)
+    text = ITALIC.sub(r"<i>\1</i>", text)
+    text = LINK.sub(r'<a href="\2">\1</a>', text)
+    text = PLACE.sub(lambda m: "<code>" + codes[int(m.group(1))] + "</code>", text)
+    return text
+
+
+def item_kind(line):
+    if line.startswith("- "):
+        return "ul"
+    if re.match(r"\d+\. ", line):
+        return "ol"
+    return None
+
+
+def heading_level(line):
+    hashes = len(line) - len(line.lstrip("#"))
+    if 1 <= hashes <= 3 and line[hashes:hashes + 1] == " ":
+        return hashes
+    return 0
+
+
+def is_fence(line):
+    return line.strip() == "```"
+
+
+def is_rule(line):
+    return re.fullmatch(r"-{3,}", line.strip()) is not None
+
+
+def is_block_start(line):
+    return (is_fence(line) or heading_level(line) > 0 or is_rule(line)
+            or item_kind(line) is not None or line.startswith("> "))
+
+
+with open("doc.md") as f:
+    lines = f.read().splitlines()
+
+blocks = []
+n = len(lines)
+i = 0
+while i < n:
+    line = lines[i]
+    if line.strip() == "":
+        i += 1
+        continue
+    if is_fence(line):
+        i += 1
+        code = []
+        while i < n and not is_fence(lines[i]):
+            code.append(lines[i])
+            i += 1
+        i += 1
+        blocks.append(("code", code))
+        continue
+    level = heading_level(line)
+    if level:
+        blocks.append(("h", level, line[level + 1:].strip()))
+        i += 1
+        continue
+    if is_rule(line):
+        blocks.append(("hr",))
+        i += 1
+        continue
+    kind = item_kind(line)
+    if kind is not None:
+        entries = []
+        while i < n and item_kind(lines[i]) == kind:
+            if kind == "ul":
+                text = lines[i][2:]
+            else:
+                text = re.match(r"\d+\. (.*)", lines[i]).group(1)
+            entries.append(text.strip())
+            i += 1
+            while i < n and lines[i].startswith("  ") and lines[i].strip() != "":
+                entries[-1] = entries[-1] + " " + lines[i].strip()
+                i += 1
+        blocks.append(("list", kind, entries))
+        continue
+    if line.startswith("> "):
+        parts = []
+        while i < n and lines[i].startswith("> "):
+            parts.append(lines[i][2:].strip())
+            i += 1
+        blocks.append(("quote", " ".join(parts)))
+        continue
+    parts = []
+    while i < n and lines[i].strip() != "" and not is_block_start(lines[i]):
+        parts.append(lines[i].strip())
+        i += 1
+    blocks.append(("p", " ".join(parts)))
+
+out = []
+for b in blocks:
+    kind = b[0]
+    if kind == "h":
+        out.append(f"<h{b[1]}>{inline(b[2])}</h{b[1]}>")
+    elif kind == "hr":
+        out.append("<hr>")
+    elif kind == "list":
+        out.append(f"<{b[1]}>")
+        for e in b[2]:
+            out.append(f"<li>{inline(e)}</li>")
+        out.append(f"</{b[1]}>")
+    elif kind == "quote":
+        out.append(f"<blockquote>{inline(b[1])}</blockquote>")
+    elif kind == "code":
+        out.append("<pre>")
+        for c in b[1]:
+            out.append(escape(c))
+        out.append("</pre>")
+    else:
+        out.append(f"<p>{inline(b[1])}</p>")
+
+for line in out:
+    print(line)

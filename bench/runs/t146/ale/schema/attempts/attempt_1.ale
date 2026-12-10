@@ -1,0 +1,78 @@
+def is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check(value, desc, path, out):
+    kind = desc["type"]
+    if kind == "string":
+        if not isinstance(value, str):
+            out.append((path, "expected string"))
+            return
+        if "pattern" in desc and re.fullmatch(desc["pattern"], value) is None:
+            out.append((path, "does not match " + desc["pattern"]))
+        if "enum" in desc and value not in desc["enum"]:
+            out.append((path, "not one of " + "|".join(desc["enum"])))
+    elif kind == "integer" or kind == "number":
+        ok = is_int(value) if kind == "integer" else is_num(value)
+        if not ok:
+            out.append((path, "expected " + kind))
+            return
+        if "min" in desc and value < desc["min"]:
+            out.append((path, f"below {desc['min']}"))
+        if "max" in desc and value > desc["max"]:
+            out.append((path, f"above {desc['max']}"))
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            out.append((path, "expected boolean"))
+    elif kind == "list":
+        if not isinstance(value, list):
+            out.append((path, "expected list"))
+            return
+        if "maxItems" in desc and len(value) > desc["maxItems"]:
+            out.append((path, f"more than {desc['maxItems']} items"))
+        if "items" in desc:
+            for i, item in enumerate(value):
+                check(item, desc["items"], f"{path}[{i}]", out)
+    else:
+        if not isinstance(value, dict):
+            out.append((path, "expected object"))
+            return
+        fields = desc["fields"]
+        for name, sub in fields.items():
+            if name in value:
+                check(value[name], sub, f"{path}.{name}", out)
+            elif not sub.get("optional", False):
+                out.append((f"{path}.{name}", "missing"))
+        for key in value:
+            if key not in fields:
+                out.append((f"{path}.{key}", "unknown field"))
+
+
+with open("schema.json") as f:
+    schema = json.load(f)
+with open("records.json") as f:
+    records = json.load(f)
+
+total = 0
+fine = 0
+counts = {}
+for k, rec in enumerate(records):
+    out = []
+    check(rec, schema, "", out)
+    if not out:
+        fine += 1
+    for path, msg in out:
+        print(f"record {k}{path}: {msg}")
+        total += 1
+        idx = path.rfind(".")
+        if idx >= 0:
+            name = path[idx + 1:].split("[")[0]
+            counts[name] = counts.get(name, 0) + 1
+
+print(f"{fine} of {len(records)} records are fine, {total} faults")
+for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]:
+    print(f"{name} {n}")

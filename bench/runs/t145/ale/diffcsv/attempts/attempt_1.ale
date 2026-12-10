@@ -1,0 +1,123 @@
+def split_csv(line):
+    fields = []
+    cur = []
+    inq = False
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if inq:
+            if c == '"':
+                if i + 1 < len(line) and line[i + 1] == '"':
+                    cur.append('"')
+                    i += 2
+                    continue
+                inq = False
+                i += 1
+                continue
+            cur.append(c)
+            i += 1
+        elif c == '"':
+            inq = True
+            i += 1
+        elif c == ',':
+            fields.append(''.join(cur))
+            cur = []
+            i += 1
+        else:
+            cur.append(c)
+            i += 1
+    fields.append(''.join(cur))
+    return fields
+
+
+def load(path):
+    lines = open(path).read().replace('\r', '').split('\n')
+    header = [h.strip() for h in split_csv(lines[0])]
+    rows = {}
+    for line in lines[1:]:
+        if line.strip() == '':
+            continue
+        fields = split_csv(line)
+        row = {}
+        for i in range(len(header)):
+            row[header[i]] = fields[i] if i < len(fields) else ''
+        rows[int(row['id'].strip())] = row
+    return header, rows
+
+
+def to_num(s):
+    s = s.strip()
+    if s == '':
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def same(a, b):
+    if a == b:
+        return True
+    x = to_num(a)
+    y = to_num(b)
+    return x is not None and y is not None and x == y
+
+
+def show(s):
+    return s if s != '' else '(empty)'
+
+
+old_header, old_rows = load('old.csv')
+new_header, new_rows = load('new.csv')
+
+added = [h for h in new_header if h not in old_header]
+removed = [h for h in old_header if h not in new_header]
+
+out = []
+out.append('columns added: ' + (', '.join(added) if len(added) > 0 else 'none'))
+out.append('columns removed: ' + (', '.join(removed) if len(removed) > 0 else 'none'))
+
+old_ids = set(old_rows)
+new_ids = set(new_rows)
+for i in sorted(old_ids - new_ids):
+    out.append('- ' + str(i))
+for i in sorted(new_ids - old_ids):
+    out.append('+ ' + str(i))
+
+shared = [h for h in old_header if h in new_header and h != 'id']
+changed = {}
+deltas = {}
+for h in shared:
+    changed[h] = 0
+    deltas[h] = []
+
+same_count = 0
+for i in sorted(old_ids & new_ids):
+    o = old_rows[i]
+    nw = new_rows[i]
+    diffs = []
+    for h in shared:
+        ov = o[h].strip()
+        nv = nw[h].strip()
+        if same(ov, nv):
+            continue
+        diffs.append(h + ' ' + show(ov) + ' -> ' + show(nv))
+        changed[h] += 1
+        a = to_num(ov)
+        b = to_num(nv)
+        if a is not None and b is not None:
+            deltas[h].append(b - a)
+    if len(diffs) > 0:
+        out.append('* ' + str(i) + ': ' + '; '.join(diffs))
+    else:
+        same_count += 1
+
+out.append('same ' + str(same_count))
+for h in shared:
+    line = h + ' changed ' + str(changed[h])
+    if len(deltas[h]) > 0:
+        line += ' mean ' + format(sum(deltas[h]) / len(deltas[h]), '+.2f')
+    out.append(line)
+
+for line in out:
+    print(line)
