@@ -230,6 +230,10 @@ def run(file: str) -> int:
         return run_plain(file, c)
     if c is None or c.get("plan") or c.get("extern"):           # a tensor program: the choice of numpy or torch depends on its data
         try:
+            if c is None and is_python(file):
+                c = compile_plain(file, fp)
+                store(file, c)
+                return run_plain(file, c)
             c, r = compile_file(file, fp)
         except OSError as ex:
             print(f"cannot read {file}: {ex.strerror or ex}", file=sys.stderr)
@@ -253,6 +257,19 @@ def run(file: str) -> int:
     if node:
         return run_js(node, c)
     return run_py(file, c)
+
+
+def is_python(file: str) -> bool:
+    from . import diagnostics, pylike
+    diagnostics.FILES[:] = [os.path.normpath(file)]
+    try:
+        return pylike.checked(read(file), file)
+    except OSError:
+        raise
+    except Exception:                        # a fault of the checker
+        if os.environ.get("ALERON_STRICT"):
+            raise
+        return False
 
 
 def on_js(c: dict, heavy: bool) -> str | None:
