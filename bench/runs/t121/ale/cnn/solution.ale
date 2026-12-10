@@ -1,0 +1,20 @@
+X = randn([64, 1, 16, 16], seed=0)
+Wt = randn([256, 4], seed=1)
+y = (X.reshape(64, 256) @ Wt).argmax(dim=1)
+
+model Cnn:
+    c1: Conv2d(1 -> 8, k=3, pad=1)
+    p1: MaxPool2d(2)
+    c2: Conv2d(8 -> 16, k=3, pad=0)
+    p2: MaxPool2d(2)
+    out: Linear(144 -> 4)
+    def forward(self, x):
+        x = self.p1(relu(self.c1(x)))
+        x = self.p2(relu(self.c2(x)))
+        return self.out(x.flatten(1))
+
+m = Cnn(seed=0)
+opt = adam(m, lr=0.01)
+for s in range(200):
+    step(opt, cross_entropy(m(X), y))
+print(f"acc={accuracy(m(X), y):.4f}")

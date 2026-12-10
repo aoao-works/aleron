@@ -1,0 +1,21 @@
+def load(path):
+    d = read_csv(path, cols=9, header=True)
+    return d[:, :8], d[:, 8].long()
+
+Xtr, ytr = load("train.csv")
+Xte, yte = load("test.csv")
+mu = Xtr.mean(dim=0)
+sd = Xtr.std(dim=0) + 1e-6
+Xtr = (Xtr - mu) / sd
+Xte = (Xte - mu) / sd
+
+model Tab = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+m = Tab(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(30):
+    losses = []
+    for xb, yb in batches((Xtr, ytr), size=32, seed=e):
+        losses.append(step(opt, cross_entropy(m(xb), yb)))
+    print(f"epoch={e} loss={sum(losses) / len(losses):.6f}")
+print(f"test_acc={accuracy(m(Xte), yte):.4f}")

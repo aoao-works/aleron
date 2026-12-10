@@ -1,0 +1,46 @@
+U = read_csv("unlabeled.csv", cols=20, header=True)
+tr = read_csv("train.csv", cols=21, header=True)
+va = read_csv("val.csv", cols=21, header=True)
+te = read_csv("test.csv", cols=21, header=True)
+
+mu = U.mean(dim=0)
+sd = U.std(dim=0) + 1e-6
+Xu = (U - mu) / sd
+Xtr, ytr = (tr[:, :20] - mu) / sd, tr[:, 20].long()
+Xva, yva = (va[:, :20] - mu) / sd, va[:, 20].long()
+Xte, yte = (te[:, :20] - mu) / sd, te[:, 20].long()
+
+model Enc = Linear(20 -> 32) |> relu |> Linear(32 -> 8)
+model Dec = Linear(8 -> 32) |> relu |> Linear(32 -> 20)
+model Head = Linear(8 -> 4)
+
+enc = Enc(seed=0)
+dec = Dec(seed=1)
+opt = adam([enc, dec], lr=0.005)
+for e in range(15):
+    for xb in batches(Xu, size=100, seed=e):
+        step(opt, mse(dec(enc(xb)), xb))
+print(f"recon={float(mse(dec(enc(Xu)), Xu)):.6f}")
+
+Htr = enc(Xtr).detach()
+Hva = enc(Xva).detach()
+Hte = enc(Xte).detach()
+
+head = Head(seed=2)
+opt2 = adam(head, lr=0.01)
+best_val, best_epoch, best_m = -1.0, -1, copy(head)
+bad = 0
+for e in range(60):
+    for xb, yb in batches((Htr, ytr), size=20, seed=e):
+        step(opt2, cross_entropy(head(xb), yb))
+    va_acc = accuracy(head(Hva), yva)
+    if va_acc > best_val:
+        best_val, best_epoch, best_m = va_acc, e, copy(head)
+        bad = 0
+    else:
+        bad += 1
+        if bad >= 5:
+            break
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_val:.4f}")
+print(f"test_acc={accuracy(best_m(Hte), yte):.4f}")
