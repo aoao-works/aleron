@@ -138,7 +138,8 @@ def native(src: str, path: str | None) -> Result:
         if not any(d.severity == "error" for d in diags):
             diags += chk.check_unused() + lint.check(prog, chk)
         diags = sorted(diags, key=lambda d: (d.line, d.col))
-        if chk.vague and not any(d.severity == "error" for d in diags) and (r := plain_python(src, path, chk.vague)):
+        if not any(d.severity == "error" for d in diags) and (beyond := chk.vague or unlike(src)) and (
+                r := plain_python(src, path, beyond)):
             return r
     errors = [d for d in diags if d.severity == "error"]
     if errors and all((d.code == "E0101" or d.code.startswith("E02")) and not d.msg.startswith("cannot compare") for d in errors) \
@@ -167,13 +168,33 @@ def ast_of(src: str):
         tree = ast.parse(src)
     except (SyntaxError, ValueError):
         return None
-    own = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
+    from . import given
+    own = given.OTHER.keys() - {"copy"} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
         n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
         a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | {
         (a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     if any(isinstance(n, ast.Name) and n.id not in own and not hasattr(builtins, n.id) for n in ast.walk(tree)):
         return None                             # it calls something that only Aleron has
     return tree
+
+
+def unlike(src: str) -> list:
+    """What Aleron knows but does in its own way, in a program that is Python: it runs as Python does it."""
+    import ast
+    if (tree := ast_of(src)) is None or own_returns(tree):
+        return []
+
+    def own(n) -> bool:
+        if isinstance(n, ast.Name):
+            return n.id in ("set", "frozenset")
+        if isinstance(n, ast.Call):
+            f = n.func
+            return (isinstance(f, ast.Attribute) and f.attr == "groups" or
+                    isinstance(f, ast.Name) and f.id == "round" and len(n.args) == 2 and isinstance(n.args[1], ast.UnaryOp))
+        return isinstance(n, (ast.Set, ast.SetComp)) or (
+            isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) and isinstance(n.right, ast.UnaryOp))
+
+    return [Diag("E0001", "", n.lineno, n.col_offset + 1) for n in ast.walk(tree) if own(n)][:1]
 
 
 def own_returns(tree) -> bool:

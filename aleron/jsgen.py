@@ -1174,7 +1174,8 @@ class JsGen:
             v = self.expr(b["xs"])
             return f"strRev({v})" if b["xs"].ty == STR else f"{v}.slice().reverse()"
         if name == "enumerate":
-            return f"{self.expr(b['xs'])}.map((x, i) => [i, x])"
+            v = self.expr(b["xs"])
+            return f"{f'Array.from({v})' if b['xs'].ty == STR else v}.map((x, i) => [i, x])"
         if name == "dict_get":
             t = b["d"].ty
             if "default" in b:

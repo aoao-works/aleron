@@ -47,11 +47,19 @@ def _strip_of(s, cs): _lstrip_of(_rstrip_of(s, cs), cs)
 
 def _split_n(s, sep, n):
     out, rest = [], s
-    while len(out) < n and sep in rest:
+    while (n < 0 or len(out) < n) and sep in rest:
         i = rest.find(sep)
         out.append(rest[:i])
         rest = rest[i + len(sep):]
     out + [rest]
+
+def _split_words(s, n):
+    out, rest = [], _lstrip(s)
+    while (n < 0 or len(out) < n) and rest != "":
+        word = rest.split()[0]
+        out.append(word)
+        rest = _lstrip(rest[len(word):])
+    out if rest == "" else out + [rest]
 
 def _partition(s, sep):
     i = s.find(sep)

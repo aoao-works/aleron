@@ -30,11 +30,19 @@ class NoJs(Exception):
     pass
 
 
+class Kinds(set):
+    """The kinds of a dict's values: `dyn` are those of values that were not put under a key that the program names."""
+    def __init__(self):
+        super().__init__()
+        self.dyn: set = set()
+
+
 class Site:
     """The values made at one place of the program."""
     def __init__(self, kind):
         self.kind = kind             # list tuple dict set deque iter view file
-        self.elem, self.key, self.val = set(), set(), set()
+        self.elem, self.key, self.val = set(), set(), Kinds()
+        self.fields: dict = {}       # of a dict: the kinds of the values under keys that the program names
         self.items = None            # of a tuple: the kinds of each item
         self.frozen = self.loose = False     # a frozenset; filled in an order that is not Python's
 
@@ -233,7 +241,8 @@ class Gen(pyjslib.Library):
         self.exts = {n: self.exc_class(n) for n in ()}
         self.excs: dict = {}
         self.n = 0
-        self.reads_files = self.random = False
+        self.reads_files = False
+        self.texts = pyjslib.constant_texts(tree)
         self.top = Scope("module", None)
 
     # ---- kinds
@@ -241,6 +250,29 @@ class Gen(pyjslib.Library):
         if not ty <= into:
             into |= ty
             self.changed = True
+        if type(into) is Kinds and not ty <= into.dyn:
+            into.dyn |= ty
+            self.changed = True
+
+    def add_val(self, st, k, ty) -> None:
+        """A dict of this kind gets a value under the key k (JavaScript)."""
+        if not re.fullmatch(r'"[^"\\]*"', k):
+            return self.add(st.val, ty)
+        into = st.fields.setdefault(k, set())
+        self.add(into, ty)
+        st.val.update(ty)
+
+    def val_of(self, st, k):
+        """What a dict of this kind gives for the key k."""
+        if not re.fullmatch(r'"[^"\\]*"', k):
+            return frozenset(st.val)
+        return frozenset(st.fields.get(k, EMPTY) | st.val.dyn)
+
+    def add_vals(self, st, t) -> None:
+        """A dict of kind st gets all that one of kind t holds."""
+        for k, ty in list(t.fields.items()):
+            self.add_val(st, k, ty)
+        self.add(st.val, t.val.dyn)
 
     def site(self, node, kind, what="") -> Site:
         k = (id(node), what or kind)
@@ -352,7 +384,7 @@ class Gen(pyjslib.Library):
                 parts.append("S: " + self.desc(frozenset().union(*(t.elem for t in ss))))
             if qs := sites(ty, "deque"):
                 parts.append("Q: " + self.desc(frozenset().union(*(t.elem for t in qs))))
-            if sites(ty, "view", "iter", "file"):
+            if sites(ty, "view", "iter", "file", "rx", "rm"):
                 parts.append("V: 1")
             self.desc_lines.append(f"Object.assign({self.descs[ty]}, {{ {', '.join(parts)} }});")
         return self.descs[ty]
@@ -366,7 +398,7 @@ class Gen(pyjslib.Library):
         if ty == {"f"}:
             return f"floatRepr({code})"
         self.touch_text(ty)
-        if any(t.kind in ("view", "iter", "file") for t in ty if isinstance(t, Site)):
+        if any(t.kind in ("view", "iter", "file", "rx", "rm") for t in ty if isinstance(t, Site)):
             return f"str(deopt(), {code})"
         return f"str({code}, {self.desc(ty)})"
 
@@ -475,7 +507,7 @@ class Gen(pyjslib.Library):
 
     def s_Import(self, s) -> None:
         for a in s.names:
-            if "." in a.name or a.name not in pyjslib.MODULES:
+            if "." in a.name and a.asname is None or not pyjslib.known(a.name):
                 raise NoJs(f"import {a.name}")
             self.put_name(a.asname or a.name, {self.mod(a.name)})
 
@@ -488,7 +520,7 @@ class Gen(pyjslib.Library):
     def s_ImportFrom(self, s) -> None:
         if s.module == "__future__":
             return
-        if s.level or s.module not in pyjslib.MODULES:
+        if s.level or not pyjslib.known(s.module):
             raise NoJs(f"from {s.module}")
         for a in s.names:
             if a.name == "*":
@@ -623,6 +655,7 @@ class Gen(pyjslib.Library):
 
     def store(self, t, code, ty) -> None:
         o, oty = self.expr(t.value)
+        oty = oty - {"n"}
         if isinstance(t.slice, ast.Slice):
             a, b, c = self.slice_of(t.slice)
             for x in sites(oty, "list"):
@@ -639,7 +672,7 @@ class Gen(pyjslib.Library):
                 self.add(x.elem, ty)
             elif isinstance(x, Site) and x.kind == "dict":
                 self.add(x.key, kty)
-                self.add(x.val, ty)
+                self.add_val(x, k, ty)
                 self.key_ok(x.key)
             elif isinstance(x, Inst):
                 self.touch({x}, "__setitem__", kty, ty)
@@ -687,10 +720,11 @@ class Gen(pyjslib.Library):
             if isinstance(t.slice, ast.Slice):
                 raise NoJs("a slice")
             o, oty = self.expr(t.value)
+            oty = oty - {"n"}
             if not simple(o):
                 o = self.hold(o)
             k, kty = self.expr(t.slice)
-            if not simple(k):
+            if not simple(k) and not re.fullmatch(r'"[^"\\]*"', k):
                 k = self.hold(k)
             if only(oty, "dict"):
                 for x in oty:
@@ -1582,14 +1616,14 @@ class Gen(pyjslib.Library):
                     raise NoJs("**")
                 for t in vt:
                     self.add(st.key, t.key)
-                    self.add(st.val, t.val)
+                    self.add_vals(st, t)
                 self.ordered(vt)
                 pairs.append(f"...{vc}")
                 starred = True
                 continue
             kc, kt = self.expr(k)
             self.add(st.key, kt)
-            self.add(st.val, vt)
+            self.add_val(st, kc, vt)
             pairs.append(f"[{kc}, {vc}]")
         del starred
         self.key_ok(st.key)
@@ -1603,6 +1637,8 @@ class Gen(pyjslib.Library):
         for t in ty:
             if isinstance(t, Site) and t.kind not in ("tuple", "set") or isinstance(t, Inst) and (
                     t.cls.method("__hash__") or t.cls.method("__eq__") or t.cls.fields is not None and not (t.cls.frozen or t.cls.tup)):
+                if ty & PRIMS - {"n"}:
+                    return "P" + plain
                 raise NoJs("a key")
         if all(isinstance(t, Site) and t.items is not None and all(x <= {"i"} for x in t.items) for t in ty):
             n = {len(t.items) for t in ty}
@@ -1676,7 +1712,7 @@ class Gen(pyjslib.Library):
 
     def js_truth(self, ty) -> bool:
         """Is it true in JavaScript just when it is in Python?"""
-        return bool(ty) and all(t in PRIMS or isinstance(t, (Func, Cls)) or isinstance(t, Inst) and not t.cls.method("__bool__") and not t.cls.method("__len__") and
+        return bool(ty) and all(t in PRIMS or isinstance(t, (Func, Cls)) or isinstance(t, Site) and t.kind in ("rx", "rm") or isinstance(t, Inst) and not t.cls.method("__bool__") and not t.cls.method("__len__") and
                                 not t.cls.tup for t in ty)
 
     def cond(self, e) -> str:
@@ -1766,6 +1802,10 @@ class Gen(pyjslib.Library):
 
     def operate(self, op, a, at, b, bt, node):
         k = type(op)
+        if "n" in at and num(at - {"n"}) and num(bt - {"n"}):
+            a, at = f"U({a} ?? undefined)", at - {"n"}
+        if "n" in bt and num(bt - {"n"}) and num(at):
+            b, bt = f"U({b} ?? undefined)", bt - {"n"}
         if k in self.BITS:
             fn, st = self.BITS[k]
             if st and sites(at, "set") and (only(bt, "set") or not bt) and only(at, "set"):
@@ -1831,7 +1871,9 @@ class Gen(pyjslib.Library):
                 raise NoJs("NotImplemented")
             return f"{a}.{dunder}_({b})", ty
         if k is ast.Mod and "s" in at:
-            raise NoJs("%")
+            a = f"notStr({a})"
+        if not (at | bt) & {"f", "e"} and k is not ast.Div:
+            return f"{fast}I({a}, {b})", ty  # numbers here are ints, however large
         return f"{slow}({a}, {b})", ty
 
     def op_kinds(self, k, x, y, node) -> set:
@@ -1839,7 +1881,7 @@ class Gen(pyjslib.Library):
             if k is ast.Div:
                 return {"f"}
             p = {x, y}
-            return {"f"} if "f" in p else {"e"} if "e" in p else {"i", "f"} if k is ast.Pow else {"i"}
+            return {"f"} if "f" in p else {"e"} if "e" in p else {"i"}
         if k is ast.Add and x == y == "s" or k is ast.Mult and {x, y} <= {"s", "i", "b"} and "s" in (x, y):
             return {"s"}
         if k is ast.Add and isinstance(x, Site) and isinstance(y, Site) and x.kind == y.kind and x.kind in ("list", "tuple"):
@@ -1890,6 +1932,9 @@ class Gen(pyjslib.Library):
             return ("" if k is ast.Eq else "!") + f"({self.equal(a, at, b, bt)})"
         if k in (ast.In, ast.NotIn):
             return ("" if k is ast.In else "!") + self.contains(a, at, b, bt, node)
+        if at - {"n"} and bt - {"n"} and "n" in at | bt and at | bt <= NUMS | {"n"}:
+            a, b = (f"U({c} ?? undefined)" if "n" in t else c for c, t in ((a, at), (b, bt)))
+            at, bt = at - {"n"}, bt - {"n"}
         if num(at) and num(bt) or at == bt == {"s"}:
             return f"({a} { {ast.Lt: '<', ast.LtE: '<=', ast.Gt: '>', ast.GtE: '>='}[k]} {b})"
         self.touch_order(at | bt)
@@ -1987,15 +2032,21 @@ class Gen(pyjslib.Library):
 
     def index(self, o, oty, k, kty) -> tuple:
         out: set = set()
+        if "n" in oty:
+            oty = oty - {"n"}            # null has no items in JavaScript either
         for t in oty:
             if t == "s":
                 out.add("s")
             elif isinstance(t, Site):
-                if t.kind in ("iter", "set"):
+                if t.kind == "rm":
+                    if not only(oty, "rm"):
+                        raise NoJs("an index")
+                    return self.group(o, [x.rx for x in oty], k)
+                if t.kind in ("iter", "set", "rx", "rm"):
                     raise NoJs("an index")
                 if t.loose and t.kind != "dict":
                     raise NoJs("the order of a set")
-                out |= t.val if t.kind == "dict" else self.elems({t})
+                out |= self.val_of(t, k) if t.kind == "dict" else self.elems({t})
             elif isinstance(t, Inst):
                 out |= self.elems({t}) if t.cls.tup else self.touch({t}, "__getitem__", kty)
         if only(oty, "list", "tuple", "view") or oty == {"s"}:
@@ -2033,7 +2084,7 @@ class Gen(pyjslib.Library):
     def attribute(self, o, oty, name) -> tuple:
         out: set = set()
         cls = False
-        bound = False
+        bound = mixed = False
         for t in oty:
             if isinstance(t, Mod):
                 code, ty = self.member(t.name, name)
@@ -2042,7 +2093,9 @@ class Gen(pyjslib.Library):
                 f = t.cls.method(name)
                 if f is None:
                     if name == "args" and t.cls.exc:
-                        raise NoJs("args")
+                        if t.cls.node is None:
+                            raise NoJs("args")
+                        out |= {self.site(c.node, "tuple", "args") for c in t.cls.mro() if c.node is not None}
                     out |= self.attr_types(t, name)
                 elif f.kind == "property":
                     out |= f.ret
@@ -2062,12 +2115,22 @@ class Gen(pyjslib.Library):
                 else:
                     for c in t.mro():
                         out |= c.attrs.get(name, set())
+            elif t in PRIMS and any(isinstance(x, (Inst, Mod)) for x in oty) or isinstance(t, Site) and any(isinstance(x, Inst) for x in oty):
+                mixed = True
             elif t == "t" or isinstance(t, Ext):
                 return "null", frozenset({self.ext(f"{t.name}.{name}")}) if isinstance(t, Ext) else frozenset("t")
             elif t == "n":
                 pass
+            elif isinstance(t, Site) and t.kind == "rm" and name in ("lastgroup", "lastindex", "string", "pos"):
+                return f"{o}.{name}", {"lastgroup": frozenset("sn"), "lastindex": frozenset("in")}.get(name, frozenset("s" if name == "string" else "i"))
+            elif isinstance(t, Site) and t.kind == "rx" and name == "pattern":
+                return json.dumps(t.rx.text), frozenset("s")
             else:
                 raise NoJs(f"the attribute {name}")
+        if mixed:                        # an object, as far as the program can be followed: check it
+            if cls:
+                raise NoJs("an attribute")
+            o = f"isInst({o})"
         if cls:
             if any(not isinstance(t, Cls) for t in oty):
                 raise NoJs("an attribute")

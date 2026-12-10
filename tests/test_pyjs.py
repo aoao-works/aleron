@@ -154,6 +154,43 @@ xs = list(range(10)); random.shuffle(xs); print(xs)
 r = random.Random(7)
 print([r.randrange(1000) for _ in range(5)], r.choices([1, 2, 3], k=4))
 """,
+    "patterns": r"""
+import re
+print(re.findall(r"[a-z0-9]+", "ab1, c-d!"), re.sub(r"\s+", " ", "a  b\t c"), re.split(r"[,;] ?", "a, b;c"), bool(re.match(r"a+$", "aab")))
+TOK = re.compile(r"\s*(?:(\d+\.?\d*)|(\w+)|(.))")
+for m in TOK.finditer("x1 = 3.5*(y+2)"):
+    num, name, op = m.groups()
+    print(num or name or op, m.start(), m.end(), end=" | ")
+k = re.search(r"(?P<key>\w+)=(?P<val>\d+)", "a b=12")
+if k:
+    print(k.group("key"), int(k.group(2)) + 1, k.group(0), k.span())
+print(re.fullmatch(r"\d{2,3}", "1234") is None, re.sub(r"(\w)(\d)", r"\2\1", "a1b2"), re.sub(r"\d", lambda m: str(int(m.group()) * 2), "a1b7"))
+""",
+    "records": """
+rows = [{"name": "ab"[i % 2] + str(i), "n": (7 * i) % 5, "xs": []} for i in range(6)]
+for r in rows:
+    r["xs"].append(r["n"] * 1.5)
+    r["n"] += 1
+rows.sort(key=lambda r: (-r["n"], r["name"]))
+print([(r["name"], r["n"], r["xs"]) for r in rows], max(rows, key=lambda r: r["n"])["name"])
+class Bad(Exception): pass
+try:
+    raise Bad("no", 3)
+except Bad as e:
+    print(e.args, e)
+""",
+    "sorting": """
+import random
+r = random.Random(4)
+xs = [(r.randrange(5), "ab"[r.randrange(2)] + str(r.randrange(3)), r.random()) for _ in range(500)]
+print(sorted(xs)[:3], sorted(xs, reverse=True)[:3], sorted(xs, key=lambda t: t[0], reverse=True)[:5])
+print(sorted(xs, key=lambda t: (-t[0], t[1]))[:5], sorted(xs, key=lambda t: (t[0], t[1]), reverse=True)[:5])
+ys = [((x[0], x[1]), x[2]) for x in xs]
+print(sorted(ys)[:3], sorted(ys, key=lambda y: y[0])[:4])
+zs = [[r.randrange(9)] * (1 + i % 2) for i in range(300)]
+zs.sort()
+print(zs[:7], sorted(zs, key=len, reverse=True)[:3])
+""",
 }
 
 

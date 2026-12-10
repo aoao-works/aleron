@@ -66,6 +66,8 @@ class Seq:
 class Map:
     def __init__(self, kind, key=None, val=None):
         self.kind, self.key, self.val = kind, key, val
+        self.at: dict = {}           # the kinds of what is under the keys that the program writes out
+        self.rest = val              # ... and under the others
         self.default = None
 
 
@@ -354,6 +356,27 @@ def classes() -> tuple:
     return (*XSAMPLE, re.Match, re.Pattern, io.TextIOWrapper, io.StringIO, csv.DictReader)
 
 
+# modules whose functions change nothing that they are given
+READS = {"statistics", "itertools", "json", "math", "textwrap", "string", "re", "csv", "pprint", "fractions", "decimal", "datetime"}
+
+
+def flat(t) -> bool:
+    return isinstance(t.elem if isinstance(t, Seq) else t.val, (P, type(None)))
+
+
+def written(k) -> bool:
+    return isinstance(k, P) and isinstance(k.val, (str, int))
+
+
+def only_read(tree) -> set:
+    """The texts that this program has only as keys it reads: d["x"], with no "x" anywhere else."""
+    keys = [n.slice for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load)]
+    read = {id(k): k.value for k in keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+    other = {w for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in read
+             for w in (n.value, *n.value.replace(",", " ").split())}
+    return set(read.values()) - other - {k.arg for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
+
+
 def find(tree, files=(), implicit=False) -> list:
     """What must fail in this program, [] if it takes too long to follow. `files`: the modules beside it;
     `implicit`: the last line of a function is what it gives, as Aleron has it."""
@@ -393,6 +416,10 @@ class Walker:
         self.memo: dict = {}
         self.gone = False
         self.sure = None              # the first time through a loop: this is certain to run (see can())
+        self.only_read = only_read(tree)
+        self.paths = any(isinstance(n, ast.Attribute) and n.attr == "path" and isinstance(n.value, ast.Name) and n.value.id == "sys"
+                         for n in ast.walk(tree))             # it changes where modules are looked for
+        self.trying = 0              # how many `try`s with an `except` this is inside
         self.epoch = 0                # how often what a container, an object or a variable holds became wider
         self.active: dict = {}
         self.depth = 0
@@ -404,7 +431,7 @@ class Walker:
                            or isinstance(n, ast.Attribute) and n.attr == "__dict__"
                            or isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__", "__setattr__")
                            for n in ast.walk(tree))
-        self.plain_add = not any(isinstance(n, ast.FunctionDef) and n.name in ("__add__", "__radd__") or
+        self.plain_add = not any(isinstance(n, ast.FunctionDef) and re.fullmatch("__r?(add|sub|truediv|floordiv|pow)__", n.name) or
                                  isinstance(n, (ast.Import, ast.ImportFrom)) and any(
                                      x.split(".")[0] not in sys.stdlib_module_names
                                      for x in ([n.module or "?"] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]))
@@ -535,7 +562,7 @@ class Walker:
                 self.escape(e, depth + 1)
         elif isinstance(t, Map):
             if t.key is not ANY or t.val is not ANY:
-                k, v, t.key, t.val = t.key, t.val, ANY, ANY
+                k, v, t.key, t.val, t.at, t.rest = t.key, t.val, ANY, ANY, {}, ANY
                 self.epoch += 1
                 self.escape(k, depth + 1)
                 self.escape(v, depth + 1)
@@ -575,6 +602,33 @@ class Walker:
         for x in members(t):
             if isinstance(x, Map):
                 x.key, x.val = self.wider(x.key, k), self.wider(x.val, v)
+                if x.key is ANY and x.val is ANY:
+                    x.at, x.rest = {}, ANY
+                elif written(k):
+                    x.at[k.val] = self.wider(x.at.get(k.val), v)
+                else:
+                    x.rest = self.wider(x.rest, v)
+
+    def put_all(self, t, m) -> None:
+        """All that the dict `m` holds."""
+        if m.key is None:
+            return
+        for k, v in list(m.at.items()):
+            self.put_item(t, P(type(k).__name__, k), v)
+        if m.rest is not None or not m.at:
+            self.put_item(t, m.key, m.rest if m.rest is not None else m.val)
+
+    def under(self, t, k):
+        """What the dict `t` holds under the key `k`."""
+        if t.val is None or t.val is ANY:
+            return ANY
+        if written(k) and k.val in t.at:
+            return t.at[k.val] if t.rest is None else self.plain(self.join(t.at[k.val], t.rest))
+        return self.plain(t.val)
+
+    def plain(self, t):
+        """One kind of value; values of several kinds, under a key that is not known, can be any."""
+        return ANY if len({self.group(m) for m in members(t)} - {"None"}) > 1 else t
 
     def make(self, node, cls, kind, *what):
         """The container made at this place of the program: the same one every time."""
@@ -770,7 +824,7 @@ class Walker:
             elif isinstance(x, Map):
                 for y in members(new):
                     if isinstance(y, Map):
-                        self.put_item(x, y.key, y.val) if y.key is not None else None
+                        self.put_all(x, y)
                     else:
                         self.escape(x)
                 t = old
@@ -837,12 +891,21 @@ class Walker:
         ends = []
         with self.unsure():
             if truth(s.test) is not False:
-                ends += self.way(env, s.body, lambda: self.f.vars.update(yes))
+                ends += self.untaken(env, yes, s.body, self.way(env, s.body, lambda: self.f.vars.update(yes)))
             if truth(s.test) is not True:
-                ends += self.way(env, s.orelse, lambda: self.f.vars.update(no))
+                ends += self.untaken(env, no, s.orelse, self.way(env, s.orelse, lambda: self.f.vars.update(no)))
         if len(ends) < 2:
             self.sure = None
         self.settle(ends)
+
+    def untaken(self, env, narrowed, body, ends):
+        """A way through the program that nothing has taken so far says nothing about a variable."""
+        for n, t in narrowed.items():
+            if t is ANY and env.get(n) not in (None, ANY) and n not in self.names_in(ast.Module(body, [])):
+                for x in ends:
+                    if x.get(n) is ANY:
+                        x[n] = env[n]
+        return ends
 
     def narrow(self, test, yes: bool) -> dict:
         """What the variables are where `test` is true (or false)."""
@@ -1069,6 +1132,7 @@ class Walker:
         guard = any(n is None or any(x in n for x in CATCHES) for n in names)
         start = dict(f.vars)
         self.quiet += guard
+        self.trying += bool(s.handlers)
         states = [dict(f.vars)]
         for st in s.body:
             if not f.alive:
@@ -1076,6 +1140,7 @@ class Walker:
             self.block([st])
             states.append(dict(f.vars))
         self.quiet -= guard
+        self.trying -= bool(s.handlers)
         ends = []
         if f.alive:
             self.block(s.orelse)
@@ -1155,10 +1220,9 @@ class Walker:
                 return Mod(importlib.import_module(name))
             except Exception:
                 return ANY
-        close = near(top, sys.stdlib_module_names, 0.85)
         try:
-            if close and not self.quiet and top not in self.files and importlib.util.find_spec(top) is None:
-                self.report("E0101", f"there is no module `{top}`", node, close)
+            if not self.quiet and not self.trying and not self.paths and top not in self.files and importlib.util.find_spec(top) is None:
+                self.report("E0101", f"there is no module `{top}`", node, near(top, sys.stdlib_module_names, 0.85))
         except (ImportError, ValueError):
             pass
         return ANY
@@ -1471,8 +1535,8 @@ class Walker:
             if k is None:
                 t = self.ev(v)
                 for m in members(t):
-                    if isinstance(m, Map) and m.key is not None:
-                        self.put_item(out, m.key, m.val)
+                    if isinstance(m, Map):
+                        self.put_all(out, m)
                     elif not isinstance(m, Map):
                         self.escape(out)
             else:
@@ -1583,6 +1647,10 @@ class Walker:
             s, v, k = l.of
             return P("int", of=(s, v, k + r.val if sign == "+" else k - r.val))
         if l is ANY or r is ANY:
+            x = r if l is ANY else l
+            if sign in ("-", "/", "//", "**") and self.plain_add and (
+                    isinstance(x, Seq) and x.kind == "list" or isinstance(x, Tup) or isinstance(x, P) and x.name == "str"):
+                return self.wrong(Wrong("E0201", f"`{sign}` is not defined for {show(x)}"), e)
             if sign == "+" and self.plain_add:
                 for x in (l, r):
                     if isinstance(x, P) and x.name == "str":
@@ -1850,6 +1918,8 @@ class Walker:
                 return self.make(e, Seq, "tuple", self.item_kind(obj, e))
             self.index(obj, k)
             if isinstance(k, P) and isinstance(k.val, int):
+                if not -n <= k.val < n and self.trying:
+                    return ANY
                 if not -n <= k.val < n:
                     raise Wrong("E0301", f"index {k.val} is out of range: {show(obj)} has {n} item(s)")
                 return obj.items[k.val]
@@ -1860,7 +1930,7 @@ class Walker:
             if cut:
                 return self.make(e, Seq, obj.kind if obj.kind != "deque" else "list", obj.elem)
             self.index(obj, k)
-            return INT if obj.kind == "range" else obj.elem if obj.elem is not None else ANY
+            return INT if obj.kind == "range" else self.plain(obj.elem) if obj.elem is not None else ANY
         if isinstance(obj, Map):
             if cut:
                 raise Wrong("E0201", "a dict cannot be sliced")
@@ -1873,7 +1943,10 @@ class Walker:
                 return INT
             if obj.kind == "defaultdict" and obj.default is not None:
                 return self.join(obj.val, obj.default)
-            return obj.val if obj.val is not None else ANY
+            if written(k) and isinstance(k.val, str) and k.val not in obj.at and obj.at and obj.rest is None and (
+                    not self.trying and obj.kind == "dict" and k.val in self.only_read):
+                raise Wrong("E0301", f"this dict has no key {k.val!r}", near(k.val, [x for x in obj.at if isinstance(x, str)]))
+            return self.under(obj, k)
         if isinstance(obj, (Func, Bound, Mod)):
             raise Wrong("E0201", f"{show(obj)} has no items: `{ast.unparse(e)[:40]}`",
                         "call it: f(...)" if not isinstance(obj, Mod) else None)
@@ -1936,6 +2009,9 @@ class Walker:
             if hasattr(t.mod, name):
                 if t.mod is sys and name == "argv":
                     return Seq("list", STR)
+                if t.mod is sys and name in ("stdout", "stderr", "stdin"):
+                    import io
+                    return XI(io.TextIOWrapper)
                 return wrap(getattr(t.mod, name))
             if hasattr(t.mod, "__path__") and (t.mod.__name__ not in TORCH or name.startswith("_") or
                                                importlib.util.find_spec(f"{t.mod.__name__}.{name}") is not None):
@@ -2334,17 +2410,17 @@ class Walker:
             self.hashable(args[0])
             if name in ("get", "pop") and kind in ("dict", "OrderedDict", "Counter") and self.never(args[0], t.key):
                 raise Wrong("E0201", f"the keys of this dict are {show(t.key)}, never {show(args[0])}")
-        val = t.val if t.val is not None else ANY
+        val = self.under(t, args[0]) if args else t.val if t.val is not None else ANY
         if name == "get":
             if t.val is None:
                 return ANY
-            return self.join(t.val, args[1] if len(args) > 1 else NONE)
+            return self.join(val, args[1] if len(args) > 1 else NONE)
         if name == "setdefault":
             d = args[1] if len(args) > 1 else NONE
             self.put_item(t, args[0], d)
-            return t.val
+            return self.under(t, args[0])
         if name == "pop":
-            return val if len(args) < 2 or t.val is None else self.join(t.val, args[1])
+            return val if len(args) < 2 or t.val is None else self.join(val, args[1])
         if name == "items":
             out = self.make(e, Seq, "view")
             if t.key is not None:
@@ -2359,19 +2435,19 @@ class Walker:
         if name == "most_common":
             return self.make(e, Seq, "list", Tup((t.key or ANY, INT)))
         if name == "copy":
-            return self.make(e, Map, kind, t.key, t.val) if t.key is not None else self.make(e, Map, kind)
+            self.put_all(out := self.make(e, Map, kind), t)
+            return out
         if name in ("update", "subtract"):
             for a in args:
                 for m in members(a):
                     if isinstance(m, Map):
-                        if m.key is not None:
-                            self.put_item(t, m.key, m.val)
+                        self.put_all(t, m)
                     elif kind == "Counter":
                         self.put_item(t, self.items_of(m, e), INT)
                     else:
                         self.escape(t)
             for k, v in kw.items():
-                self.put_item(t, STR, v)
+                self.put_item(t, P("str", k), v)
             return NONE
         if name in ("clear", "move_to_end"):
             return NONE
@@ -2471,6 +2547,16 @@ class Walker:
             if got is not None:
                 return got
         own = getattr(builtins, name, None) is obj
+        of = getattr(obj, "__self__", None)
+        if (own and name in ("int", "float") or getattr(obj, "__module__", "") == "datetime" and name in ("date", "datetime", "time") or
+                getattr(of, "__module__", "") == "datetime" and name in ("strptime", "fromisoformat")) and not self.trying and \
+                isinstance(e, ast.Call) and all(isinstance(x, ast.Constant) for x in (*e.args, *(k.value for k in e.keywords))):
+            try:
+                obj(*[x.value for x in e.args], **{k.arg: k.value.value for k in e.keywords})
+            except ValueError as ex:
+                raise Wrong("E0301", f"`{name}(...)`: {ex}") from None
+            except Exception:
+                pass
         try:
             inspect.signature(obj).bind(*args, **kw)
         except TypeError as ex:
@@ -2494,7 +2580,8 @@ class Walker:
         if got is not None:
             return got
         for t in (*args, *kw.values()):
-            self.unknown(t)
+            if mod.lstrip("_").split(".")[0] not in READS or not (isinstance(t, (Seq, Map)) and flat(t)):
+                self.unknown(t)
         if isinstance(obj, type):
             if obj in XSAMPLE and obj is not XSAMPLE_PATH:
                 self.by_sample(obj, name, args, kw, e)
@@ -2698,6 +2785,8 @@ class Walker:
             return self.make(e, Seq, "iter")
         out = None
         for m in members(args[0]):
+            if isinstance(m, (P, Seq, Map, Tup, XI)):
+                raise Wrong("E0201", f"{article(m)} cannot be called", "map(f, xs)")
             out = self.join(out, self.call(m, elems, {}, e) if isinstance(m, (Func, Cls)) else self.by_ext(m, elems, e))
         return self.make(e, Seq, "iter", out)
 
@@ -2761,8 +2850,7 @@ class Walker:
         for a in args[:1]:
             for m in members(a):
                 if isinstance(m, Map):
-                    if m.key is not None:
-                        self.put_item(out, m.key, m.val)
+                    self.put_all(out, m)
                 else:
                     elem = self.filled(m, e)
                     if isinstance(elem, Tup) and len(elem.items) == 2:

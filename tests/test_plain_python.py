@@ -832,3 +832,37 @@ def test_errors_that_python_has_not():
     assert errors("x = int() + 1\nprint(x)\n") == ([], True)
     # what a function gives without `return` is Aleron's: never run as Python
     assert errors("def f(x): x * 2\ny = int() + f(3)\nprint(y)\n")[1] is False
+
+
+def test_modules_without_import(tmp_path):
+    assert errors("o = json.loads('[1]')\nprint(o[0] + 1)\n") == ([], True)
+    assert errors("print(read_csv('a.csv'), json.dumps(1))\n")[1] is False          # an Aleron program
+
+
+def test_sets_as_python_has_them():
+    assert errors("xs = {3, 1, 2}\nprint(xs)\n") == ([], True)
+    assert errors("xs = {3, 1, 2}\nprint(xs + 1)\n")[0] == ["E0201"]
+
+
+@pytest.mark.parametrize("src, code", [
+    ('rows = [{"name": "a", "age": 3}]\nfor r in rows:\n    print(r["aeg"])\n', "E0301"),
+    ('rows = [{"name": "a", "age": 3}]\nfor r in rows:\n    print(r["age"] + "x")\n', "E0201"),
+    ("from datetime import datetime\nprint(datetime.strptime('%Y', '2024'))\n", "E0301"),
+    ("import colections\n", "E0101"), ("import sys\nsys.stdout.write()\n", "E0202"),
+    ("import json\nxs = [1]\nprint(xs - json.loads('1'))\n", "E0201"), ("xs = [1]\nprint(list(map(xs, str)))\n", "E0201"),
+    ('rows = [{"s": "1"}]\nbest = None\nfor r in rows:\n    if best is None or r["s"] > float(best["s"]):\n        best = r\n', "E0201"),
+    ("import statistics\nd = [1, 2]\nprint(statistics.mean(d))\nprint(sum(d) / d)\n", "E0201"),
+])
+def test_found_in_python(src, code):
+    assert errors(BEYOND + src) == ([code], True)
+
+
+@pytest.mark.parametrize("src", [
+    'rows = [{"name": "b", "age": 3}, dict(name="a", age=1)]\nrows.sort(key=lambda r: r["age"])\nrows.sort(key=lambda r: (r["name"], r["age"]))\n',
+    'p = {}\np["a"] = 1\np["b"] = "x"\nfor k in p:\n    print(sorted([p[k]]))\nprint(p["a"] + 1)\n',
+    'es = {"k": ["v", 1, 2]}\nprint(min(es, key=lambda k: es[k][1]), ",".join([es["k"][0]]))\n',
+    'd = {"a": 1}\ntry:\n    print(d["zz"])\nexcept KeyError:\n    print("no")\n',
+    "try:\n    import nosuch\nexcept ImportError:\n    nosuch = None\n",
+])
+def test_not_wrong_in_python(src):
+    assert errors(BEYOND + src) == ([], True)

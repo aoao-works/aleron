@@ -17,7 +17,12 @@ needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 
 def both(src: str, tmp_path, name="p", fails=False) -> str:
     """What the program prints, checked to be the same on both engines."""
-    r = analyze(src)
+    import aleron.compiler as compiler
+    plain, compiler.plain_python = compiler.plain_python, lambda *a: None        # as Aleron's own, not as Python
+    try:
+        r = analyze(src)
+    finally:
+        compiler.plain_python = plain
     assert r.ok, [d.to_text("p.ale") for d in r.diags]
     ale = tmp_path / f"{name}.ale"
     ale.write_text(src, encoding="utf-8")
@@ -169,7 +174,7 @@ fn main() {
 @pytest.mark.parametrize("body, kind", [
     ("xs = [1, 2]\ni = len(xs)\nprint(xs[i])", "IndexError"),
     ("xs = [1, 2]\ni = len(xs)\nxs[i] = 1\nprint(xs)", "IndexError"),
-    ('d = {"a": 1}\nprint(d["b"])', "KeyError"),
+    ('d = {"a": 1}\nk = "b"\nprint(d[k])', "KeyError"),
     ("a = 1\nb = a - 1\nprint(a // b)", "ZeroDivisionError"),
     ("a = 1.0\nb = a - 1.0\nprint(a / b)", "ZeroDivisionError"),
     ("a = 1\nb = a - 1\nprint(a % b)", "ZeroDivisionError"),
@@ -349,3 +354,13 @@ items = [1, 2]
 print(f(items, 1, 2, {"a": 1}, [3], "s", 4, 5, True, [6], 7, 8), g(1.0, 0.5, [0.1, 0.7, 2.0], 1, 1.5), len(items))
 """, tmp_path)
     assert out == "11 s [3] {'a': 1} True [6] 7 8 4 [1.7] 2\n"
+
+
+@needs_node
+def test_split_words_and_sets_in_dicts(tmp_path):
+    src = """g = {}
+for w in "the cat a dog".split():
+    g.setdefault(len(w), set()).add(w)
+print(sorted(g[3]), len(g), "a b  c".split(None, 1), " a b ".split(None, -1), list(enumerate("ab")))
+"""
+    assert both(src, tmp_path) == "['cat', 'dog', 'the'] 2 ['a', 'b  c'] ['a', 'b'] [(0, 'a'), (1, 'b')]\n"

@@ -29,7 +29,7 @@ def math_name(name: str):
     return lambda e: A.Name(name, line=e.line, col=e.col)
 
 
-MATH = {**{n: math_name(n) for n in ("sqrt", "exp", "log", "floor", "ceil")}, "fabs": math_name("abs"),
+MATH = {**{n: math_name(n) for n in ("sqrt", "exp", "log", "floor", "ceil")},
         "pi": lambda e: A.FloatLit(3.141592653589793, "3.141592653589793", line=e.line, col=e.col),
         "e": lambda e: A.FloatLit(2.718281828459045, "2.718281828459045", line=e.line, col=e.col)}
 
@@ -1229,6 +1229,9 @@ class Parser:
                 if isinstance(obj, A.Call):
                     obj.args[1] = new
         if f == "add":
+            if isinstance(obj, A.Call):                 # d.setdefault(k, set()).add(x)
+                first = copy.deepcopy(place)
+                before.append(A.AssignAt(name, self.target_path(first)[1], obj, first, **at))
             path, value = path + [("at", e.args[0])], A.BoolLit(True, **at)
             place = A.Index(place, [("at", e.args[0])], **at)
         elif f == "append":
