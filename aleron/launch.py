@@ -107,7 +107,7 @@ def keep(file: str, r) -> None:
 def compile_file(file: str, fp: tuple, r=None):
     """(the compiled program, None) or (None, what the check found)."""
     from . import diagnostics, engine, jsgen
-    from .compiler import analyze
+    from .compiler import analyze, as_python
     from .codegen import generate
     if r is None:
         r = analyze(read(file), file)
@@ -130,7 +130,12 @@ def compile_file(file: str, fp: tuple, r=None):
     c["effects"] = sorted(r.checker.fns["main"].effects)
     c["extern"] = sorted(p for p, tree in r.checker.pyfiles.items() if tree is not None)
     c["writes"] = engine.calls(r.prog, "write_file")
-    c["py"] = generate(r.prog, r.checker)
+    try:
+        c["py"] = generate(r.prog, r.checker)
+    except Exception:                        # a fault of the generator: a Python program runs as Python
+        if os.environ.get("ALERON_STRICT") or len(files) > 1 or (r := as_python(read(file), file)) is None:
+            raise
+        return None, r
     c["code"] = marshal.dumps(compile(c["py"], file + ".py", "exec"))
     if c["tensors"] and os.environ.get("ALERON_BACKEND", "auto") == "auto":
         from . import plan

@@ -82,6 +82,19 @@ def place(diags: list[Diag]) -> list[Diag]:
 
 
 def analyze(src: str, path: str | None = None) -> Result:
+    try:
+        return examine(src, path)
+    except Exception:                        # a fault of the checker: a Python program is checked and run as Python
+        if os.environ.get("ALERON_STRICT") or (r := as_python(src, path)) is None:
+            raise
+        return r
+
+
+def as_python(src: str, path: str | None) -> Result | None:
+    return plain_python(src, path, [Diag("E0001", "", 1, 1)])
+
+
+def examine(src: str, path: str | None) -> Result:
     prog, diags = load(src, path)
     if prog is None or any(d.severity == "error" for d in diags):
         return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, place(diags))
@@ -97,7 +110,29 @@ def analyze(src: str, path: str | None = None) -> Result:
         if not any(d.severity == "error" for d in diags):
             diags += chk.check_unused() + lint.check(prog, chk)
         diags = sorted(diags, key=lambda d: (d.line, d.col))
-    return Result(chk.prog, chk, place(diags) + extern_safety(chk))
+        if chk.vague and not any(d.severity == "error" for d in diags) and (r := plain_python(src, path, chk.vague)):
+            return r
+    return Result(chk.prog, chk, place(diags) + (second(src, path, prog) if not any(d.severity == "error" for d in diags) else []) + extern_safety(chk))
+
+
+def second(src: str, path: str | None, prog: A.Program) -> list[Diag]:
+    """A program that is Python too is also followed the way Python would run it."""
+    import ast
+    import builtins
+    if len(diagnostics.FILES) > 1:
+        return []
+    from . import plain
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return []
+    own = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
+        n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
+        a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | {
+        (a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    if any(isinstance(n, ast.Name) and n.id not in own and not hasattr(builtins, n.id) for n in ast.walk(tree)):
+        return []                               # it calls something that only Aleron has
+    return plain.types(tree, path, implicit=True)
 
 
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:
@@ -147,4 +182,9 @@ def build(src: str, path: str | None = None) -> tuple[str | None, Result]:
         return None, r
     if r.beyond is not None:
         return src, r
-    return generate(r.prog, r.checker), r
+    try:
+        return generate(r.prog, r.checker), r
+    except Exception:
+        if os.environ.get("ALERON_STRICT") or (p := as_python(src, path)) is None:
+            raise
+        return (src if p.ok else None), p

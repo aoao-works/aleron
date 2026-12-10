@@ -135,6 +135,11 @@ TENSOR_CASTS = {"float": "f32", "double": "f64", "long": "i64", "int": "i32", "b
 BRANCHES = tuple(getattr(A, n) for n in ("While", "For", "Match", "Lambda", "Attempt", "ListComp") if hasattr(A, n))
 
 
+def mixes(a, b) -> bool:
+    """Values of two kinds on purpose (a number and a list, a row and None), not a number and its text."""
+    return not (a in (INT, FLOAT, BOOL, STR) and b in (INT, FLOAT, BOOL, STR))
+
+
 def loosen(a, b):
     """The type of what is an `a` or a `b`, two tuples of one length: unknown where they differ."""
     return TupleT(tuple(merge(x, y) if compatible(x, y) else UNKNOWN for x, y in zip(a.items, b.items)))
@@ -254,6 +259,7 @@ class Checker:
         self.loop_depth = 0
         self.in_comp = False
         self.beyond: list = []        # see unknown_python
+        self.vague: list = []         # calls of a method of a value of unknown type
         self.has_none = any(isinstance(n, (A.NoneLit, A.IsNone)) or isinstance(n, A.Name) and n.name.startswith("re_")
                             for n in pylib.nodes(prog.items))
         self.now = None                 # the builtin call being checked
@@ -307,7 +313,10 @@ class Checker:
             return TupleT(tuple(self.fill_wild(a, g) for a, g in zip(annot.items, got.items)))
         return self.instantiate(annot)
 
-    def error(self, code, msg, node, expected=None, got=None, fix=None):
+    def error(self, code, msg, node, expected=None, got=None, fix=None, python=False):
+        """`python`: Python allows this, so in its spelling the program is checked and run as Python (plain.py)."""
+        if python and self.py:
+            self.unknown_python(node)
         msg = re.sub(r"(\w)#\d+`", r"\1`", msg)        # `ratio#2`, a copy of `ratio` for other argument types
         msg, fix = msg.replace(REBOUND, ""), fix and fix.replace(REBOUND, "")
         own = re.compile(r"\b_t\d+_([A-Za-z]\w*)")     # `_t1_w`, the variable of a `for w in` where `w` exists already
@@ -909,7 +918,7 @@ class Checker:
                     body_t = UNKNOWN           # a tree made of tuples
                 elif not compatible(body_t, t):
                     self.error("E0201", f"fn `{fn.name}` returns {t} here, but {body_t} at its end", node,
-                               expected=str(body_t), got=str(t), fix=conv_fix(body_t, t, getattr(node, "value", node)))
+                               expected=str(body_t), got=str(t), fix=conv_fix(body_t, t, getattr(node, "value", node)), python=True)
                 else:
                     body_t = merge(body_t, t)
             if self.try_err is not None:
@@ -1108,12 +1117,12 @@ class Checker:
     def declare(self, name: str, ty: Ty, mutable: bool, node, dim: Dim | None = None) -> None:
         kind = self.global_kind(name)
         if kind and kind != "builtin":          # a variable may have a builtin's name: rows, size, items, step
-            self.error("E0102", f"`{name}` is already a {kind}; pick another variable name", node)
+            self.error("E0102", f"`{name}` is already a {kind}; pick another variable name", node, python=True)
         elif name in self.cur.dim_syms:
             self.error("E0102", f"`{name}` is a dim symbol of fn `{self.cur.name}`; pick another variable name", node)
         elif self.lookup(name) is not None and name != "_" and not self.in_comp:
             self.error("E0102", f"`{name}` is already defined in this function (no shadowing)", node,
-                       fix=f"use a new name, or declare it with `var` and assign: {name} = ...")
+                       fix=f"use a new name, or declare it with `var` and assign: {name} = ...", python=True)
         if dim is None and ty == INT and not mutable:
             dim = Dim.sym(name)
         if name != "_" and self.cur is not None:
@@ -1278,9 +1287,9 @@ class Checker:
                     ty = t
                 elif not compatible(ty, t):
                     self.error("E0201", "the values of a `for` list must have one type", item,
-                               expected=str(ty), got=str(t), fix=conv_fix(ty, t, item))
+                               expected=str(ty), got=str(t), fix=conv_fix(ty, t, item), python=True)
             if ty is None:
-                self.error("E0201", "empty `for` list", s.start)
+                self.error("E0201", "empty `for` list", s.start, python=True)
                 ty = UNKNOWN
             self.scopes.append({})
             self.declare(s.var, ty, False, s)
@@ -1381,7 +1390,7 @@ class Checker:
                            else f"Dict keys must be Int, Str or Bool, got {k}", s.path[0][1], got=str(k))
             elif not compatible(v.ty.val, t):
                 self.error("E0201", f"cannot put {t} in a {v.ty}", s.value, expected=str(v.ty.val), got=str(t),
-                           fix=conv_fix(v.ty.val, t, s.value))
+                           fix=conv_fix(v.ty.val, t, s.value), python=True)
             else:
                 v.ty = DictT(merge(v.ty.key, k), merge(v.ty.val, t))
                 obj.ty, s.target.ty = v.ty, v.ty.val
@@ -1396,7 +1405,7 @@ class Checker:
         t = self.check_expr(s.value, want)
         if not compatible(want, t):
             self.error("E0201", f"cannot assign {t} to `{place}` of type {want}", s.value, expected=str(want),
-                       got=str(t), fix=conv_fix(want, t, s.value))
+                       got=str(t), fix=conv_fix(want, t, s.value), python=True)
         elif isinstance(want, TensorT):
             v.fields = v.named = None
         elif unsettled(want):
@@ -1436,7 +1445,7 @@ class Checker:
             return t.items[0]
         if t is not UNKNOWN:
             self.error("E0201", f"`for x in xs` needs a List, Dict or Str, got {t}", e, expected="List[T]", got=str(t),
-                       fix=f"for i in 0..{src_of(e)} {{ ... }}" if t == INT else unwrap_fix(t, e))
+                       fix=f"for i in 0..{src_of(e)} {{ ... }}" if t == INT else unwrap_fix(t, e), python=isinstance(t, StructT))
         return UNKNOWN
 
     def declare_loop_vars(self, s, elem: Ty) -> None:
@@ -1598,7 +1607,7 @@ class Checker:
             return self.check_index(e)
         if isinstance(e, A.Lambda):
             self.error("E0201", "there are no function values: `lambda` is only for `key=` of sorted, max and min", e,
-                       fix="write a loop, a comprehension or a named fn")
+                       fix="write a loop, a comprehension or a named fn", python=True)
             return UNKNOWN
         raise AssertionError(f"unhandled expression {type(e).__name__}")
 
@@ -1625,14 +1634,14 @@ class Checker:
             return UNKNOWN
         if n in self.struct_defs:
             fs = ", ".join(f"{f}=..." for f in self.struct_fields.get(n, {}))
-            self.error("E0201", f"struct `{n}` is a type; create one with {n}({fs})", e)
+            self.error("E0201", f"struct `{n}` is a type; create one with {n}({fs})", e, python=True)
             return UNKNOWN
         if n in self.enum_defs:
             vs = list(self.enum_variants.get(n, {}))
             self.error("E0201", f"enum `{n}` is a type; use one of its variants: " + ", ".join(f"{n}.{v}" for v in vs), e)
             return UNKNOWN
         if n in self.fn_defs or n in BUILTINS:
-            self.error("E0201", f"`{n}` is a function; call it: {n}(...)", e)
+            self.error("E0201", f"`{n}` is a function; call it: {n}(...)", e, python=True)
             return UNKNOWN
         visible = [k for s in self.scopes for k in s] + sorted(self.cur.derivable)
         s = suggest(n, visible)
@@ -1686,7 +1695,7 @@ class Checker:
                 elem = t
             elif not compatible(elem, t):
                 self.error("E0201", f"the items of a list must have one type: {elem}, then {t}", item,
-                           expected=str(elem), got=str(t), fix=conv_fix(elem, t, item))
+                           expected=str(elem), got=str(t), fix=conv_fix(elem, t, item), python=True)
             else:
                 elem = merge(elem, t)
         return ListT(elem)
@@ -2046,6 +2055,8 @@ class Checker:
                 return self.call_model_value(ft, f, call, expected)
             if ft is not UNKNOWN:
                 self.error("E0201", f"`{src_of(f)}` is a {ft}, not a function", f)
+            elif self.py and not self.vague:
+                self.vague.append(Diag("E0001", "", f.line, f.col))
             self.check_args_loose(call)
             return UNKNOWN
         if isinstance(f, A.Call):                            # Net(seed=0)(x)
@@ -2446,7 +2457,7 @@ class Checker:
             return ListT(loosen(xs.elem, v))        # ("num", 3) and ("op", "+")
         if not compatible(xs.elem, v):
             self.error("E0201", f"cannot push {v} to a {xs}", ve, expected=str(xs.elem), got=str(v),
-                       fix=conv_fix(xs.elem, v, ve))
+                       fix=conv_fix(xs.elem, v, ve), python=True)
             return xs
         return ListT(merge(xs.elem, v))
 
@@ -2488,7 +2499,7 @@ class Checker:
         if not orderable(t.elem) and not pairs:
             self.error("E0201", f"`sorted` cannot order {t.elem}", args["xs"][0],
                        expected="Int, Float, Str, Bool, or tuples of these", got=str(t.elem),
-                       fix="sort tuples whose first item is the key: sorted([(p.age, i) for (i, p) in enumerate(ps)])")
+                       fix="sort tuples whose first item is the key: sorted([(p.age, i) for (i, p) in enumerate(ps)])", python=isinstance(t.elem, StructT))
             return UNKNOWN
         return t
 
@@ -2497,7 +2508,7 @@ class Checker:
         which = "xs" if name == "sorted" else "x"
         t = self.list_arg(args, which, name) if args[which][1] is not UNKNOWN else None
         if not isinstance(key, A.Lambda):
-            self.error("E0201", f"`key` of `{name}` is written as a lambda", key, fix=f"{name}(xs, key=lambda x: x[1])")
+            self.error("E0201", f"`key` of `{name}` is written as a lambda", key, fix=f"{name}(xs, key=lambda x: x[1])", python=True)
             return UNKNOWN
         if t is None or "reverse" in args and not self.prim(args, "reverse", name, BOOL):
             return UNKNOWN
@@ -2515,7 +2526,7 @@ class Checker:
         t = self.list_arg(args, "xs", name)
         if t is not None and not compatible(BOOL, t.elem):
             self.error("E0201", f"`{name}` takes a List[Bool], got {t}", args["xs"][0], expected="List[Bool]", got=str(t),
-                       fix=f"{name}(x > 0 for x in xs)")
+                       fix=f"{name}(x > 0 for x in xs)", python=True)
         return BOOL
 
     bi_all = bi_any
@@ -2569,7 +2580,7 @@ class Checker:
         e, t = args["xs"]
         if not isinstance(t, (ListT, DictT)) and t != STR:
             self.error("E0201", f"`len` takes a List, Dict or Str, got {t}", e, expected="List[T]", got=str(t),
-                       fix="rows(x) for the rows of a tensor" if isinstance(t, TensorT) else None)
+                       fix="rows(x) for the rows of a tensor" if isinstance(t, TensorT) else None, python=isinstance(t, StructT))
         return INT
 
     def bi_list_reduce(self, name, call, args) -> Ty:
@@ -2585,7 +2596,7 @@ class Checker:
                 return self.become(call, A.Index(xs, [("at", k)], **at))
             if t.elem is not UNKNOWN:
                 self.error("E0201", f"`{name}` of a List needs numbers, got {t}", e, expected="List[Float] or List[Int]",
-                           got=str(t))
+                           got=str(t), python=t.elem != STR)
             return UNKNOWN
         return FLOAT if name == "mean" else t.elem
 
@@ -3342,6 +3353,8 @@ class Checker:
     def check_index(self, e: A.Index) -> Ty:
         t = self.check_expr(e.obj)
         if isinstance(t, DictT):
+            if len(e.parts) > 1 and all(k == "at" for k, *_ in e.parts):         # d[x, y]
+                e.parts = [("at", A.TupleLit([x for _, x in e.parts], line=e.line, col=e.col))]
             if len(e.parts) != 1 or e.parts[0][0] != "at":
                 self.error("E0302", "a Dict takes one key: d[k]", e)
                 return UNKNOWN
@@ -3356,7 +3369,7 @@ class Checker:
                 isinstance(i.operand, A.Num) else None
             if k is None:
                 self.error("E0302", f"an item of the tuple {t} is taken with a literal index: t[0]", e,
-                           fix="destructure it: a, b = t")
+                           fix="destructure it: a, b = t", python=True)
                 return UNKNOWN
             i.ty = INT
             if not -len(t.items) <= k < len(t.items):
@@ -3487,7 +3500,7 @@ class Checker:
         if op in ("|", "&", "^", "<<", ">>"):
             if lt == rt and (lt == INT or lt == BOOL and op not in ("<<", ">>")):
                 return lt
-            self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e)
+            self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e, python={lt, rt} <= {INT, BOOL})
             return UNKNOWN
         if op == "**":
             return self.check_pow(e, lt, rt)
@@ -3499,12 +3512,12 @@ class Checker:
             a, b = src_of(e.left), src_of(e.right)
             if getattr(e, "floor", False) and lt == FLOAT:
                 self.error("E0201", "`//` rounds down, which is for Ints; these are Floats", e,
-                           fix=f"{a} / {b}, or floor({a} / {b}) for an Int")
+                           fix=f"{a} / {b}, or floor({a} / {b}) for an Int", python=True)
         if op == "*" and rt == INT and (isinstance(lt, ListT) or lt == STR):      # [0] * n, "-" * 20
             return lt
         if op == "+" and isinstance(lt, ListT) and isinstance(rt, ListT):
             if not compatible(lt.elem, rt.elem):
-                self.error("E0201", f"cannot join {lt} and {rt}", e, expected=str(lt), got=str(rt))
+                self.error("E0201", f"cannot join {lt} and {rt}", e, expected=str(lt), got=str(rt), python=True)
                 return lt
             return merge(lt, rt)
         if op == "@":
@@ -3518,7 +3531,7 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             if not (self.py and isinstance(lt, (TupleT, ListT)) and compatible(lt, rt) and orderable(lt) and orderable(rt)) \
                     and (lt != rt or lt not in (INT, FLOAT, STR)):
-                self.error("E0201", f"cannot order {lt} and {rt}", e, fix=conv_fix(lt, rt, e.right))
+                self.error("E0201", f"cannot order {lt} and {rt}", e, fix=conv_fix(lt, rt, e.right), python=isinstance(lt, StructT))
             return BOOL
         if op == "+" and lt == STR and rt == STR:
             return STR
@@ -3530,14 +3543,14 @@ class Checker:
                        expected="Float", got="Int", fix=conv_fix(FLOAT, INT, side))
             return FLOAT
         self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e,
-                   fix="use str(x) to build strings" if STR in (lt, rt) else None)
+                   fix="use str(x) to build strings" if STR in (lt, rt) else None, python=isinstance(lt, StructT) or isinstance(rt, StructT) or BOOL in (lt, rt) and {lt, rt} <= {INT, FLOAT, BOOL})
         return UNKNOWN
 
     def check_in(self, e, lt, rt) -> Ty:
         """`x in xs`, `k in d`, `"ab" in s`."""
         want = rt.elem if isinstance(rt, ListT) else rt.key if isinstance(rt, DictT) else STR if rt == STR else None
         if want is None:
-            self.error("E0201", f"`in` needs a List, Dict or Str on its right, got {rt}", e.right, got=str(rt))
+            self.error("E0201", f"`in` needs a List, Dict or Str on its right, got {rt}", e.right, got=str(rt), python=isinstance(rt, StructT))
         elif not compatible(want, lt):
             self.error("E0201", f"a {rt} holds {want}, so it can never contain this {lt}", e.left, expected=str(want),
                        got=str(lt), fix=conv_fix(want, lt, e.left))
@@ -3675,7 +3688,7 @@ class Checker:
         for t in live[1:]:
             if not compatible(out, t):
                 self.error("E0201", f"{what} have different types: {out} and {t}", node,
-                           expected=str(out), got=str(t))
+                           expected=str(out), got=str(t), python=True)
                 return UNKNOWN
             out = merge(out, t)
         return out
@@ -3860,7 +3873,7 @@ class Checker:
             return UNKNOWN
         k, v = t.elem.items
         if k is not UNKNOWN and not key_type(k):
-            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k))
+            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k), python=True)
             return UNKNOWN
         return DictT(k, v)
 
@@ -3875,7 +3888,7 @@ class Checker:
     def dict_key(self, a, name, d: DictT) -> bool:
         e, k = a["k"]
         if not key_type(k):
-            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k))
+            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k), python=True)
             return False
         if d.key is not UNKNOWN and not compatible(d.key, k):
             self.error("E0201", f"the keys of this {d} are {d.key}, got {k}", e, expected=str(d.key), got=str(k),
@@ -3891,7 +3904,7 @@ class Checker:
         if self.fits(d.val, v):
             call.bound["v"], v = self.widen(ve), FLOAT
         if d.val is not UNKNOWN and not compatible(d.val, v):
-            self.error("E0201", f"cannot put {v} in a {d}", ve, expected=str(d.val), got=str(v), fix=conv_fix(d.val, v, ve))
+            self.error("E0201", f"cannot put {v} in a {d}", ve, expected=str(d.val), got=str(v), fix=conv_fix(d.val, v, ve), python=True)
             return d
         return DictT(merge(d.key, a["k"][1]), merge(d.val, v))
 
@@ -3907,7 +3920,7 @@ class Checker:
                 call.bound["default"], dt = self.widen(de), FLOAT
             if not compatible(d.val, dt):
                 self.error("E0201", f"the values of this {d} are {d.val}, the default is {dt}", de, expected=str(d.val),
-                           got=str(dt), fix=conv_fix(d.val, dt, de))
+                           got=str(dt), fix=conv_fix(d.val, dt, de), python=True)
                 return d.val
             return merge(d.val, dt)
         return ResultT(d.val, STR)
@@ -4002,7 +4015,7 @@ CORE_BUILTINS = {n for n in BUILTINS if n.startswith(("dict", "str_", "parse_"))
     "print", "len", "ok", "err", "str", "int", "float", "sum", "max", "min", "abs", "round", "sorted", "reversed",
     "enumerate", "zip", "items", "push", "any", "all", "assert", "format", "read_file", "write_file", "http_get"}
 
-PYTHON_NAMES = CORE_BUILTINS - {"push", "items"} - {n for n in BUILTINS if n.startswith(("dict_", "str_", "parse_"))}
+PYTHON_NAMES = CORE_BUILTINS - {"push", "items", "ok", "err"} - {n for n in BUILTINS if n.startswith(("dict_", "str_", "parse_"))}
 
 RESERVED_TYPES = {"Tensor", "Result", "List", "Dict", "Optim"}
 

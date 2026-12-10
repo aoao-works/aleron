@@ -20,6 +20,7 @@ def mark(prog: A.Program) -> None:
     fns = [it for it in prog.items if isinstance(it, A.FnDef) and it.body is not None and getattr(it, "py", False)]
     fns += [n for f in fns for n in walk(f.body, True) if isinstance(n, A.FnDef)]
     mine = {it.name for it in prog.items if isinstance(it, A.FnDef)}
+    plain = {"ok", "err"} - mine
     asked = set()               # fns whose callers expect a Result
     for f in fns:
         for n in walk(f.body, True):
@@ -28,7 +29,7 @@ def mark(prog: A.Program) -> None:
                 if isinstance(e, A.Call) and isinstance(e.func, A.Name):
                     asked.add(e.func.name)
     for f in fns:
-        results = f.name in asked or any(isinstance(n, A.Call) and isinstance(n.func, A.Name) and n.func.name in ("ok", "err")
+        results = f.name in asked or any(isinstance(n, A.Call) and isinstance(n.func, A.Name) and n.func.name in plain
                                          for n in walk(f.body))
         Fn(mine, results).run(f)
 

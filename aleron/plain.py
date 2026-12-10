@@ -34,9 +34,23 @@ def check(src: str, path: str | None) -> list | None:
     if unsafe:
         return unsafe
     out = names(tree, table) + calls(tree) + attributes(tree)
+    out += types(tree, path, {(d.line, d.code) for d in out})
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)
     return sorted(out, key=lambda d: (d.line, d.col))
+
+
+def types(tree, path: str | None, known=frozenset(), implicit=False) -> list:
+    """What following the program with kinds of values finds (pytypes.py), without what is already known."""
+    from . import pytypes
+    import os
+    files = [f.rsplit(".", 1)[0] for f in os.listdir(os.path.dirname(os.path.abspath(path)))] if path and os.path.exists(path) else []
+    try:
+        return [d for d in pytypes.find(tree, files, implicit) if (d.line, d.code) not in known]
+    except Exception:                           # a fault of the checker is not one of the program
+        if os.environ.get("ALERON_STRICT"):
+            raise
+        return []
 
 
 def imports(tree) -> set:
