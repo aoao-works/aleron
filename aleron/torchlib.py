@@ -22,17 +22,21 @@ def read_csv(path, cols=None, header=None):
     try:
         with open(path, encoding="utf-8") as f:
             lines = [x for x in f.read().splitlines() if x.strip()]
-        try:
-            skip = int(bool(header))
-            [float(v) for v in lines[0].split(",")]
-        except (ValueError, IndexError):
-            skip = 1
+        skip = int(bool(lines) and not any(number(v) for v in lines[0].split(",")) if header is None else header)
         rows = np.array([x.split(",") for x in lines[skip:]], dtype=np.float32)
     except OSError as ex:
         stop(path, ex.strerror or ex)
     except ValueError as ex:
         stop(path, ex)
     return torch.from_numpy(rows)
+
+
+def number(text) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
 
 
 def read_file(path):

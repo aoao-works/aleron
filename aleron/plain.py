@@ -169,6 +169,8 @@ def unused(tree, t) -> list:
         return out
     f = next((f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == t.get_name()
               and f.lineno == t.get_lineno()), None)
+    if f is not None:               # (symtable overlooks what only a comprehension reads)
+        gone -= {n.id for n in ast.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
     for n in ast.walk(f) if f is not None else ():
         x = n.targets[0] if isinstance(n, ast.Assign) and len(n.targets) == 1 else None
         if isinstance(x, ast.Name) and x.id in gone:

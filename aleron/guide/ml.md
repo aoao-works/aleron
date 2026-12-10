@@ -5,7 +5,7 @@ d = read_csv("train.csv")                  # a float tensor of all rows and colu
                                            # cannot read ends the program with the line `error: cannot read <path>: ...`
 x, y = d[:, :6], d[:, 6].long()
 model = nn.Sequential(nn.Linear(6, 64), nn.ReLU(), nn.Linear(64, 4))
-opt = torch.optim.Adam(model.parameters(), lr=0.01)
+opt = adam(model, lr=0.01)                 # torch.optim.Adam(model.parameters(), lr=0.01); adam([a, b], lr=0.01) trains both
 for epoch in range(30):
     for xb, yb in batches(x, y, size=32):                 # minibatches, in a new order every time
         loss = step(opt, F.cross_entropy(model(xb), yb))  # zero_grad, backward, step; returns loss.item()

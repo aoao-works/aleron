@@ -259,6 +259,7 @@ class Checker:
         self.loop_depth = 0
         self.in_comp = False
         self.beyond: list = []        # see unknown_python
+        self.pieces: dict = {}        # the sizes of slices whose ends are known only when the program runs
         self.vague: list = []         # calls of a method of a value of unknown type
         self.has_none = any(isinstance(n, (A.NoneLit, A.IsNone)) or isinstance(n, A.Name) and n.name.startswith("re_")
                             for n in pylib.nodes(prog.items))
@@ -932,7 +933,7 @@ class Checker:
             last = fn.body.stmts[-1] if fn.body.stmts else fn.body
             self.error("E0201", f"fn `{fn.name}` must return {sig.ret}, but its body ends with {body_t}",
                        last, expected=str(sig.ret), got=str(body_t), fix=conv_fix(sig.ret, body_t, getattr(last, "expr", last)))
-        if fn.name == "main" and sig.infer and not (ret in (UNIT, UNKNOWN) or compatible(ResultT(UNIT, STR), ret)):
+        if fn.name == "main" and sig.infer and not getattr(fn, "script", False) and not (ret in (UNIT, UNKNOWN) or compatible(ResultT(UNIT, STR), ret)):
             last = fn.body.stmts[-1] if fn.body.stmts else fn.body
             self.error("E0201", f"fn `main` must end with Unit or a Result[Unit, Str], but its body ends with {ret}", last,
                        expected="Unit or Result[Unit, Str]", got=str(ret), fix="end main with ok(()) or a statement")
@@ -2123,6 +2124,8 @@ class Checker:
                 return self.call_user(self.fns[call.func.name], call)
             if f.name == "_updated" and isinstance(ot, DictT) and len(call.args) == 1 and (
                     isinstance(at_ := self.check_expr(call.args[0]), ListT) or at_ == STR):       # a set: s.update(xs)
+                if ot.val == INT and at_ is not None:                # a Counter
+                    return self.call_named("_counted", [f.obj] + list(call.args), call, expected)
                 return self.call_named("_with_all", [f.obj] + list(call.args), call, expected)
             alias = METHOD_NAMES.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name)
             more = prelude.METHODS.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name, {})
@@ -2893,6 +2896,8 @@ class Checker:
         if "sample" in a and not self.prim(a, "sample", name, BOOL):
             return UNKNOWN
         call.axis = None
+        if name == "sum" and t.dtype == "bool":             # how many are true
+            t = TensorT("i64", t.dims)
         if "dim" not in a:
             return TensorT(t.dtype, ())
         ax = self.axis(a, "dim", name, t, call=call)
@@ -2922,6 +2927,8 @@ class Checker:
         if holes:
             rest = product(d for i, d in enumerate(dims) if i != holes[0])
             inferred = product(t.dims).div_by(rest)
+            if inferred is None and self.py and any(wild(d.as_symbol()) or str(d).startswith("?") for d in t.dims):
+                inferred = self.fresh()                     # the sizes are known when it runs
             if inferred is None:
                 self.error("E0301", "reshape: the -1 dim does not divide evenly", call,
                            expected=f"{shape_str(dims)}", got=t.shape,
@@ -3487,6 +3494,9 @@ class Checker:
             self.error("E0201", f"only tensors of rank >= 1 can be sliced, got {t}", e.obj)
             return UNKNOWN
         s, en = bounds
+        if self.py:
+            n = self.piece(s, en, t.dims[0], 0, e)
+            return TensorT(t.dtype, (n,) + t.dims[1:]) if n is not None else UNKNOWN
         n = en - s if s is not None and en is not None else self.fresh()
         if n.is_const() and n.value() <= 0:
             self.error("E0301", f"empty slice: {src_of(e.start)}..{src_of(e.end)} has length {n}", e)
@@ -3496,6 +3506,33 @@ class Checker:
             self.error("E0301", f"slice end {en} is past dim 0 of size {d0}", e.end, expected=f"<= {d0}", got=str(en))
             return UNKNOWN
         return TensorT(t.dtype, (n,) + t.dims[1:])
+
+    def piece(self, s, en, d, k: int, e):
+        """The size of `x[s:en]` along dim k of size d, as Python counts: from the end where it is negative."""
+        e.py = True
+        if s is None or en is None:
+            return self.fresh()
+        s, en = (d + b if b.is_const() and b.value() < 0 else b for b in (s, en))
+        if en.is_const() and d.is_const() and en.value() > d.value():
+            if k:
+                self.error("E0301", f"slice end {en} is past dim {k} of size {d}", e, expected=f"<= {d}", got=str(en))
+                return None
+            en = d
+        n = en - s
+        if n.is_const():
+            if n.value() <= 0:
+                self.error("E0301", f"empty slice on dim {k}: {s}:{en} of size {d}", e)
+                return None
+            if s.is_const() and en.is_const():
+                return n
+        if n == d or en == d or k and n.is_const():
+            return n
+        key = (str(s), str(en), str(d))               # d[i:i + 32]: the last one may be shorter
+        if n.is_const() or not s.is_const():
+            if key not in self.pieces:
+                self.pieces[key] = self.fresh()
+            return self.pieces[key]
+        return n
 
     def check_index(self, e: A.Index) -> Ty:
         t = self.check_expr(e.obj)
@@ -3571,7 +3608,7 @@ class Checker:
                     return UNKNOWN
                 if it.dtype != "i64" or len(it.dims) != 1:
                     self.error("E0303", "x[idx] needs row indices Tensor[i64, M]", e.parts[0][1],
-                               expected="Tensor[i64, M]", got=str(it))
+                               expected="Tensor[i64, M]", got=str(it), python=True)
                     return UNKNOWN
                 return TensorT(t.dtype, (it.dims[0],) + t.dims[1:])
         vals = []
@@ -3597,6 +3634,12 @@ class Checker:
                 dims.append(d)
             elif part[0] == "range":
                 s, en = ds
+                if self.py:
+                    n = self.piece(s, en, d, k, e)
+                    if n is None:
+                        return UNKNOWN
+                    dims.append(n)
+                    continue
                 n = en - s if s is not None and en is not None else self.fresh()
                 if n.is_const() and n.value() <= 0:
                     self.error("E0301", f"empty slice on dim {k}: length {n}", e)
@@ -3607,6 +3650,9 @@ class Checker:
                 dims.append(n)
             elif part[0] == "from":
                 (s,) = ds
+                if self.py and s is not None and s.is_const() and s.value() < 0:       # x[-3:]
+                    e.py = True
+                    s = d + s if d.is_const() and d.value() + s.value() > 0 or not d.is_const() else Dim.const(0)
                 n = d - s if s is not None else self.fresh()
                 if n.is_const() and n.value() <= 0:
                     self.error("E0301", f"empty slice on dim {k}: {s}: of a dim of size {d}", e)
@@ -3614,6 +3660,10 @@ class Checker:
                 dims.append(n)
             else:
                 (i,) = ds
+                if self.py:
+                    e.py = True
+                    if i is not None and i.is_const() and i.value() < 0 and (not d.is_const() or d.value() + i.value() >= 0):
+                        continue
                 if i is not None and i.is_const() and (i.value() < 0 or (d.is_const() and i.value() >= d.value())):
                     self.error("E0301", f"index {i} is out of range for dim {k} of size {d}", part[1],
                                expected=f"0 <= i < {d}", got=str(i))

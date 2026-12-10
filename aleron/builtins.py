@@ -49,7 +49,7 @@ BUILTINS: dict[str, tuple] = {
                 "for (xb, yb) in batches((x, y), size=K, seed=Int) { ... }   (loop header only: minibatches of K rows; "
                 "seed= shuffles all tensors with one permutation; the last partial batch is dropped)", None),
     "read_csv": ([("path", "pos"), ("cols", "kwopt"), ("header", "kwopt")],
-                 "read_csv(path: Str, cols=K, header=false) -> Result[Tensor[f32, ?, K], Str]   (numeric CSV; ? = row count; "
+                 "read_csv(path: Str, cols=K, header=Bool?) -> Result[Tensor[f32, ?, K], Str]   (numeric CSV; ? = row count; a first line without numbers is a header; "
                  "without cols the column count is read from the file: Tensor[f32, ?, ?], checked when it runs)", "fs"),
     # creation (randomness is pure: seed is required)
     "randn": ([("shape", "pos"), ("seed", "kw")], "randn(shape: [dims], seed=Int) -> Tensor[f32, shape]", None),

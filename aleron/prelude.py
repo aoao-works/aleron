@@ -93,6 +93,11 @@ def _updated(d, e):
     for k, v in e.items(): out[k] = v
     out
 
+def _counted(d, xs):
+    out = d
+    for x in xs: out[x] = (out[x] if x in out else 0) + 1
+    out
+
 def _with_all(d, xs):
     out = d
     for x in xs: out[x] = True
