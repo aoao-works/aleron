@@ -1,0 +1,98 @@
+def to_minutes(text):
+    h, m = text.split(":")
+    return int(h) * 60 + int(m)
+
+
+def to_clock(minutes):
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+trains = []
+departures = {}
+for line in open("trains.txt"):
+    parts = line.split()
+    if len(parts) != 4:
+        continue
+    frm, to, dep, arr = parts
+    trains.append((frm, to, to_minutes(dep), to_minutes(arr)))
+    departures[frm] = departures.get(frm, 0) + 1
+
+trips = []
+for line in open("trips.txt"):
+    parts = line.split()
+    if len(parts) != 3:
+        continue
+    trips.append((parts[0], parts[1], to_minutes(parts[2])))
+
+
+def earliest_by_rounds(start, t0):
+    # rounds[k][station] = earliest arrival at station using exactly k trains
+    rounds = [{start: t0}]
+    prev = {start: t0}
+    k = 0
+    while True:
+        k += 1
+        new = {}
+        for frm, to, dep, arr in trains:
+            if frm not in prev:
+                continue
+            # the first train may leave at once; a change needs 4 minutes
+            if k == 1:
+                ready = prev[frm]
+            else:
+                ready = prev[frm] + 4
+            if dep < ready:
+                continue
+            if to not in new or arr < new[to]:
+                new[to] = arr
+        if len(new) == 0:
+            break
+        rounds.append(new)
+        prev = new
+        if k > len(trains):
+            break
+    return rounds
+
+
+lines = []
+minutes_total = 0
+ways = 0
+for frm, to, t0 in trips:
+    if frm == to:
+        lines.append(f"{frm} -> {to}: {to_clock(t0)} (0 trains, 0 min)")
+        minutes_total += 0
+        ways += 1
+        continue
+    rounds = earliest_by_rounds(frm, t0)
+    best_arr = None
+    best_k = 0
+    for k in range(1, len(rounds)):
+        if to in rounds[k]:
+            arr = rounds[k][to]
+            if best_arr is None or arr < best_arr:
+                best_arr = arr
+                best_k = k
+    if best_arr is None:
+        lines.append(f"{frm} -> {to}: no way")
+    else:
+        word = "train" if best_k == 1 else "trains"
+        lines.append(f"{frm} -> {to}: {to_clock(best_arr)} ({best_k} {word}, {best_arr - t0} min)")
+        minutes_total += best_arr - t0
+        ways += 1
+
+for line in lines:
+    print(line)
+
+if ways > 0:
+    mean = minutes_total / ways
+    print(f"mean {mean:.1f}")
+else:
+    print("mean 0.0")
+
+busiest = None
+busiest_count = 0
+for station in sorted(departures.keys()):
+    if departures[station] > busiest_count:
+        busiest = station
+        busiest_count = departures[station]
+print(f"busiest {busiest} ({busiest_count})")

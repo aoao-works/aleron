@@ -1,0 +1,78 @@
+cells = {}
+for line in open("cells.txt"):
+    line = line.strip()
+    if line == "":
+        continue
+    name, formula = line.split("=", 1)
+    cells[name.strip()] = formula.split()
+
+memo = {}
+in_progress = set()
+
+
+def operand_value(tok):
+    if tok[0].isdigit():
+        return int(tok)
+    return cell_value(tok)
+
+
+def cell_value(name):
+    # Returns the value, or None for an error.
+    if name not in cells:
+        return 0
+    if name in memo:
+        return memo[name]
+    if name in in_progress:
+        return None
+    in_progress.add(name)
+    tokens = cells[name]
+    vals = [operand_value(t) for t in tokens[0::2]]
+    ops = tokens[1::2]
+    in_progress.discard(name)
+    if None in vals:
+        result = None
+    else:
+        total = 0
+        sign = 1
+        term = vals[0]
+        for op, v in zip(ops, vals[1:]):
+            if op == "*":
+                term = term * v
+            else:
+                total += sign * term
+                sign = 1 if op == "+" else -1
+                term = v
+        total += sign * term
+        result = total
+    memo[name] = result
+    return result
+
+
+def sort_key(name):
+    return (name[0], int(name[1:]))
+
+
+names = sorted(cells.keys(), key=sort_key)
+
+total_sum = 0
+error_count = 0
+for name in names:
+    v = cell_value(name)
+    if v is None:
+        error_count += 1
+        print(f"{name} error")
+    else:
+        total_sum += v
+        print(f"{name} {v}")
+
+used = set()
+for name in cells:
+    for tok in cells[name]:
+        if tok[0].isalpha():
+            used.add(tok)
+
+unused = [name for name in names if name not in used]
+
+print(f"sum {total_sum}")
+print(f"errors {error_count}")
+print("unused " + " ".join(unused))

@@ -1,0 +1,81 @@
+rows = []
+for line in open("grid.txt"):
+    line = line.rstrip("\r\n")
+    if line.strip() != "":
+        rows.append(line.strip())
+
+H = len(rows)
+W = len(rows[0])
+start = []
+for row in rows:
+    cells = []
+    for ch in row:
+        if ch == "#":
+            cells.append(1)
+        else:
+            cells.append(0)
+    start.append(tuple(cells))
+start = tuple(start)
+
+
+def step(g):
+    new = []
+    for r in range(H):
+        row = []
+        for c in range(W):
+            n = 0
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if dr != 0 or dc != 0:
+                        n += g[(r + dr) % H][(c + dc) % W]
+            if g[r][c] == 1:
+                if n == 2 or n == 3:
+                    row.append(1)
+                else:
+                    row.append(0)
+            else:
+                if n == 3:
+                    row.append(1)
+                else:
+                    row.append(0)
+        new.append(tuple(row))
+    return tuple(new)
+
+
+def live_count(g):
+    total = 0
+    for row in g:
+        total += sum(row)
+    return total
+
+
+seen = {start: 0}
+counts = [live_count(start)]
+g = start
+s = 0
+repeat = None
+while s < 300:
+    g = step(g)
+    s += 1
+    counts.append(live_count(g))
+    if g in seen:
+        repeat = seen[g]
+        break
+    seen[g] = s
+
+for row in g:
+    print("".join(["#" if v == 1 else "." for v in row]))
+
+print(f"live {live_count(g)}")
+if repeat is None:
+    print("no repeat")
+else:
+    print(f"step {s} repeats step {repeat}")
+
+most = counts[0]
+most_step = 0
+for i in range(len(counts)):
+    if counts[i] > most:
+        most = counts[i]
+        most_step = i
+print(f"most {most} at step {most_step}")

@@ -1,0 +1,118 @@
+def tokenize(text):
+    tokens = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == " ":
+            i += 1
+        elif ch.isdigit():
+            j = i
+            while j < len(text) and text[j].isdigit():
+                j += 1
+            tokens.append(text[i:j])
+            i = j
+        elif ch in "+-*/()":
+            tokens.append(ch)
+            i += 1
+        else:
+            raise ValueError("syntax")
+    return tokens
+
+
+def peek(tokens, pos):
+    if pos[0] < len(tokens):
+        return tokens[pos[0]]
+    return ""
+
+
+def parse_expr(tokens, pos):
+    node = parse_term(tokens, pos)
+    while peek(tokens, pos) == "+" or peek(tokens, pos) == "-":
+        op = tokens[pos[0]]
+        pos[0] += 1
+        right = parse_term(tokens, pos)
+        node = ("bin", op, node, right)
+    return node
+
+
+def parse_term(tokens, pos):
+    node = parse_unary(tokens, pos)
+    while peek(tokens, pos) == "*" or peek(tokens, pos) == "/":
+        op = tokens[pos[0]]
+        pos[0] += 1
+        right = parse_unary(tokens, pos)
+        node = ("bin", op, node, right)
+    return node
+
+
+def parse_unary(tokens, pos):
+    if peek(tokens, pos) == "-":
+        pos[0] += 1
+        return ("neg", parse_unary(tokens, pos))
+    return parse_primary(tokens, pos)
+
+
+def parse_primary(tokens, pos):
+    tok = peek(tokens, pos)
+    if tok.isdigit():
+        pos[0] += 1
+        return ("num", int(tok))
+    if tok == "(":
+        pos[0] += 1
+        node = parse_expr(tokens, pos)
+        if peek(tokens, pos) != ")":
+            raise ValueError("syntax")
+        pos[0] += 1
+        return node
+    raise ValueError("syntax")
+
+
+# Returns None when a division by zero happens anywhere in the tree.
+def evaluate(node):
+    if node[0] == "num":
+        return node[1]
+    if node[0] == "neg":
+        value = evaluate(node[1])
+        if value is None:
+            return None
+        return -value
+    left = evaluate(node[2])
+    right = evaluate(node[3])
+    if left is None or right is None:
+        return None
+    op = node[1]
+    if op == "+":
+        return left + right
+    if op == "-":
+        return left - right
+    if op == "*":
+        return left * right
+    if right == 0:
+        return None
+    return left // right
+
+
+def main():
+    total = 0
+    number = 0
+    for line in open("exprs.txt").read().splitlines():
+        number += 1
+        try:
+            tokens = tokenize(line)
+            pos = [0]
+            tree = parse_expr(tokens, pos)
+            if pos[0] != len(tokens):
+                raise ValueError("syntax")
+        except ValueError:
+            print(str(number) + ": syntax error")
+            continue
+        value = evaluate(tree)
+        if value is None:
+            print(str(number) + ": division by zero")
+        else:
+            print(str(number) + ": " + str(value))
+            total += value
+    print("sum " + str(total))
+
+
+main()

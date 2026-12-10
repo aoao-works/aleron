@@ -1,0 +1,73 @@
+LEVELS = ["ERROR", "INFO", "WARN"]
+
+
+def is_time(text):
+    parts = text.split(":")
+    if len(parts) != 2:
+        return False
+    hh = parts[0]
+    mm = parts[1]
+    if len(hh) != 2 or len(mm) != 2:
+        return False
+    if not hh.isdigit() or not mm.isdigit():
+        return False
+    return int(hh) <= 23 and int(mm) <= 59
+
+
+def main():
+    lines = open("app.txt").read().splitlines()
+    good = 0
+    bad = 0
+    level_count = {"ERROR": 0, "INFO": 0, "WARN": 0}
+    service_sum = {}
+    service_n = {}
+    service_max = {}
+    error_hours = {}
+
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) != 4:
+            bad += 1
+            continue
+        when = parts[0]
+        level = parts[1]
+        service = parts[2]
+        ms = parts[3]
+        if not is_time(when) or service == "" or not ms.isdigit():
+            bad += 1
+            continue
+        if level not in LEVELS:
+            bad += 1
+            continue
+        good += 1
+        value = int(ms)
+        level_count[level] += 1
+        service_sum[service] = service_sum.get(service, 0) + value
+        service_n[service] = service_n.get(service, 0) + 1
+        if service not in service_max or value > service_max[service]:
+            service_max[service] = value
+        if level == "ERROR":
+            hour = when.split(":")[0]
+            error_hours[hour] = error_hours.get(hour, 0) + 1
+
+    print("lines=" + str(good) + " bad=" + str(bad))
+    for level in sorted(LEVELS):
+        print(level + " " + str(level_count[level]))
+
+    averages = {}
+    for service in service_sum:
+        averages[service] = service_sum[service] / service_n[service]
+    order = sorted(averages.keys(), key=lambda s: (-averages[s], s))
+    for service in order:
+        print(service + " avg=" + "{:.1f}".format(averages[service]) + " max=" + str(service_max[service]))
+
+    best_hour = None
+    best_count = -1
+    for hour in sorted(error_hours.keys()):
+        if error_hours[hour] > best_count:
+            best_count = error_hours[hour]
+            best_hour = hour
+    print("worst_hour=" + best_hour + " errors=" + str(best_count))
+
+
+main()

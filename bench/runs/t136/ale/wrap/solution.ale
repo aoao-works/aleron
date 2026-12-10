@@ -1,0 +1,59 @@
+paragraphs = []
+current = []
+for line in open("text.txt"):
+    line = line.strip()
+    if line == "":
+        if current:
+            paragraphs.append(current)
+            current = []
+    else:
+        current.append(line)
+if current:
+    paragraphs.append(current)
+
+WIDTH = 40
+number = 0
+all_words = []
+out_lines = []
+
+for p, para in enumerate(paragraphs):
+    words = " ".join(para).split()
+    for word in words:
+        all_words.append(word.replace(".", "").replace(",", "").replace(";", "").lower())
+    lines = []
+    cur = ""
+    for word in words:
+        if cur == "":
+            cur = word
+        elif len(cur) + 1 + len(word) <= WIDTH:
+            cur = cur + " " + word
+        else:
+            lines.append(cur)
+            cur = word
+    if cur != "":
+        lines.append(cur)
+    if p > 0:
+        out_lines.append("")
+    for text in lines:
+        number += 1
+        out_lines.append(f"{number:>3}| {text}")
+
+for text in out_lines:
+    print(text)
+
+counts = {}
+for word in all_words:
+    if word != "":
+        counts[word] = counts.get(word, 0) + 1
+
+ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
+print("")
+for word, n in ranked[:5]:
+    print(f"{word} {n}")
+
+longest = ""
+for word in sorted(counts.keys()):
+    if len(word) > len(longest):
+        longest = word
+print(f"longest {longest}")
