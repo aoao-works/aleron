@@ -27,13 +27,23 @@ def check(src: str, path: str | None) -> list | None:
         table = symtable.symtable(src, path or "<main>", "exec")
     except (SyntaxError, ValueError):
         return None
+    from . import given
     from .guard import allowed_hosts
     from .pysafe import safety_checks, safety_tree
-    unsafe = ([d for _, d in safety_tree([path], allowed_hosts())] if path else
-              safety_checks(src, allowed_hosts()))
-    if unsafe:
-        return unsafe
-    out = names(tree, table) + calls(tree) + attributes(tree)
+    lacks = given.missing(src, tree)
+    if lacks:                       # what it uses without importing it
+        unsafe = safety_checks("; ".join(lacks) + "\n" + src, allowed_hosts())
+        for d in unsafe:
+            d.line -= 1
+    else:
+        unsafe = []
+    unsafe = unsafe or ([d for _, d in safety_tree([path], allowed_hosts())] if path else
+                        safety_checks(src, allowed_hosts()))
+    known = {n for text in lacks for n in given.gives(text)}
+    if unsafe:                      # (the shapes of a PyTorch program are found by running a part of it)
+        out = names(tree, table, known) + calls(tree) + attributes(tree)
+        return sorted(unsafe + out + types(tree, path, {(d.line, d.code) for d in out}), key=lambda d: (d.line, d.col))
+    out = names(tree, table, known) + calls(tree) + attributes(tree)
     out += types(tree, path, {(d.line, d.code) for d in out})
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)
@@ -96,10 +106,10 @@ def suggest(name: str, known) -> str | None:
     return f"did you mean `{near[0]}`?" if near else None
 
 
-def names(tree, table) -> list:
+def names(tree, table, given=frozenset()) -> list:
     if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)):
         return []
-    known = set(dir(builtins)) | _OWN
+    known = set(dir(builtins)) | _OWN | given
     tables = [table]
     for t in tables:
         tables += t.get_children()
