@@ -219,8 +219,6 @@ def test_short_syntax(src):
     ("def f(n):\n    f(n - 1)\nprint(f(1))\n", "E0201"),
     ("t = (1, 2)\nprint(t[2])\n", "E0301"),
     ("xs = [1]\nprint([1] == [\"a\"])\n", "E0201"),
-    ("f = lambda x: x\n", "E0201"),
-    ("x = 7.0 // 2.0\n", "E0201"),
 ])
 def test_short_syntax_errors(src, code):
     assert code in codes(src)

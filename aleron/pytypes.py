@@ -1,0 +1,2782 @@
+"""Mistakes of type in a Python program, found without running it.
+
+The program is followed the way it will run, with kinds of values in place of values: the statements in order, both
+branches of an `if`, the body of a loop until nothing new comes out, the body of a function for each kind of argument
+it is called with. Only what must fail is reported: where one of the kinds a value may have is unknown, or fits,
+nothing is said. Python itself says what fits: `"a" + 1` is tried on sample values, `"a".foo` by looking at `str`.
+
+    find(tree) -> [Diag]         E0101 a missing attribute or a variable without a value, E0201 a wrong kind of value,
+                                 E0202 wrong arguments, E0301 an index past the end of a tuple
+"""
+from __future__ import annotations
+
+import ast
+import builtins
+import collections
+import contextlib
+import importlib
+import importlib.util
+import inspect
+import operator
+import re
+import sys
+import time
+
+from .diagnostics import Diag
+
+LONG = re.compile(r"\d{4}")      # a width that would make a long text
+LIMIT = 1.5              # seconds; a program that takes longer to follow is not checked this way
+
+
+class Stop(Exception):
+    """The program takes too long to follow."""
+
+
+# ---------------------------------------------------------------- kinds of values
+class Any_:
+    def __repr__(self):
+        return "unknown"
+
+
+ANY = Any_()
+
+
+class P:
+    """int, float, str, bool, None, bytes, complex; `val` when the program says which one."""
+    __slots__ = ("name", "val")
+
+    def __init__(self, name, val=...):
+        self.name, self.val = name, val
+
+
+INT, FLOAT, STR, BOOL, NONE, BYTES = P("int"), P("float"), P("str"), P("bool"), P("None"), P("bytes")
+SAMPLES = {"int": 1, "float": 1.5, "str": "a", "bool": True, "None": None, "bytes": b"a", "complex": 1j}
+
+
+class Seq:
+    """A list, set, deque, iterator, ... that may change: `elem` is the kind of its items, None until it has any."""
+    def __init__(self, kind, elem=None):
+        self.kind, self.elem = kind, elem
+
+
+class Map:
+    def __init__(self, kind, key=None, val=None):
+        self.kind, self.key, self.val = kind, key, val
+        self.default = None
+
+
+class Tup:
+    def __init__(self, items):
+        self.items = tuple(items)
+
+
+class Cls:
+    """A class of the program."""
+    def __init__(self, name, bases, opaque):
+        self.name, self.bases, self.opaque = name, bases, opaque
+        self.attrs: dict = {}        # what the class body defines
+        self.held: dict = {}         # what its objects hold
+        self.fields = None           # of a dataclass: [(name, has a default)]
+        self.enum = self.error = False
+        self.created = False         # does the program make an object of it?
+        self.tup = None              # of a namedtuple: the names of its items
+
+    def mro(self):
+        out = [self]
+        for b in self.bases:
+            if isinstance(b, Cls):
+                out += [c for c in b.mro() if c not in out]
+        return out
+
+    def vague(self) -> bool:
+        return any(c.opaque for c in self.mro())
+
+    def find(self, name):
+        for c in self.mro():
+            if name in c.attrs:
+                return c.attrs[name]
+        return None
+
+
+class Inst:
+    def __init__(self, cls):
+        self.cls = cls
+
+
+class Func:
+    def __init__(self, node, scope, name, cls=None):
+        self.node, self.scope, self.name, self.cls = node, scope, name, cls
+        self.me = None               # the object it is a method of
+        self.how = None              # "static", "class", "property"
+        self.defaults: dict = {}
+
+    def bind(self, me):
+        f = Func(self.node, self.scope, self.name, self.cls)
+        f.me, f.how, f.defaults = me, self.how, self.defaults
+        return f
+
+
+class Bound:
+    """A method of a builtin value: `xs.append`."""
+    def __init__(self, obj, name):
+        self.obj, self.name = obj, name
+
+
+class Ext:
+    """Something of Python's own: a builtin, a function or a class of the standard library."""
+    def __init__(self, obj):
+        self.obj = obj
+
+
+class Mod:
+    def __init__(self, mod):
+        self.mod = mod
+
+
+class XI:
+    """An object of a class of the standard library."""
+    def __init__(self, cls):
+        self.cls = cls
+
+
+class Sup:
+    def __init__(self, cls, me):
+        self.cls, self.me = cls, me
+
+
+class Un:
+    """One of several kinds."""
+    def __init__(self, items):
+        self.items = tuple(items)
+
+
+PY = {"list": list, "set": set, "frozenset": frozenset, "deque": collections.deque, "tuple": tuple, "range": range,
+      "iter": type(iter([])), "view": type({}.keys()), "dict": dict, "Counter": collections.Counter, "OrderedDict": collections.OrderedDict,
+      "defaultdict": collections.defaultdict}
+GENERATOR = type(x for x in ())
+EMPTY = {"list": [], "set": set(), "frozenset": frozenset(), "deque": collections.deque(), "tuple": (), "range": range(1),
+         "view": {}.keys(), "dict": {}, "Counter": collections.Counter(), "OrderedDict": collections.OrderedDict(),
+         "defaultdict": collections.defaultdict(int)}
+
+
+def members(t):
+    return t.items if isinstance(t, Un) else (t,)
+
+
+def same(a, b) -> bool:
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, P):
+        return a.name == b.name
+    if isinstance(a, Inst):
+        return a.cls is b.cls
+    if isinstance(a, (Ext, XI)):
+        return a.__dict__ == b.__dict__
+    if isinstance(a, Tup):
+        return len(a.items) == len(b.items) and all(same(x, y) for x, y in zip(a.items, b.items))
+    if isinstance(a, Func):
+        return a.node is b.node and a.scope is b.scope and a.me is b.me
+    return False
+
+
+def show(t, depth=0) -> str:
+    if t is None or t is ANY or depth > 2:
+        return "?"
+    if isinstance(t, P):
+        return t.name
+    if isinstance(t, Seq):
+        kind = {"iter": "iterator"}.get(t.kind, t.kind)
+        return kind if t.elem is None or t.elem is ANY or kind == "range" else f"{kind}[{show(t.elem, depth + 1)}]"
+    if isinstance(t, Map):
+        return t.kind if t.key in (None, ANY) else f"{t.kind}[{show(t.key, depth + 1)}, {show(t.val, depth + 1)}]"
+    if isinstance(t, Tup):
+        return "tuple[" + ", ".join(show(x, depth + 1) for x in t.items) + "]"
+    if isinstance(t, Inst):
+        return t.cls.name
+    if isinstance(t, XI):
+        return t.cls.__name__
+    if isinstance(t, Un):
+        return " | ".join(dict.fromkeys(show(x, depth + 1) for x in t.items))
+    if isinstance(t, Cls):
+        return f"the class {t.name}"
+    if isinstance(t, (Func, Bound)):
+        return f"the function {t.name}"
+    if isinstance(t, Mod):
+        return f"the module {t.mod.__name__}"
+    if isinstance(t, Ext):
+        return f"`{getattr(t.obj, '__name__', t.obj)}`"
+    return "?"
+
+
+class NoSample(Exception):
+    pass
+
+
+XSAMPLE_PATH = __import__("pathlib").Path
+
+
+class Wrong(Exception):
+    """This cannot work: what would be reported."""
+    def __init__(self, code, msg, fix=None):
+        self.code, self.msg, self.fix = code, msg, fix
+
+
+def sample(t):
+    """A value of this kind."""
+    if isinstance(t, P):
+        if t.val is ... or isinstance(t.val, int) and abs(t.val) > 10000 or isinstance(t.val, (str, bytes)) and len(t.val) > 2000:
+            return SAMPLES[t.name]
+        return t.val
+    if isinstance(t, Tup):
+        return tuple(sample(x) for x in t.items)
+    if isinstance(t, Seq) and t.kind in ("list", "tuple", "set", "deque") and t.elem is not None:
+        return EMPTY[t.kind].__class__([sample(t.elem)])
+    if isinstance(t, XI) and t.cls in XSAMPLE:
+        return XSAMPLE[t.cls]
+    raise NoSample
+
+
+def loose(t):
+    """A value that says only which type it is of: an empty list for any list."""
+    if isinstance(t, (Seq, Map)) and t.kind in EMPTY:
+        return EMPTY[t.kind]
+    if isinstance(t, Seq) and t.kind == "iter":
+        return iter(())
+    if isinstance(t, Tup):
+        return ()
+    return sample(t)
+
+
+class Anything:
+    """Fits every `{...}` of a format."""
+    def __getattr__(self, name):
+        return self
+
+    def __getitem__(self, k):
+        return self
+
+    def __format__(self, spec):
+        return ""
+
+
+def io_class():
+    import io
+    return io.TextIOWrapper
+
+
+class Frame:
+    """The variables of the module or of one call."""
+    def __init__(self, parent, kind, local=frozenset(), out=frozenset()):
+        self.parent, self.kind, self.local, self.out = parent, kind, local, out
+        self.vars: dict = {}
+        self.all: dict = {}           # every kind a variable ever had
+        self.alive = True
+        self.returns = None
+        self.yields = None
+        self.breaks: list = []
+        self.continues: list = []
+        self.globals: set = set()
+        self.cls = None
+        self.me = None
+        self.maybe: set = set()
+
+
+BUILTIN_EXC = {n for n in dir(builtins) if isinstance(getattr(builtins, n), type) and issubclass(getattr(builtins, n), BaseException)}
+CATCHES = {"Exception", "BaseException", "TypeError", "AttributeError", "NameError", "LookupError", "UnboundLocalError"}
+OPS = {ast.Add: ("+", operator.add), ast.Sub: ("-", operator.sub), ast.Mult: ("*", operator.mul),
+       ast.Div: ("/", operator.truediv), ast.FloorDiv: ("//", operator.floordiv), ast.Mod: ("%", operator.mod),
+       ast.Pow: ("**", operator.pow), ast.BitAnd: ("&", operator.and_), ast.BitOr: ("|", operator.or_),
+       ast.BitXor: ("^", operator.xor), ast.LShift: ("<<", operator.lshift), ast.RShift: (">>", operator.rshift),
+       ast.MatMult: ("@", operator.matmul)}
+DUNDER = {"+": "add", "-": "sub", "*": "mul", "/": "truediv", "//": "floordiv", "%": "mod", "**": "pow", "&": "and",
+          "|": "or", "^": "xor", "<<": "lshift", ">>": "rshift", "@": "matmul"}
+CMPS = {ast.Lt: ("<", operator.lt, "lt", "gt"), ast.LtE: ("<=", operator.le, "le", "ge"),
+        ast.Gt: (">", operator.gt, "gt", "lt"), ast.GtE: (">=", operator.ge, "ge", "le")}
+# methods that always give the same kind, whatever their arguments are
+STR_GIVES = {**dict.fromkeys("upper lower strip lstrip rstrip replace join format title capitalize swapcase center ljust rjust "
+                             "zfill translate casefold expandtabs removeprefix removesuffix format_map".split(), STR),
+             **dict.fromkeys("find rfind index rindex count".split(), INT),
+             **dict.fromkeys("startswith endswith isdigit isalpha isalnum isspace isupper islower isnumeric isdecimal "
+                             "isidentifier istitle isprintable isascii".split(), BOOL), "encode": BYTES}
+METHOD_ARGS = {"list": {"append": (1, 1), "extend": (1, 1), "insert": (2, 2), "pop": (0, 1), "remove": (1, 1), "index": (1, 3),
+                        "count": (1, 1), "reverse": (0, 0), "clear": (0, 0), "copy": (0, 0)},
+               "deque": {"append": (1, 1), "appendleft": (1, 1), "extend": (1, 1), "extendleft": (1, 1), "pop": (0, 0),
+                         "popleft": (0, 0), "rotate": (0, 1), "clear": (0, 0), "remove": (1, 1), "count": (1, 1),
+                         "insert": (2, 2), "copy": (0, 0), "reverse": (0, 0)},
+               "set": {"add": (1, 1), "remove": (1, 1), "discard": (1, 1), "pop": (0, 0), "clear": (0, 0), "copy": (0, 0),
+                       "issubset": (1, 1), "issuperset": (1, 1), "isdisjoint": (1, 1), "symmetric_difference": (1, 1)},
+               "dict": {"get": (1, 2), "items": (0, 0), "keys": (0, 0), "values": (0, 0), "setdefault": (1, 2),
+                        "pop": (1, 2), "popitem": (0, 1), "clear": (0, 0), "copy": (0, 0), "update": (0, 1),
+                        "most_common": (0, 1), "move_to_end": (1, 2)}}
+for _k in ("OrderedDict", "Counter", "defaultdict"):
+    METHOD_ARGS[_k] = METHOD_ARGS["dict"]
+# what functions of the standard library give, and the kinds of their arguments (s: text or a path, n: a number)
+LIB = {"time.time": "float", "time.perf_counter": "float", "time.monotonic": "float", "time.sleep": "None n",
+       "time.strftime": "str s", "random.randint": "int nn", "random.randrange": "int", "random.random": "float",
+       "random.uniform": "float nn", "random.gauss": "float nn", "random.shuffle": "None", "json.dumps": "str", "json.loads": "? s",
+       "path.join": "str ssssss", "path.basename": "str s", "path.dirname": "str s", "path.exists": "bool", "path.isfile": "bool",
+       "path.isdir": "bool", "path.getsize": "int", "path.abspath": "str s", "os.getcwd": "str", "os.listdir": "list",
+       "os.makedirs": "None", "os.mkdir": "None", "re.sub": "str s.s", "re.split": "list? ss", "re.match": "match ss",
+       "re.prefixmatch": "match ss", "re.search": "match ss", "re.fullmatch": "match ss", "re.escape": "str s", "textwrap.fill": "str s", "textwrap.wrap": "list s",
+       "textwrap.dedent": "str s", "secrets.token_hex": "str", "heapq.heapify": "None", "math.prod": "?"}
+PLACES = {"ntpath": "path", "posixpath": "path", "genericpath": "path", "nt": "os", "posix": "os", "_json": "json", "_bisect": "bisect"}
+# modules that do not hold the same on every system, and names that only some have
+SYSTEM = {"os", "select", "signal", "socket", "sys", "time", "errno", "stat", "locale", "ssl", "multiprocessing", "asyncio", "mmap"}
+SOME = re.compile(r"[A-Z_]+$|.*(uid|gid|pgrp|sid|fork|wait|exec|spawn|sched|posix|chown|chroot|xattr|pty|startfile|uname|nice|mkfifo)")
+XSAMPLE: dict = {}       # an object of some classes of the standard library
+CHECKED = ()             # classes of the standard library whose objects have no attributes of their own: see classes()
+PURE_MODULES = {"math"}
+CONTAINERS = (Seq, Map)
+
+
+def classes() -> tuple:
+    import datetime
+    import io
+
+    import decimal
+    import fractions
+    import pathlib
+    XSAMPLE.update({datetime.date: datetime.date(2024, 1, 1), datetime.datetime: datetime.datetime(2024, 1, 1),
+                    datetime.timedelta: datetime.timedelta(1), datetime.time: datetime.time(1),
+                    decimal.Decimal: decimal.Decimal("1.5"), fractions.Fraction: fractions.Fraction(1, 2),
+                    pathlib.Path: pathlib.Path("a")})
+    return (*XSAMPLE, re.Match, re.Pattern, io.TextIOWrapper, io.StringIO)
+
+
+def find(tree, files=(), implicit=False) -> list:
+    """What must fail in this program, [] if it takes too long to follow. `files`: the modules beside it;
+    `implicit`: the last line of a function is what it gives, as Aleron has it."""
+    w = Walker(tree, files)
+    w.implicit = implicit
+    old = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(old, 8000))
+    try:
+        w.run()
+    except (Stop, RecursionError):
+        return []
+    finally:
+        sys.setrecursionlimit(old)
+    return sorted(w.out, key=lambda d: (d.line, d.col))
+
+
+class Walker:
+    implicit = False
+
+    def __init__(self, tree, files=()):
+        self.tree, self.files = tree, set(files)
+        self.out: list = []
+        self.told: set = set()
+        self.quiet = 0                # 1: a first look, nothing is reported
+        self.start = time.perf_counter()
+        self.steps = 0
+        self.made: dict = {}          # the containers made at each place of the program
+        self.memo: dict = {}
+        self.gone = False
+        self.sure = None              # the first time through a loop: this is certain to run (see can())
+        self.epoch = 0                # how often what a container, an object or a variable holds became wider
+        self.active: dict = {}
+        self.depth = 0
+        self.seen: set = set()        # functions that were followed and reported on
+        self.funcs: list = []
+        self.classes: list = []
+        self.stored = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
+        self.dynamic = any(isinstance(n, ast.Name) and n.id in ("setattr", "exec", "eval", "globals", "locals", "vars", "__import__")
+                           or isinstance(n, ast.Attribute) and n.attr == "__dict__"
+                           or isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__", "__setattr__")
+                           for n in ast.walk(tree))
+        self.plain_add = not any(isinstance(n, ast.FunctionDef) and n.name in ("__add__", "__radd__") or
+                                 isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+                                     x.split(".")[0] not in sys.stdlib_module_names
+                                     for x in ([n.module or "?"] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]))
+                                 for n in ast.walk(tree))
+        self.global_names = {x for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
+        self.late = {n.name for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and n.name} | {
+            x.id for n in ast.walk(tree) if isinstance(n, ast.Delete) for x in n.targets if isinstance(x, ast.Name)}
+        self.locals_of: dict = {}
+        self.mod = Frame(None, "module", self.names_in(tree))
+        self.f = self.mod
+        global CHECKED
+        CHECKED = CHECKED or classes()
+
+    # ---- running
+    def run(self) -> None:
+        if self.dynamic or any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(self.tree)):
+            return
+        self.only_added()
+        self.block(self.tree.body)
+        self.f = self.mod
+        self.mod.alive = True
+        left = [f for f in self.funcs if id(f.node) not in self.seen]
+        for loud in (False, True):          # what nothing calls, with arguments of unknown kinds
+            self.quiet = int(not loud)
+            for f in left:
+                if isinstance(f.me, Inst) and not f.me.cls.created:
+                    f = f.bind(ANY)
+                args = f.node.args
+                n = len(args.posonlyargs) + len(args.args)
+                try:
+                    self.call_func(f, [ANY] * (n if f.me is None else n - 1), {}, f.node, free=True)
+                except Wrong:
+                    pass
+
+    def only_added(self) -> None:
+        """`n += 1` where nothing else gives `n` a value."""
+        for scope in [self.tree, *(n for n in ast.walk(self.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
+            args = getattr(scope, "args", None)
+            given = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if a} if args else set()
+            added, todo = {}, list(scope.body)
+            while todo:
+                n = todo.pop()
+                if isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Name):
+                    if n.target.id not in added or n.lineno < added[n.target.id].lineno:
+                        added[n.target.id] = n
+                    todo.append(n.value)
+                    continue
+                if isinstance(n, (ast.Name, ast.Global, ast.Nonlocal)) or isinstance(n, (
+                        ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.ExceptHandler,
+                        ast.MatchAs, ast.MatchStar, ast.MatchMapping)):
+                    given |= self.names_in(ast.Module([n], []))
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        continue
+                todo += ast.iter_child_nodes(n)
+            for name, n in added.items():
+                if name not in given and name not in self.global_names and not hasattr(builtins, name):
+                    self.report("E0101", f"`{name}` has no value before this line adds to it", n, f"{name} = 0 before it")
+
+    def tick(self) -> None:
+        self.steps += 1
+        if self.steps % 64 == 0 and time.perf_counter() - self.start > LIMIT or self.steps > 300_000:
+            raise Stop
+
+    def can(self) -> bool:
+        """Is what is found now reported?"""
+        return self.quiet == 0 or self.sure == self.quiet
+
+    @contextlib.contextmanager
+    def unsure(self):
+        """What is in here may not run the first time through the loop."""
+        kept, self.sure = self.sure, None
+        try:
+            yield
+        finally:
+            self.sure = kept
+
+    def report(self, code, msg, node, fix=None) -> None:
+        if not self.can():
+            return
+        key = (node.lineno, node.col_offset, code)
+        if key not in self.told:
+            self.told.add(key)
+            self.out.append(Diag(code, msg, node.lineno, node.col_offset + 1, fix=fix))
+
+    def wrong(self, e: Wrong, node):
+        self.report(e.code, e.msg, node, e.fix)
+        return ANY
+
+    # ---- kinds
+    def join(self, a, b):
+        if a is None or a is b:
+            return b
+        if b is None:
+            return a
+        if a is ANY or b is ANY:
+            self.escape(a)
+            self.escape(b)
+            return ANY
+        out = list(members(a))
+        for x in members(b):
+            for k, y in enumerate(out):
+                if same(x, y):
+                    if isinstance(x, P) and not (x.val is y.val or type(x.val) is type(y.val) and x.val == y.val):
+                        out[k] = P(x.name)
+                    elif isinstance(x, Tup) and x is not y:
+                        out[k] = Tup(self.join(p, q) for p, q in zip(x.items, y.items))
+                    break
+                if isinstance(x, Tup) and isinstance(y, Tup) and len(x.items) == len(y.items):
+                    out[k] = Tup(self.join(p, q) for p, q in zip(x.items, y.items))
+                    break
+            else:
+                out.append(x)
+        if len(out) > 6:
+            for x in out:
+                self.escape(x)
+            return ANY
+        return out[0] if len(out) == 1 else Un(out)
+
+    def escape(self, t, depth=0) -> None:
+        """Something this program does not see may change the container."""
+        if depth > 6:
+            return
+        if isinstance(t, Seq):
+            if t.elem is not ANY:
+                e, t.elem = t.elem, ANY
+                self.epoch += 1
+                self.escape(e, depth + 1)
+        elif isinstance(t, Map):
+            if t.key is not ANY or t.val is not ANY:
+                k, v, t.key, t.val = t.key, t.val, ANY, ANY
+                self.epoch += 1
+                self.escape(k, depth + 1)
+                self.escape(v, depth + 1)
+        elif isinstance(t, (Tup, Un)):
+            for x in t.items:
+                self.escape(x, depth + 1)
+
+    def loosen(self, t):
+        """Without the exact value: what a container or an object holds may be another one next time."""
+        if isinstance(t, P):
+            return P(t.name) if t.val is not ... else t
+        if isinstance(t, Tup):
+            return Tup(self.loosen(x) for x in t.items)
+        if isinstance(t, Un):
+            return Un(self.loosen(x) for x in t.items)
+        return t
+
+    def wider(self, old, new):
+        """The kind of what holds `old` after it also gets `new`."""
+        new = self.loosen(new)
+        out = self.join(old, new)
+        if self.key(out) != self.key(old):
+            self.epoch += 1
+        return out
+
+    def put(self, t, elem) -> None:
+        for x in members(t):
+            if isinstance(x, Seq):
+                x.elem = self.wider(x.elem, elem)
+
+    def put_item(self, t, k, v) -> None:
+        for x in members(t):
+            if isinstance(x, Map):
+                x.key, x.val = self.wider(x.key, k), self.wider(x.val, v)
+
+    def make(self, node, cls, kind, *what):
+        """The container made at this place of the program: the same one every time."""
+        key = (id(node), cls, kind)
+        if key not in self.made:
+            self.made[key] = cls(kind)
+            self.epoch += 1
+        t = self.made[key]
+        if what and cls is Seq and what[0] is not None:
+            self.put(t, what[0])
+        elif what and cls is Map and what[0] is not None:
+            self.put_item(t, *what)
+        return t
+
+    def key(self, t, depth=0):
+        if t is None or t is ANY:
+            return str(t)
+        if isinstance(t, P):
+            return t.name
+        if isinstance(t, CONTAINERS):
+            return id(t)
+        if isinstance(t, Inst):
+            return ("inst", id(t.cls))
+        if isinstance(t, (Tup, Un)):
+            if depth > 4:
+                return "deep"
+            ks = [self.key(x, depth + 1) for x in t.items]
+            return (type(t).__name__, *(ks if isinstance(t, Tup) else sorted(ks, key=repr)))
+        if isinstance(t, Func):
+            return ("func", id(t.node), id(t.scope), self.key(t.me, depth + 1))
+        if isinstance(t, Bound):
+            return ("bound", self.key(t.obj, depth + 1), t.name)
+        if isinstance(t, (Ext, XI)):
+            return (type(t).__name__, id(getattr(t, "obj", None) or getattr(t, "cls", None)))
+        return id(t)
+
+    def type_of(self, v, node=None):
+        """The kind of a real value that a sample gave."""
+        if v is None:
+            return NONE
+        for py, t in ((bool, BOOL), (int, INT), (float, FLOAT), (str, STR), (bytes, BYTES), (complex, P("complex"))):
+            if type(v) is py:
+                return t
+        if type(v) in XSAMPLE:
+            return XI(type(v))
+        if isinstance(v, XSAMPLE_PATH):
+            return XI(next(c for c in XSAMPLE if issubclass(type(v), c)))
+        if type(v) is tuple:
+            return Tup(self.type_of(x, node) for x in v)
+        if type(v) in (list, set, frozenset) and node is not None:
+            elem = None
+            for x in v:
+                elem = self.join(elem, self.type_of(x, node))
+            return self.make(node, Seq, type(v).__name__, elem)
+        return ANY
+
+    # ---- names
+    def names_in(self, node) -> frozenset:
+        """The names a function (or the module) gives a value."""
+        out, todo = set(), list(ast.iter_child_nodes(node))
+        while todo:
+            n = todo.pop()
+            if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+                out.add(n.id)
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                out.add(n.name)
+                todo += n.decorator_list
+                continue
+            elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                out |= {(a.asname or a.name).split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ExceptHandler) and n.name:
+                out.add(n.name)
+            elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
+                out.add(n.name)
+            elif isinstance(n, ast.MatchMapping) and n.rest:
+                out.add(n.rest)
+            elif isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                out |= {x.target.id for x in ast.walk(n) if isinstance(x, ast.NamedExpr)}
+                continue
+            todo += ast.iter_child_nodes(n)
+        return frozenset(out)
+
+    def load(self, name, node):
+        f = self.f
+        if name in f.vars:
+            return f.vars[name]
+        if name in f.local and name not in f.globals:
+            if f.kind != "class" and name not in self.global_names and name not in f.maybe and name not in self.late \
+                    and not hasattr(builtins, name):
+                where = "" if f.kind == "module" else "in this function "
+                return self.wrong(Wrong("E0101", f"`{name}` has no value yet {where}here",
+                                        "give it a value before this line"), node)
+            if f.kind != "class":
+                return ANY
+        f = f.parent if name not in f.globals else self.mod
+        while f is not None:
+            if f.kind != "class":
+                if name in f.all:
+                    return ANY if only_none(f.all[name]) else f.all[name]
+                if name in f.local:
+                    return ANY
+            f = f.parent
+        if hasattr(builtins, name):
+            return Ext(getattr(builtins, name))
+        return ANY
+
+    def store(self, name, t) -> None:
+        f = self.f
+        if name in f.globals:
+            f = self.mod
+        elif name in f.out:
+            p = f.parent
+            while p is not None and (p.kind == "class" or name not in p.local):
+                p = p.parent
+            f = p or f
+        if f is not self.f:
+            t = self.loosen(t)
+            f.vars[name] = self.join(f.vars.get(name), t)
+        else:
+            f.vars[name] = t
+        old = f.all.get(name)
+        f.all[name] = self.wider(old, t) if old is not None else t
+        if old is None:
+            self.epoch += 1
+
+    # ---- statements
+    def block(self, stmts) -> None:
+        for s in stmts:
+            if not self.f.alive:
+                return
+            self.tick()
+            m = getattr(self, "st_" + type(s).__name__, None)
+            if m is not None:
+                m(s)
+
+    def merge(self, envs) -> dict:
+        out: dict = {}
+        for env in envs:
+            for k, t in env.items():
+                out[k] = self.join(out[k], t) if k in out else t
+        if len(envs) > 1:
+            self.f.maybe |= {k for k in out if any(k not in e for e in envs)}
+        return out
+
+    def settle(self, envs) -> None:
+        """The variables where several ways through the program meet again."""
+        if envs:
+            self.f.vars, self.f.alive = self.merge(envs), True
+        else:
+            self.f.alive = False
+
+    def way(self, env, stmts, do=None) -> list:
+        self.f.vars, self.f.alive = dict(env), True
+        if do is not None:
+            do()
+        self.block(stmts)
+        return [self.f.vars] if self.f.alive else []
+
+    def st_Expr(self, s):
+        self.gone = False
+        self.ev(s.value)
+        if self.gone and isinstance(s.value, ast.Call):      # sys.exit(), or a function that always ends with it
+            self.f.alive = False
+        self.gone = False
+
+    def st_Assign(self, s):
+        t = self.ev(s.value)
+        for x in s.targets:
+            self.assign(x, t, s.value)
+
+    def st_AnnAssign(self, s):
+        if s.value is not None:
+            self.assign(s.target, self.ev(s.value), s.value)
+
+    def st_AugAssign(self, s):
+        old = self.ev(s.target, load=True)
+        new = self.ev(s.value)
+        if isinstance(s.op, ast.Add) and any(isinstance(x, Seq) and x.kind in ("list", "deque") for x in members(old)):
+            elem = self.items_of(new, s.value)
+            for x in members(old):
+                if isinstance(x, Seq):
+                    self.put(x, elem)
+            if not isinstance(old, Un):
+                return self.assign(s.target, old, s.value)
+        t = self.binop(s.op, old, new, s, aug=True)
+        for x in members(old):              # s |= {1}
+            if isinstance(x, Seq) and x.kind in ("set", "deque"):
+                self.put(x, self.peek(new))
+                t = old
+            elif isinstance(x, Map):
+                for y in members(new):
+                    if isinstance(y, Map):
+                        self.put_item(x, y.key, y.val) if y.key is not None else None
+                    else:
+                        self.escape(x)
+                t = old
+        self.assign(s.target, t, s.value)
+
+    def peek(self, t):
+        """The items of a container, without a complaint when it has none."""
+        out = None
+        for x in members(t):
+            out = self.join(out, x.elem if isinstance(x, Seq) and x.elem is not None else
+                            x.key if isinstance(x, Map) and x.key is not None else ANY)
+        return out
+
+    def st_Return(self, s):
+        t = self.ev(s.value) if s.value is not None else NONE
+        self.f.returns = self.join(self.f.returns, t)
+        self.f.alive = False
+
+    def st_Raise(self, s):
+        if s.exc is not None:
+            t = self.ev(s.exc)
+            for x in (t,) if not isinstance(t, Un) else ():
+                if isinstance(x, (P, Seq, Map, Tup)):
+                    self.report("E0201", f"`raise` needs an exception, got {show(x)}", s)
+        self.f.alive = False
+
+    def st_Pass(self, s):
+        pass
+
+    def st_Global(self, s):
+        self.f.globals |= set(s.names)
+
+    def st_Nonlocal(self, s):
+        self.f.out = frozenset(self.f.out) | set(s.names)
+
+    def st_Assert(self, s):
+        self.ev(s.test)
+        self.f.vars.update(self.narrow(s.test, True))
+
+    def st_Delete(self, s):
+        for x in s.targets:
+            if isinstance(x, ast.Name):
+                self.f.vars.pop(x.id, None)
+            elif isinstance(x, ast.Subscript):
+                self.ev(x.value)
+                self.ev(x.slice)
+            elif isinstance(x, ast.Attribute):
+                self.ev(x.value)
+
+    def st_Break(self, s):
+        self.f.breaks.append(dict(self.f.vars))
+        self.f.alive = False
+
+    def st_Continue(self, s):
+        self.f.continues.append(dict(self.f.vars))
+        self.f.alive = False
+
+    def st_If(self, s):
+        self.ev(s.test)
+        env = self.f.vars
+        yes, no = self.narrow(s.test, True), self.narrow(s.test, False)
+        ends = []
+        with self.unsure():
+            if truth(s.test) is not False:
+                ends += self.way(env, s.body, lambda: self.f.vars.update(yes))
+            if truth(s.test) is not True:
+                ends += self.way(env, s.orelse, lambda: self.f.vars.update(no))
+        if len(ends) < 2:
+            self.sure = None
+        self.settle(ends)
+
+    def narrow(self, test, yes: bool) -> dict:
+        """What the variables are where `test` is true (or false)."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self.narrow(test.operand, not yes)
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) == yes:
+            out = {}
+            for x in test.values:
+                out.update(self.narrow(x, yes))
+            return out
+        if isinstance(test, ast.Name):
+            t = self.f.vars.get(test.id)
+            return {test.id: self.without(t, "None")} if yes and t is not None else {}
+        if isinstance(test, ast.NamedExpr):
+            return self.narrow(test.target, yes)
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.left, (ast.Name, ast.NamedExpr)):
+            name = test.left.id if isinstance(test.left, ast.Name) else test.left.target.id
+            t = self.f.vars.get(name)
+            right = test.comparators[0]
+            if t is not None and isinstance(right, ast.Constant) and right.value is None:
+                is_none = isinstance(test.ops[0], (ast.Is, ast.Eq)) == yes
+                if isinstance(test.ops[0], (ast.Is, ast.Eq, ast.IsNot, ast.NotEq)):
+                    return {name: NONE if is_none else self.without(t, "None")}
+            if t is not None and yes and isinstance(test.ops[0], (ast.Eq, ast.Is, ast.In)):
+                return {name: self.widen(t)}
+            return {}
+        if isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "isinstance" and \
+                len(test.args) == 2 and isinstance(test.args[0], ast.Name):
+            name = test.args[0].id
+            t = self.f.vars.get(name)
+            kinds = test.args[1].elts if isinstance(test.args[1], ast.Tuple) else [test.args[1]]
+            if t is None or t is ANY:
+                return {}
+            ks = {k.id for k in kinds if isinstance(k, ast.Name)} if all(isinstance(k, ast.Name) for k in kinds) else None
+            if ks is None:
+                return {name: ANY}
+            keep = [x for x in members(t) if (self.is_a(x, ks) is not False) == yes or self.is_a(x, ks) is None]
+            return {name: (keep[0] if len(keep) == 1 else Un(keep)) if keep else ANY}
+        # some other test of the variables in it (`if type(x) is str`, `if hasattr(x, ...)`, `if callable(x)`)
+        if isinstance(test, (ast.Call, ast.Compare)):
+            return {n.id: ANY for n in ast.walk(test) if isinstance(n, ast.Name) and isinstance(self.f.vars.get(n.id), Un)}
+        return {}
+
+    def is_a(self, x, kinds):
+        if isinstance(x, P):
+            return x.name in kinds or x.name == "bool" and "int" in kinds
+        if isinstance(x, (Seq, Map)):
+            return x.kind in kinds or isinstance(x, Map) and "dict" in kinds
+        if isinstance(x, Tup):
+            return "tuple" in kinds
+        if isinstance(x, Inst):
+            return any(c.name in kinds for c in x.cls.mro()) or (None if x.cls.vague() else False)
+        if isinstance(x, (Func, Cls, Bound, Mod)) and kinds <= {*PY, *SAMPLES}:
+            return False
+        return None
+
+    def without(self, t, name):
+        keep = [x for x in members(t) if not (isinstance(x, P) and x.name == name)]
+        return (keep[0] if len(keep) == 1 else Un(keep)) if keep else ANY
+
+    def widen(self, t):
+        return t if isinstance(t, Un) else ANY if t is ANY else t
+
+    def loop(self, body, orelse, first, again, test=None) -> None:
+        """`first` gives the loop variables their values; `test`: the condition of a `while`."""
+        f = self.f
+        start = dict(f.vars)
+        endless = test is not None and truth(test) is True
+        kept = f.breaks, f.continues
+        sure = self.sure
+        self.sure = self.quiet + 1 if self.quiet == 0 else None
+        self.quiet += 1
+        try:
+            f.breaks, f.continues = [], []
+            first()
+            ends = self.way(f.vars, body) if f.alive else []
+            f.vars, f.alive = self.merge([start, *ends, *f.continues]), True
+        finally:
+            self.quiet -= 1
+            self.sure = sure
+        f.breaks, f.continues = [], []
+        before = dict(f.vars)
+        with self.unsure():
+            first()
+            ends = self.way(f.vars, body)
+        done = [before] if endless is False else []
+        done += [*ends, *f.continues] if not endless else []
+        breaks = f.breaks
+        f.breaks, f.continues = kept
+        if done:
+            if test is not None:
+                done = [{**e, **self.narrowed(e, test)} for e in done]
+            self.settle(done)
+            self.block(orelse)
+            done = [f.vars] if f.alive else []
+        self.settle(done + breaks)
+
+    def narrowed(self, env, test) -> dict:
+        kept, self.f.vars = self.f.vars, env
+        out = self.narrow(test, False)
+        self.f.vars = kept
+        return out
+
+    def st_While(self, s):
+        def first():
+            self.ev(s.test)
+            self.f.vars.update(self.narrow(s.test, True))
+        self.loop(s.body, s.orelse, first, None, s.test)
+
+    def st_For(self, s):
+        it = self.ev(s.iter)
+        elem = self.items_of(it, s.iter)
+
+        def first():
+            e = self.items_of(it, s.iter) if elem is not ANY else ANY
+            self.assign(s.target, e, s.iter)
+        self.loop(s.body, s.orelse, first, None)
+
+    st_AsyncFor = st_For
+
+    def st_With(self, s):
+        for i in s.items:
+            t = self.ev(i.context_expr)
+            if i.optional_vars is not None:
+                if isinstance(t, Inst) and t.cls.find("__enter__") is not None:
+                    t = self.method(t, "__enter__", [], i.context_expr)
+                elif not isinstance(t, XI):
+                    t = ANY
+                self.assign(i.optional_vars, t, i.context_expr)
+        self.block(s.body)
+
+    st_AsyncWith = st_With
+
+    def st_Try(self, s):
+        f = self.f
+        names = [None if h.type is None else ast.unparse(h.type) for h in s.handlers]
+        guard = any(n is None or any(x in n for x in CATCHES) for n in names)
+        start = dict(f.vars)
+        self.quiet += guard
+        states = [dict(f.vars)]
+        for st in s.body:
+            if not f.alive:
+                break
+            self.block([st])
+            states.append(dict(f.vars))
+        self.quiet -= guard
+        ends = []
+        if f.alive:
+            self.block(s.orelse)
+            if f.alive:
+                ends.append(f.vars)
+        kept = set(f.maybe)
+        some = self.merge(states)
+        f.maybe = kept | (set(some) - set(start))
+        for h in s.handlers:
+            with self.unsure():
+                ends += self.way(some, h.body, (lambda h=h: self.assign_name(h.name, ANY)) if h.name else None)
+        if s.handlers:
+            self.sure = None
+        if s.finalbody:
+            alive = bool(ends)
+            f.vars, f.alive = self.merge(ends or [some]), True
+            self.block(s.finalbody)
+            f.alive = f.alive and alive
+        else:
+            self.settle(ends)
+
+    st_TryStar = st_Try
+
+    def assign_name(self, name, t):
+        self.store(name, t)
+
+    def st_Match(self, s):
+        self.ev(s.subject)
+        self.sure = None
+        env, ends, all_ = self.f.vars, [], False
+        for c in s.cases:
+            def bind(c=c):
+                for n in ast.walk(c.pattern):
+                    for x in (getattr(n, "name", None), getattr(n, "rest", None)):
+                        if isinstance(x, str):
+                            self.store(x, ANY)
+                if isinstance(s.subject, ast.Name):
+                    self.f.vars[s.subject.id] = ANY
+                if c.guard is not None:
+                    self.ev(c.guard)
+            ends += self.way(env, c.body, bind)
+            all_ = all_ or isinstance(c.pattern, ast.MatchAs) and c.pattern.pattern is None and c.guard is None
+        self.settle(ends + ([] if all_ else [env]))
+
+    def st_Import(self, s):
+        for a in s.names:
+            t = self.module(a.name, s)
+            top = a.name.split(".")[0]
+            if a.asname is None and top != a.name:
+                t = self.module(top, s)
+            self.store(a.asname or top, t)
+
+    def st_ImportFrom(self, s):
+        m = self.module(s.module, s) if s.module and not s.level else ANY
+        for a in s.names:
+            t = ANY
+            if isinstance(m, Mod):
+                if hasattr(m.mod, a.name):
+                    t = wrap(getattr(m.mod, a.name))
+                elif importlib.util.find_spec(f"{m.mod.__name__}.{a.name}") is None if hasattr(m.mod, "__path__") else True:
+                    self.report("E0101", f"module `{s.module}` has no `{a.name}`", s, near(a.name, dir(m.mod)))
+            self.store(a.asname or a.name, t)
+
+    def module(self, name, node):
+        top = name.split(".")[0]
+        if top in self.files:
+            return ANY
+        if top in sys.stdlib_module_names:
+            if not harmless(name):
+                return ANY
+            try:
+                return Mod(importlib.import_module(name))
+            except Exception:
+                return ANY
+        close = near(top, sys.stdlib_module_names, 0.85)
+        try:
+            if close and not self.quiet and top not in self.files and importlib.util.find_spec(top) is None:
+                self.report("E0101", f"there is no module `{top}`", node, close)
+        except (ImportError, ValueError):
+            pass
+        return ANY
+
+    def st_FunctionDef(self, s):
+        f = Func(s, self.f, s.name)
+        pos = [*s.args.posonlyargs, *s.args.args]
+        for a, d in zip(pos[len(pos) - len(s.args.defaults):], s.args.defaults):
+            f.defaults[a.arg] = self.ev(d)
+        for a, d in zip(s.args.kwonlyargs, s.args.kw_defaults):
+            if d is not None:
+                f.defaults[a.arg] = self.ev(d)
+        t = f
+        for d in reversed(s.decorator_list):
+            name = ast.unparse(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
+            if name in ("staticmethod", "classmethod") and isinstance(t, Func):
+                t.how = name[:-6]
+            elif name in ("property", "cached_property") and isinstance(t, Func):
+                t.how = "property"
+            elif name in ("lru_cache", "cache", "wraps", "abstractmethod", "override", "total_ordering", "singledispatch"):
+                pass
+            elif name in ("setter", "getter", "deleter"):
+                return
+            else:
+                dt = self.ev(d)
+                try:
+                    t = self.call(dt, [t], {}, d) if isinstance(dt, Func) else ANY
+                except Wrong:
+                    t = ANY
+        self.store(s.name, t)
+        if self.f.kind != "class":
+            self.know(f)
+
+    st_AsyncFunctionDef = st_FunctionDef
+
+    def know(self, f) -> None:
+        if not any(x.node is f.node for x in self.funcs):
+            self.funcs.append(f)
+
+    def st_ClassDef(self, s):
+        bases = [self.ev(b) for b in s.bases]
+        typed = len(bases) == 1 and isinstance(bases[0], Ext) and getattr(bases[0].obj, "__name__", "") == "NamedTuple"
+        if typed:
+            bases = []
+        plain_ext = [b for b in bases if isinstance(b, Ext) and isinstance(b.obj, type)
+                     and (b.obj is object or issubclass(b.obj, BaseException) or b.obj.__name__ in ("ABC", "Enum", "IntEnum", "Protocol"))]
+        opaque = any(not isinstance(b, Cls) and b not in plain_ext for b in bases) or bool(s.keywords)
+        c = Cls(s.name, [b for b in bases if isinstance(b, (Cls, Ext))], opaque)
+        self.classes.append(c)
+        c.enum = any(isinstance(b, Ext) and b.obj.__name__ in ("Enum", "IntEnum") for b in plain_ext) or \
+            any(isinstance(b, Cls) and b.enum for b in bases)
+        c.error = any(isinstance(b, Ext) and issubclass(b.obj, BaseException) for b in plain_ext) or \
+            any(isinstance(b, Cls) and getattr(b, "error", False) for b in bases)
+        for d in s.decorator_list:
+            name = ast.unparse(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
+            if name == "dataclass":
+                c.fields = [x for b in c.bases if isinstance(b, Cls) and b.fields for x in b.fields]
+            elif name != "total_ordering":
+                c.opaque = True
+        if typed:
+            c.fields = []
+        f = Frame(self.f, "class", self.names_in(s))
+        outer, self.f = self.f, f
+        if s.name in outer.local or True:
+            outer.all.setdefault(s.name, c)
+        try:
+            self.block(s.body)
+        finally:
+            self.f = outer
+        c.attrs = f.vars
+        for x in c.attrs.values():
+            for m in members(x):
+                if isinstance(m, Func) and m.cls is None and m.scope is f:
+                    m.cls = c
+        if c.fields is not None:
+            for x in s.body:
+                if isinstance(x, ast.AnnAssign) and isinstance(x.target, ast.Name) and "ClassVar" not in ast.unparse(x.annotation):
+                    has = x.value is not None
+                    if has and isinstance(x.value, ast.Call) and ast.unparse(x.value.func).endswith("field"):
+                        kws = {k.arg for k in x.value.keywords}
+                        has = bool(kws & {"default", "default_factory"})
+                        if "init" in kws or "kw_only" in kws:
+                            c.opaque = True
+                    if x.value is not None:
+                        c.attrs.pop(x.target.id, None)
+                    c.fields = [y for y in c.fields if y[0] != x.target.id] + [(x.target.id, has)]
+        if typed:
+            c.tup = [k for k, _ in c.fields]
+        self.store(s.name, c)
+        if not c.vague():
+            for x in c.attrs.values():
+                if isinstance(x, Func) and x.cls is c:
+                    self.know(x.bind(Inst(c)) if x.how in (None, "property") else x.bind(c) if x.how == "class" else x)
+
+    # ---- giving a value to something
+    def assign(self, x, t, node) -> None:
+        if isinstance(x, ast.Name):
+            self.store(x.id, t)
+        elif isinstance(x, (ast.Tuple, ast.List)):
+            self.unpack(x.elts, t, node)
+        elif isinstance(x, ast.Starred):
+            self.assign(x.value, self.make(x, Seq, "list", ANY if t is ANY else t), node)
+        elif isinstance(x, ast.Attribute):
+            obj = self.ev(x.value)
+            for m in members(obj):
+                if isinstance(m, Inst):
+                    m.cls.held[x.attr] = self.wider(m.cls.held.get(x.attr), t)
+                elif isinstance(m, Cls):
+                    m.attrs[x.attr] = self.wider(m.attrs.get(x.attr), t)
+                elif isinstance(m, (P, Seq, Map, Tup)) and not isinstance(obj, Un):
+                    self.report("E0101", f"{article(m)} has no attribute `{x.attr}`", x)
+            if obj is ANY:
+                self.escape(t)
+                for c in self.classes:
+                    for d in (c.held, c.attrs):
+                        if x.attr in d and not isinstance(d[x.attr], Func):
+                            d[x.attr] = self.wider(d[x.attr], ANY)
+        elif isinstance(x, ast.Subscript):
+            obj, k = self.ev(x.value), self.ev(x.slice)
+            fails = []
+            for m in members(obj):
+                try:
+                    self.set_item(m, k, t, x)
+                    fails.append(None)
+                except Wrong as e:
+                    fails.append(e)
+            if all(fails):
+                self.wrong(fails[0], x)
+            if obj is ANY:
+                self.escape(t)
+
+    def set_item(self, obj, k, v, node) -> None:
+        if isinstance(obj, Map):
+            self.hashable(k)
+            return self.put_item(obj, k, v)
+        if isinstance(obj, Seq) and obj.kind in ("list", "deque"):
+            if isinstance(node.slice, ast.Slice):
+                for x in members(v):
+                    self.put(obj, x.elem if isinstance(x, Seq) and x.elem is not None else ANY)
+                return
+            self.index(obj, k)
+            return self.put(obj, v)
+        if isinstance(obj, (P, Tup, Seq)):
+            raise Wrong("E0201", f"{article(obj)} cannot be changed in place")
+        if isinstance(obj, Inst) and not obj.cls.vague():
+            if obj.cls.find("__setitem__") is None:
+                raise Wrong("E0201", f"{article(obj)} has no `[...] = ...`")
+            self.method(obj, "__setitem__", [k, v], node)
+
+    def unpack(self, targets, t, node) -> None:
+        star = next((i for i, x in enumerate(targets) if isinstance(x, ast.Starred)), None)
+        fails, gets = [], [None] * len(targets)
+        for m in members(t):
+            if isinstance(m, Inst) and self.tuple_of(m.cls):
+                m = self.as_tuple(m)
+            if isinstance(m, Tup) or isinstance(m, P) and m.name == "str" and isinstance(m.val, str):
+                items = m.items if isinstance(m, Tup) else [STR] * len(m.val)
+                n = len(items)
+                if star is None and n != len(targets) or star is not None and n < len(targets) - 1:
+                    fails.append(Wrong("E0201", f"{len(targets)} names, but {show(m)} has {n} item(s)"))
+                    continue
+                for i, x in enumerate(targets):
+                    if star is None or i < star:
+                        g = items[i]
+                    elif i > star:
+                        g = items[n - len(targets) + i]
+                    else:
+                        g = None
+                        for y in items[star:n - (len(targets) - 1 - star)]:
+                            g = self.join(g, y)
+                    gets[i] = self.join(gets[i], g) if g is not None else gets[i]
+                fails.append(None)
+            else:
+                try:
+                    e = self.item_kind(m, node)
+                    gets = [self.join(g, e) for g in gets]
+                    fails.append(None)
+                except Wrong as e:
+                    fails.append(e)
+        if fails and all(fails):
+            self.wrong(fails[0], node)
+        for x, g in zip(targets, gets):
+            self.assign(x, g if g is not None else ANY, node)
+
+    # ---- iteration
+    def items_of(self, t, node):
+        """What a `for` over this gives."""
+        out, fails = None, []
+        for m in members(t):
+            try:
+                out = self.join(out, self.item_kind(m, node))
+                fails.append(None)
+            except Wrong as e:
+                fails.append(e)
+        if all(fails):
+            return self.wrong(fails[0], node)
+        return out if out is not None else ANY
+
+    def item_kind(self, t, node):
+        if isinstance(t, Inst) and self.tuple_of(t.cls):
+            t = self.as_tuple(t)
+        if isinstance(t, Seq):
+            return t.elem if t.elem is not None else ANY
+        if isinstance(t, Map):
+            return t.key if t.key is not None else ANY
+        if isinstance(t, Tup):
+            out = None
+            for x in t.items:
+                out = self.join(out, self.loosen(x))
+            return out if out is not None else ANY
+        if isinstance(t, P):
+            if t.name == "str":
+                return STR
+            if t.name == "bytes":
+                return INT
+            raise Wrong("E0201", f"{article(t)} cannot be iterated over",
+                        "range(n) counts up to n" if t.name == "int" else None)
+        if isinstance(t, Cls):
+            if t.enum:
+                return Inst(t)
+            if not t.vague():
+                raise Wrong("E0201", f"{show(t)} cannot be iterated over")
+        if isinstance(t, (Func, Bound)):
+            raise Wrong("E0201", f"{show(t)} cannot be iterated over: call it")
+        if isinstance(t, Inst) and not t.cls.vague():
+            if t.cls.find("__iter__") is not None:
+                got = self.method(t, "__iter__", [], node)
+                if isinstance(got, Inst):
+                    return self.method(got, "__next__", [], node) if got.cls.find("__next__") is not None else ANY
+                return self.peek(got)
+            if t.cls.find("__getitem__") is None:
+                raise Wrong("E0201", f"{article(t)} cannot be iterated over")
+        if isinstance(t, XI) and t.cls.__name__ in ("TextIOWrapper", "StringIO"):
+            return STR
+        return ANY
+
+    # ---- expressions
+    def ev(self, e, load=False):
+        self.tick()
+        m = getattr(self, "ex_" + type(e).__name__, None)
+        if m is None:
+            for x in ast.iter_child_nodes(e):
+                if isinstance(x, ast.expr):
+                    self.ev(x)
+            return ANY
+        return m(e)
+
+    def ex_Constant(self, e):
+        v = e.value
+        if v is None:
+            return NONE
+        n = type(v).__name__
+        return P(n, v) if n in SAMPLES else ANY
+
+    def ex_Name(self, e):
+        return self.load(e.id, e)
+
+    def ex_NamedExpr(self, e):
+        t = self.ev(e.value)
+        self.store(e.target.id, t)
+        return t
+
+    def ex_Tuple(self, e):
+        if any(isinstance(x, ast.Starred) for x in e.elts):
+            elem = None
+            for x in e.elts:
+                t = self.ev(x.value) if isinstance(x, ast.Starred) else self.ev(x)
+                elem = self.join(elem, self.items_of(t, x) if isinstance(x, ast.Starred) else t)
+            return self.make(e, Seq, "tuple", elem)
+        return Tup([self.ev(x) for x in e.elts])
+
+    def literal(self, e, kind):
+        out = self.make(e, Seq, kind)
+        for x in e.elts:
+            if isinstance(x, ast.Starred):
+                self.put(out, self.items_of(self.ev(x.value), x))
+            else:
+                t = self.ev(x)
+                if kind == "set":
+                    try:
+                        self.hashable(t)
+                    except Wrong as w:
+                        self.wrong(w, x)
+                self.put(out, t)
+        return out
+
+    def ex_List(self, e):
+        return self.literal(e, "list")
+
+    def ex_Set(self, e):
+        return self.literal(e, "set")
+
+    def ex_Dict(self, e):
+        out = self.make(e, Map, "dict")
+        for k, v in zip(e.keys, e.values):
+            if k is None:
+                t = self.ev(v)
+                for m in members(t):
+                    if isinstance(m, Map) and m.key is not None:
+                        self.put_item(out, m.key, m.val)
+                    elif not isinstance(m, Map):
+                        self.escape(out)
+            else:
+                kt, vt = self.ev(k), self.ev(v)
+                try:
+                    self.hashable(kt)
+                except Wrong as w:
+                    self.wrong(w, k)
+                self.put_item(out, kt, vt)
+        return out
+
+    def hashable(self, t) -> None:
+        bad = [x for x in members(t) if isinstance(x, (Seq, Map)) and x.kind not in ("tuple", "frozenset", "range", "iter")]
+        if bad and len(bad) == len(members(t)):
+            raise Wrong("E0201", f"{article(bad[0])} cannot be a key or an item of a set",
+                        "a tuple can: tuple(xs)" if isinstance(bad[0], Seq) else None)
+
+    def ex_JoinedStr(self, e):
+        for x in e.values:
+            self.ev(x)
+        return STR
+
+    def ex_FormattedValue(self, e):
+        t = self.ev(e.value)
+        spec = e.format_spec
+        if spec is not None:
+            parts = spec.values if isinstance(spec, ast.JoinedStr) else [spec]
+            if all(isinstance(x, ast.Constant) and not LONG.search(x.value) for x in parts) and e.conversion == -1:
+                text = "".join(x.value for x in parts)
+                fails = 0
+                for m in members(t):
+                    try:
+                        if isinstance(m, (Seq, Map)):
+                            format(EMPTY.get(m.kind, []), text)
+                        else:
+                            format(sample(m), text)
+                    except (ValueError, TypeError):
+                        fails += 1
+                    except NoSample:
+                        pass
+                if text and fails == len(members(t)):
+                    self.report("E0201", f"`{{...:{text}}}` cannot format {article(t)}", e.value)
+            else:
+                self.ev(spec)
+        return STR
+
+    def ex_Starred(self, e):
+        return self.ev(e.value)
+
+    def ex_IfExp(self, e):
+        self.ev(e.test)
+        env = dict(self.f.vars)
+        with self.unsure():
+            self.f.vars.update(self.narrow(e.test, True))
+            a = self.ev(e.body)
+            self.f.vars = {**env, **{k: v for k, v in self.f.vars.items() if k not in env}}
+            self.f.vars.update(self.narrow(e.test, False))
+            b = self.ev(e.orelse)
+        self.f.vars = {**env, **{k: v for k, v in self.f.vars.items() if k not in env}}
+        return self.join(a, b)
+
+    def ex_BoolOp(self, e):
+        out, env = None, dict(self.f.vars)
+        for k, x in enumerate(e.values):
+            with self.unsure() if k else contextlib.nullcontext():
+                t = self.ev(x)
+            if isinstance(e.op, ast.Or) and k < len(e.values) - 1:
+                t = self.without(t, "None") if t is not NONE and isinstance(t, Un) else None if t is NONE else t
+            out = self.join(out, t)
+            self.f.vars.update(self.narrow(x, isinstance(e.op, ast.And)))
+        self.f.vars = {**env, **{k: v for k, v in self.f.vars.items() if k not in env}}
+        return out if out is not None else ANY
+
+    def ex_UnaryOp(self, e):
+        t = self.ev(e.operand)
+        if isinstance(e.op, ast.Not):
+            return BOOL
+        op, sign = {ast.USub: (operator.neg, "-"), ast.UAdd: (operator.pos, "+"), ast.Invert: (operator.invert, "~")}[type(e.op)]
+        out, fails = None, 0
+        for m in members(t):
+            if isinstance(m, Inst) and not m.cls.vague() and m.cls.find({"-": "__neg__", "+": "__pos__", "~": "__invert__"}[sign]):
+                out = ANY
+                continue
+            if isinstance(m, P):
+                try:
+                    v = op(sample(m))
+                    out = self.join(out, P(type(v).__name__, v if m.val is not ... else ...))
+                    continue
+                except TypeError:
+                    pass
+            elif isinstance(m, (Seq, Map)) and m.kind == "Counter":
+                out = ANY
+                continue
+            elif not isinstance(m, (Seq, Map, Tup)) and not (isinstance(m, Inst) and not m.cls.vague()):
+                out = ANY
+                continue
+            fails += 1
+        if fails == len(members(t)):
+            return self.wrong(Wrong("E0201", f"`{sign}` is not defined for {show(t)}"), e)
+        return out if out is not None else ANY
+
+    def ex_BinOp(self, e):
+        return self.binop(e.op, self.ev(e.left), self.ev(e.right), e)
+
+    def binop(self, op, l, r, e, aug=False):
+        sign, fn = OPS[type(op)]
+        if l is ANY or r is ANY:
+            if sign == "+" and self.plain_add:
+                for x in (l, r):
+                    if isinstance(x, P) and x.name == "str":
+                        return STR
+                    if isinstance(x, Seq) and x.kind == "list":
+                        return self.make(e, Seq, "list", ANY)
+            return STR if sign == "%" and isinstance(l, P) and l.name == "str" else ANY
+        out, bad, good = None, None, False
+        for a in members(l):
+            for b in members(r):
+                try:
+                    out = self.join(out, self.op1(sign, fn, a, b, e))
+                    good = True
+                except Wrong as w:
+                    bad = bad or w
+        if not good and bad is not None:
+            return self.wrong(bad, e)
+        return out if out is not None else ANY
+
+    def op1(self, sign, fn, a, b, e):
+        def no():
+            fix = None
+            if sign == "+" and isinstance(a, P) and isinstance(b, P) and "str" in (a.name, b.name):
+                fix = "str(x) or an f-string builds text"
+            return Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}", fix)
+        if sign == "%" and isinstance(a, P) and a.name == "str" and isinstance(b, Inst):
+            return STR
+        a, b = (self.as_tuple(x) if isinstance(x, Inst) and self.tuple_of(x.cls) and not x.cls.attrs else x for x in (a, b))
+        if isinstance(a, Inst) or isinstance(b, Inst):
+            for x, y, name in ((a, b, f"__{DUNDER[sign]}__"), (b, a, f"__r{DUNDER[sign]}__"), (a, b, f"__i{DUNDER[sign]}__")):
+                if isinstance(x, Inst):
+                    if x.cls.vague() or x.cls.enum:
+                        return ANY
+                    if x.cls.find(name) is not None:
+                        return self.method(x, name, [y], e)
+            if all(isinstance(x, (Inst, P, Seq, Map, Tup)) for x in (a, b)):
+                raise no()
+            return ANY
+        if sign == "%" and isinstance(a, P) and a.name == "str":
+            if a.val is not ... and not LONG.search(a.val):
+                try:
+                    a.val % sample(b)
+                except (TypeError, ValueError) as ex:
+                    raise Wrong("E0201", f"`%`: {ex}")
+                except (NoSample, KeyError, OverflowError):
+                    pass
+            return STR
+        try:
+            x, y = loose(a), loose(b)
+        except NoSample:
+            for x in (a, b):
+                if isinstance(x, (Func, Bound, Mod)):
+                    raise no()
+            return ANY
+        if isinstance(a, P) and isinstance(b, P) and sign in ("**", "<<", "*") and any(isinstance(v, (int, float)) and abs(v) > 64 for v in (x, y)):
+            x, y = (SAMPLES[v.name] for v in (a, b))
+        try:
+            v = fn(x, y)
+        except TypeError:
+            raise no() from None
+        except (ValueError, ArithmeticError):
+            return P(a.name) if isinstance(a, P) else ANY
+        if type(v) in XSAMPLE or isinstance(v, XSAMPLE_PATH):
+            return self.type_of(v)
+        if isinstance(v, (int, float, str, bytes, complex)):
+            t = self.type_of(v)
+            if sign == "**" and t.name == "int" and not isinstance(y, float):
+                return INT if isinstance(b, P) and isinstance(b.val, int) else ANY
+            return t
+        if isinstance(a, Tup) and isinstance(b, Tup):
+            return Tup(a.items + b.items)
+        kind = type(v).__name__ if type(v).__name__ in EMPTY else None
+        if kind is None:
+            return ANY
+        if isinstance(v, dict):
+            out = self.make(e, Map, kind)
+            for x in (a, b):
+                if isinstance(x, Map) and x.key is not None:
+                    self.put_item(out, x.key, x.val)
+            return out
+        out = self.make(e, Seq, kind)
+        for x in (a, b):
+            if isinstance(x, (Seq, Tup)):
+                t = self.item_kind(x, e) if not isinstance(x, Seq) or x.elem is not None else None
+                if t is not None:
+                    self.put(out, t)
+        return out
+
+    def ex_Compare(self, e):
+        l = self.ev(e.left)
+        out = BOOL
+        for op, right in zip(e.ops, e.comparators):
+            r = self.ev(right)
+            if not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)) and (
+                    self.group(l) == "?" or isinstance(l, Un)) and (self.group(r) == "?" or isinstance(r, Un) or l is ANY):
+                out = ANY                # a tensor compared gives a tensor
+            elif r is ANY and not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)):
+                out = ANY
+            if l is not ANY and r is not ANY:
+                bad, good = None, False
+                for a in members(l):
+                    for b in members(r):
+                        try:
+                            self.cmp1(op, a, b, e)
+                            good = True
+                        except Wrong as w:
+                            bad = bad or w
+                if not good and bad is not None:
+                    self.wrong(bad, e)
+            l = r
+        return out
+
+    def cmp1(self, op, a, b, e) -> None:
+        if type(op) in CMPS:
+            sign, fn, one, two = CMPS[type(op)]
+            if isinstance(a, Inst) or isinstance(b, Inst):
+                for x, y, name in ((a, b, one), (b, a, two)):
+                    if isinstance(x, Inst):
+                        if x.cls.vague() or x.cls.enum or x.cls.fields is not None or x.cls.find(f"__{name}__") is not None \
+                                or x.cls.find("__lt__") is not None or x.cls.find("__gt__") is not None:
+                            if x.cls.find(f"__{name}__") is not None:
+                                self.method(x, f"__{name}__", [y], e)
+                            return
+                if not all(isinstance(x, (Inst, P, Seq, Map, Tup)) for x in (a, b)):
+                    return
+                raise Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}")
+            try:
+                x, y = (sample(a), sample(b)) if isinstance(a, Tup) and isinstance(b, Tup) else (loose(a), loose(b))
+                fn(x, y)
+            except NoSample:
+                for x in (a, b):
+                    if isinstance(x, (Func, Bound, Mod)):
+                        raise Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}") from None
+            except TypeError:
+                raise Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}") from None
+        elif isinstance(op, (ast.In, ast.NotIn)):
+            if isinstance(b, P):
+                if b.name not in ("str", "bytes"):
+                    raise Wrong("E0201", f"`in` needs something that holds values on its right, got {show(b)}")
+                if b.name == "str" and isinstance(a, (P, Seq, Map, Tup)) and not (isinstance(a, P) and a.name == "str"):
+                    raise Wrong("E0201", f"a str never contains {article(a)}")
+            elif isinstance(b, (Func, Bound)):
+                raise Wrong("E0201", f"`in` needs something that holds values on its right, got {show(b)}")
+            elif isinstance(b, Map) or isinstance(b, Seq) and b.kind == "set":
+                self.hashable(a)
+
+    def ex_Lambda(self, e):
+        f = Func(e, self.f, "lambda")
+        pos = [*e.args.posonlyargs, *e.args.args]
+        for a, d in zip(pos[len(pos) - len(e.args.defaults):], e.args.defaults):
+            f.defaults[a.arg] = self.ev(d)
+        return f
+
+    def comp(self, e, do):
+        kept = dict(self.f.vars)
+
+        def run(gens):
+            if not gens:
+                return do()
+            g = gens[0]
+            t = self.items_of(self.ev(g.iter), g.iter)
+            self.assign(g.target, t, g.iter)
+            for c in g.ifs:
+                self.ev(c)
+                self.f.vars.update(self.narrow(c, True))
+            run(gens[1:])
+        with self.unsure():
+            run(e.generators)
+        names = {x.id for g in e.generators for x in ast.walk(g.target) if isinstance(x, ast.Name)}
+        self.f.vars = {k: kept.get(k, v) if k in names or k in kept else v for k, v in self.f.vars.items() if k in kept or k not in names}
+
+    def ex_ListComp(self, e, kind="list"):
+        out = self.make(e, Seq, kind)
+        self.comp(e, lambda: self.put(out, self.ev(e.elt)))
+        return out
+
+    def ex_SetComp(self, e):
+        return self.ex_ListComp(e, "set")
+
+    def ex_GeneratorExp(self, e):
+        return self.ex_ListComp(e, "iter")
+
+    def ex_DictComp(self, e):
+        out = self.make(e, Map, "dict")
+
+        def do():
+            self.put_item(out, self.ev(e.key), self.ev(e.value))
+        self.comp(e, do)
+        return out
+
+    def ex_Await(self, e):
+        self.ev(e.value)
+        return ANY
+
+    def ex_Yield(self, e):
+        t = self.ev(e.value) if e.value is not None else NONE
+        self.f.yields = self.join(self.f.yields, t)
+        return ANY
+
+    def ex_YieldFrom(self, e):
+        t = self.items_of(self.ev(e.value), e.value)
+        self.f.yields = self.join(self.f.yields, t)
+        return ANY
+
+    def ex_Slice(self, e):
+        for x in (e.lower, e.upper, e.step):
+            if x is not None:
+                t = self.ev(x)
+                if t is not ANY and all(isinstance(m, (P, Seq, Map, Tup)) and not (isinstance(m, P) and m.name in ("int", "bool", "None"))
+                                        for m in members(t)):
+                    self.report("E0201", f"a slice needs whole numbers, got {show(t)}", x)
+        return ANY
+
+    def ex_Subscript(self, e):
+        obj, k = self.ev(e.value), self.ev(e.slice)
+        out, fails = None, []
+        for m in members(obj):
+            if isinstance(m, Inst) and self.tuple_of(m.cls):
+                m = self.as_tuple(m)
+            try:
+                out = self.join(out, self.item(m, k, e))
+                fails.append(None)
+            except Wrong as w:
+                fails.append(w)
+        if all(fails):
+            return self.wrong(fails[0], e)
+        return out if out is not None else ANY
+
+    def index(self, obj, k) -> None:
+        if k is not ANY and all(isinstance(m, (P, Seq, Map, Tup)) and not (isinstance(m, P) and m.name in ("int", "bool"))
+                                for m in members(k)):
+            raise Wrong("E0201", f"{article(obj)} is indexed by an int, not {article(k)}")
+
+    def item(self, obj, k, e):
+        cut = isinstance(e.slice, ast.Slice)
+        if isinstance(obj, P):
+            if obj.name not in ("str", "bytes"):
+                raise Wrong("E0201", f"{article(obj)} has no items: `{ast.unparse(e)[:40]}`")
+            if not cut:
+                self.index(obj, k)
+            return STR if obj.name == "str" else ANY
+        if isinstance(obj, Tup):
+            n = len(obj.items)
+            if cut:
+                if all(x is None or isinstance(x, ast.Constant) or isinstance(x, ast.UnaryOp) and isinstance(x.operand, ast.Constant)
+                       for x in (e.slice.lower, e.slice.upper, e.slice.step)):
+                    try:
+                        lo, hi, st = (None if x is None else ast.literal_eval(x) for x in (e.slice.lower, e.slice.upper, e.slice.step))
+                        return Tup(obj.items[lo:hi:st])
+                    except (TypeError, ValueError):
+                        pass
+                return self.make(e, Seq, "tuple", self.item_kind(obj, e))
+            self.index(obj, k)
+            if isinstance(k, P) and isinstance(k.val, int):
+                if not -n <= k.val < n:
+                    raise Wrong("E0301", f"index {k.val} is out of range: {show(obj)} has {n} item(s)")
+                return obj.items[k.val]
+            return self.item_kind(obj, e)
+        if isinstance(obj, Seq):
+            if obj.kind in ("set", "frozenset", "iter", "view"):
+                raise Wrong("E0201", f"{article(obj)} has no order: it cannot be indexed", "list(...) makes a list of it")
+            if cut:
+                return self.make(e, Seq, obj.kind if obj.kind != "deque" else "list", obj.elem)
+            self.index(obj, k)
+            return INT if obj.kind == "range" else obj.elem if obj.elem is not None else ANY
+        if isinstance(obj, Map):
+            if cut:
+                raise Wrong("E0201", "a dict cannot be sliced")
+            self.hashable(k)
+            if obj.kind in ("dict", "OrderedDict") and obj.key is not None and not set(map(self.group, members(k))) & set(
+                    map(self.group, members(obj.key))) and "?" not in {*map(self.group, members(k)), *map(self.group, members(obj.key))}:
+                raise Wrong("E0201", f"the keys of this dict are {show(obj.key)}, never {show(k)}")
+            if obj.kind == "defaultdict" and not cut:
+                obj.key = self.wider(obj.key, k)
+            if obj.kind == "Counter":
+                return INT
+            if obj.kind == "defaultdict" and obj.default is not None:
+                return self.join(obj.val, obj.default)
+            return obj.val if obj.val is not None else ANY
+        if isinstance(obj, (Func, Bound, Mod)):
+            raise Wrong("E0201", f"{show(obj)} has no items: `{ast.unparse(e)[:40]}`",
+                        "call it: f(...)" if not isinstance(obj, Mod) else None)
+        if isinstance(obj, Inst) and not obj.cls.vague():
+            if obj.cls.find("__getitem__") is None:
+                raise Wrong("E0201", f"{article(obj)} has no items: `{ast.unparse(e)[:40]}`")
+            return self.method(obj, "__getitem__", [k], e)
+        return ANY
+
+    def group(self, t):
+        if isinstance(t, P):
+            return "num" if t.name in ("int", "float", "bool", "complex") else t.name
+        return "tuple" if isinstance(t, Tup) else "?"
+
+    # ---- attributes
+    def ex_Attribute(self, e):
+        obj = self.ev(e.value)
+        out, fails = None, []
+        for m in members(obj):
+            try:
+                out = self.join(out, self.attr(m, e.attr, e))
+                fails.append(None)
+            except Wrong as w:
+                fails.append(w)
+        if all(fails):
+            return self.wrong(fails[0], e)
+        return out if out is not None else ANY
+
+    def attr(self, t, name, node):
+        if isinstance(t, (P, Seq, Map, Tup)):
+            py = type(SAMPLES[t.name]) if isinstance(t, P) else tuple if isinstance(t, Tup) else PY[t.kind]
+            if not hasattr(py, name) and not (isinstance(t, Seq) and t.kind == "iter" and hasattr(GENERATOR, name)):
+                raise Wrong("E0101", f"{article(t)} has no `{name}`", near(name, dir(py)))
+            return Bound(t, name)
+        if isinstance(t, Inst):
+            return self.attr_of(t, name, node)
+        if isinstance(t, Cls):
+            got = t.find(name)
+            if got is not None:
+                if t.enum and not isinstance(got, Func):
+                    return Inst(t)
+                if isinstance(got, Func) and got.how == "class":
+                    return got.bind(t)
+                return got
+            if t.vague() or hasattr(type, name) or hasattr(object, name) or name in self.stored or t.error or t.fields is not None:
+                return ANY
+            if t.enum and name.startswith("_") or self.tuple_of(t) or name == "register":
+                return ANY
+            raise Wrong("E0101", f"class `{t.name}` has no `{name}`", near(name, [k for c in t.mro() for k in c.attrs]))
+        if isinstance(t, Mod):
+            if hasattr(t.mod, name):
+                if t.mod is sys and name == "argv":
+                    return Seq("list", STR)
+                return wrap(getattr(t.mod, name))
+            if hasattr(t.mod, "__path__"):
+                return ANY
+            if t.mod.__name__ in SYSTEM and (SOME.match(name) or not near(name, dir(t.mod), 0.85)):
+                return ANY                   # another system may have it
+            raise Wrong("E0101", f"module `{t.mod.__name__}` has no `{name}`", near(name, dir(t.mod)))
+        if isinstance(t, Ext):
+            if isinstance(t.obj, type):
+                if hasattr(t.obj, name):
+                    return wrap(getattr(t.obj, name))
+                if t.obj.__module__ in sys.stdlib_module_names or t.obj.__module__ == "builtins":
+                    raise Wrong("E0101", f"`{t.obj.__name__}` has no `{name}`", near(name, dir(t.obj)))
+            return ANY
+        if isinstance(t, XI):
+            if t.cls in CHECKED and not hasattr(XSAMPLE.get(t.cls, t.cls), name):
+                raise Wrong("E0101", f"{article(t)} has no `{name}`", near(name, dir(t.cls)))
+            if t.cls in XSAMPLE:
+                v = getattr(XSAMPLE[t.cls], name)
+                if not callable(v):
+                    return self.type_of(v, node)
+            return Bound(t, name) if t.cls in CHECKED and callable(getattr(t.cls, name, None)) else ANY
+        if isinstance(t, Sup):
+            for c in t.cls.mro()[1:]:
+                got = c.attrs.get(name)
+                if isinstance(got, Func):
+                    return got.bind(t.me) if got.how != "static" else got
+            if t.cls.vague() or hasattr(object, name) or any(isinstance(b, Ext) for c in t.cls.mro() for b in c.bases):
+                return ANY
+            fix = near(name, [k for c in t.cls.mro()[1:] for k in c.attrs])
+            if fix:
+                raise Wrong("E0101", f"the base classes of `{t.cls.name}` have no `{name}`", fix)
+            return ANY
+        return ANY
+
+    def attr_of(self, t, name, node):
+        c = t.cls
+        got = c.find(name)
+        if any(name in k.attrs and k is not c and c in k.mro() for k in self.classes):
+            return ANY                       # the object may be of a class made from this one
+        if isinstance(got, Func):
+            if got.how == "property":
+                return self.call(got.bind(t), [], {}, node)
+            return got if got.how == "static" else got.bind(c if got.how == "class" else t)
+        if any(isinstance(m, (Func, Ext)) for m in members(got)):
+            return ANY
+        out = got
+        for k in c.mro():
+            if name in k.held:
+                out = self.join(out, k.held[name])
+        if out is not None:
+            return ANY if only_none(out) else out
+        if c.vague() or name in self.stored or hasattr(object, name) or self.tuple_of(c) and hasattr(NT, name):
+            return ANY
+        if c.fields is not None and any(name == k for k, _ in c.fields):
+            return ANY
+        if any(isinstance(b, Ext) and hasattr(b.obj, name) for k in c.mro() for b in k.bases) or c.enum and name in ("name", "value"):
+            return ANY
+        if c.error and name in dir(Exception):
+            return ANY
+        if not c.created:
+            return ANY                       # a part of a class made somewhere else
+        raise Wrong("E0101", f"class `{c.name}` has no `{name}`", near(name, [x for k in c.mro() for x in (*k.attrs, *k.held)]))
+
+    def method(self, t, name, args, node):
+        f = t.cls.find(name)
+        return self.call(f.bind(t), args, {}, node) if isinstance(f, Func) else ANY
+
+    # ---- calls
+    def ex_Call(self, e):
+        fn = self.ev(e.func)
+        args, kw, sure = [], {}, True
+        for a in e.args:
+            if isinstance(a, ast.Starred):
+                t = self.ev(a.value)
+                if isinstance(t, Tup):
+                    args += t.items
+                else:
+                    self.items_of(t, a)
+                    sure = False
+            else:
+                args.append(self.ev(a))
+        for k in e.keywords:
+            t = self.ev(k.value)
+            if k.arg is None:
+                sure = False
+                self.escape(t)
+            else:
+                kw[k.arg] = t
+        if isinstance(e.func, ast.Name) and e.func.id == "super" and isinstance(fn, Ext) and not args and self.f.cls is not None:
+            return Sup(self.f.cls, self.f.me or ANY)
+        out, fails = None, []
+        for m in members(fn):
+            try:
+                if not sure and not isinstance(m, (P, Seq, Map, Tup)):
+                    for t in (*args, *kw.values()):
+                        self.escape(t)
+                    out = self.join(out, self.vague_call(m, e))
+                else:
+                    out = self.join(out, self.call(m, args, kw, e))
+                fails.append(None)
+            except Wrong as w:
+                fails.append(w)
+        if all(fails):
+            return self.wrong(fails[0], e)
+        return out if out is not None else ANY
+
+    def vague_call(self, f, e):
+        """A call with `*args`: which arguments it passes is not known."""
+        if isinstance(f, Func):
+            a = f.node.args
+            self.escape_all(self.call_func(f, [ANY] * (len(a.posonlyargs) + len(a.args) - (f.me is not None)), {}, e, free=True))
+        return ANY if not isinstance(f, Cls) else Inst(f) if not f.vague() else ANY
+
+    def escape_all(self, t):
+        self.escape(t)
+
+    def call(self, f, args, kw, e):
+        if f is ANY or f is None:
+            for t in (*args, *kw.values()):
+                self.unknown(t)
+            return ANY
+        if isinstance(f, Func):
+            return self.call_func(f, args, kw, e)
+        if isinstance(f, Cls):
+            return self.create(f, args, kw, e)
+        if isinstance(f, Bound):
+            return self.builtin_method(f.obj, f.name, args, kw, e)
+        if isinstance(f, Ext):
+            return self.call_ext(f.obj, args, kw, e)
+        if isinstance(f, Inst) and (f.cls.vague() or f.cls.find("__call__") is not None):
+            return self.method(f, "__call__", args, e) if not kw else ANY
+        if isinstance(f, (XI, Sup)):
+            return ANY
+        raise Wrong("E0201", f"{article(f)} cannot be called", None)
+
+    def unknown(self, t) -> None:
+        """A value goes where this program is not followed."""
+        self.escape(t)
+        for m in members(t):
+            if isinstance(m, Func):
+                self.try_call(m, None)
+            elif isinstance(m, Inst):
+                for c in m.cls.mro():
+                    for k in c.held:
+                        c.held[k] = self.wider(c.held[k], ANY)
+
+    def try_call(self, f, args):
+        """What a function gives when somebody else calls it; nothing is reported about the call itself."""
+        if isinstance(f, Func):
+            a = f.node.args
+            n = len(a.posonlyargs) + len(a.args) - (f.me is not None)
+            if args is None or len(args) != n:
+                args = [ANY] * n
+            try:
+                return self.call_func(f, args, {}, f.node, free=True)
+            except Wrong:
+                return ANY
+        if f is ANY or f is None:
+            return ANY
+        if args is None:
+            return ANY
+        try:
+            return self.call(f, args, {}, None)
+        except Wrong as w:
+            raise w
+
+    def call_func(self, f, args, kw, e, free=False):
+        a = f.node.args
+        pos = [x.arg for x in (*a.posonlyargs, *a.args)]
+        only = [x.arg for x in a.kwonlyargs]
+        args = list(args) if f.me is None or f.how == "static" else [f.me, *args]
+        what = f"`{f.name}`"
+        mine = int(f.me is not None and f.how != "static")
+        if not free:
+            if len(args) > len(pos) and a.vararg is None:
+                raise Wrong("E0202", f"{what} takes {len(pos) - mine} argument(s), got {len(args) - mine}")
+            given = set(pos[:len(args)])
+            for k in kw:
+                if k not in pos + only and a.kwarg is None:
+                    raise Wrong("E0202", f"{what} has no parameter `{k}`", near(k, pos + only))
+                if k in given:
+                    raise Wrong("E0202", f"{what} gets `{k}` twice")
+            missing = [x for x in pos[mine:] + only if x not in given and x not in kw and x not in f.defaults]
+            if missing:
+                raise Wrong("E0202", f"{what} needs `{missing[0]}`")
+        env = dict(zip(pos, args))
+        for x in pos + only:
+            if x not in env:
+                env[x] = ANY if free else kw.get(x, f.defaults.get(x, ANY))
+        for x in env:
+            env[x] = self.loosen(env[x])
+        if a.vararg:
+            elem = None
+            for t in args[len(pos):]:
+                elem = self.join(elem, t)
+            env[a.vararg.arg] = Seq("tuple", ANY if free else elem)
+        if a.kwarg:
+            env[a.kwarg.arg] = Map("dict", STR, ANY)
+        return self.follow(f, env, pos)
+
+    def follow(self, f, env, pos):
+        loud = self.can()
+        key = (id(f.node), id(f.scope), loud, *(self.key(env[x]) if not isinstance(env[x], (Seq, Map)) or x in pos else show(env[x])
+                                                 for x in env))
+        if key in self.active or self.depth > 30:
+            return ANY
+        done = self.memo.get(key)
+        if done is not None and done[0] == self.epoch:
+            self.gone = done[2]
+            return done[1]
+        if not self.quiet:
+            self.seen.add(id(f.node))
+        node = f.node
+        if id(node) not in self.locals_of:
+            self.locals_of[id(node)] = self.names_in(node) if not isinstance(node, ast.Lambda) else frozenset()
+        fr = Frame(f.scope, "function", self.locals_of[id(node)] | set(env))
+        fr.vars, fr.all = dict(env), dict(env)
+        fr.cls = f.cls
+        fr.me = f.me
+        outer, self.f = self.f, fr
+        sure, gone = self.sure, False
+        if self.can():
+            self.sure = self.quiet
+        self.active[key] = True
+        self.depth += 1
+        try:
+            if isinstance(node, ast.Lambda):
+                out = self.ev(node.body)
+            else:
+                self.block(node.body)
+                gen = has_yield(node)
+                if gen:
+                    out = self.make(node, Seq, "iter", fr.yields)
+                else:
+                    out = fr.returns if not fr.alive else self.join(fr.returns, NONE)
+                    if bare(node) or self.implicit and gives(node.body):
+                        out = ANY
+                    if out is None:
+                        out, gone = ANY, True        # it never returns
+                if isinstance(node, ast.AsyncFunctionDef):
+                    out = ANY
+        finally:
+            self.f = outer
+            self.depth -= 1
+            self.sure = sure
+            del self.active[key]
+        self.memo[key] = (self.epoch, out, gone)
+        self.gone = gone
+        return out
+
+    def create(self, c, args, kw, e):
+        c.created = True
+        if c.vague():
+            for t in (*args, *kw.values()):
+                self.escape(t)
+            return Inst(c)
+        if c.enum:
+            return Inst(c)
+        init = c.find("__init__")
+        me = Inst(c)
+        if isinstance(init, Func):
+            try:
+                self.call_func(init.bind(me), args, kw, e)
+            except Wrong as w:
+                w.msg = w.msg.replace("`__init__`", f"`{c.name}`")
+                raise
+        elif any(k.fields is not None for k in c.mro()):
+            fields = next(k.fields for k in c.mro() if k.fields is not None)
+            names = [k for k, _ in fields]
+            if len(args) > len(names):
+                raise Wrong("E0202", f"`{c.name}` takes {len(names)} argument(s), got {len(args)}")
+            for k in kw:
+                if k not in names:
+                    raise Wrong("E0202", f"`{c.name}` has no field `{k}`", near(k, names))
+            got = {**dict(zip(names, args)), **kw}
+            for k, has in fields:
+                if k not in got and not has:
+                    raise Wrong("E0202", f"`{c.name}` needs `{k}`")
+                c.held[k] = self.wider(c.held.get(k), got.get(k, ANY))
+            post = c.find("__post_init__")
+            if isinstance(post, Func):
+                self.call_func(post.bind(me), [], {}, e)
+        elif c.find("__new__") is None and (args or kw) and not c.error:
+            raise Wrong("E0202", f"`{c.name}` takes no arguments, got {len(args) + len(kw)}")
+        return me
+
+    def builtin_method(self, t, name, args, kw, e):
+        kind = t.name if isinstance(t, P) else "tuple" if isinstance(t, Tup) else getattr(t, "kind", None)
+        for f in (*args, *kw.values()):
+            for m in members(f):
+                if isinstance(m, Func) and name != "sort":
+                    self.try_call(m, None)
+        if isinstance(t, P):
+            return self.text_method(t, name, args, kw, e)
+        lim = METHOD_ARGS.get(kind, {}).get(name)
+        if lim is not None and not kw and not lim[0] <= len(args) <= lim[1]:
+            n = f"{lim[0]}" if lim[0] == lim[1] else f"{lim[0]} to {lim[1]}"
+            raise Wrong("E0202", f"`.{name}()` of a {kind} takes {n} argument(s), got {len(args)}")
+        if isinstance(t, Tup):
+            return INT if name in ("index", "count") else ANY
+        if isinstance(t, Seq):
+            return self.seq_method(t, kind, name, args, kw, e)
+        if isinstance(t, Map):
+            return self.map_method(t, kind, name, args, kw, e)
+        if isinstance(t, XI) and t.cls.__name__ in ("TextIOWrapper", "StringIO"):
+            if name in ("read", "readline", "getvalue"):
+                return STR
+            if name == "readlines":
+                return self.make(e, Seq, "list", STR)
+            if name == "write" and len(args) == 1 and args[0] is not ANY and not any(
+                    not isinstance(m, (P, Seq, Map, Tup)) or isinstance(m, P) and m.name == "str" for m in members(args[0])):
+                raise Wrong("E0201", f"`.write()` needs a str, got {show(args[0])}", "str(x) or an f-string")
+        if isinstance(t, XI) and t.cls is re.Pattern:
+            got = {"sub": STR, "match": self.maybe_match(), "search": self.maybe_match(), "fullmatch": self.maybe_match()}.get(name)
+            return got or (self.make(e, Seq, "iter", XI(re.Match)) if name == "finditer" else ANY)
+        if isinstance(t, XI) and t.cls is re.Match:
+            return INT if name in ("start", "end") else ANY
+        if isinstance(t, XI) and t.cls in XSAMPLE:
+            if isinstance(XSAMPLE[t.cls], XSAMPLE_PATH):
+                return {"read_text": STR, "exists": BOOL, "is_file": BOOL, "is_dir": BOOL, "mkdir": NONE, "with_suffix": t,
+                        "joinpath": t, "with_name": t, "resolve": t, "open": XI(io_class()) if not args and not kw else ANY}.get(name, ANY)
+            return self.by_sample(getattr(XSAMPLE[t.cls], name), f".{name}", args, kw, e)
+        for x in args:
+            self.escape(x)
+        return ANY
+
+    def maybe_match(self):
+        return Un((NONE, XI(re.Match)))
+
+    def seq_method(self, t, kind, name, args, kw, e):
+        if name in ("append", "add", "appendleft"):
+            if kind == "set":
+                self.hashable(args[0])
+            self.put(t, args[0])
+            return NONE
+        if name in ("extend", "extendleft", "update"):
+            for a in args:
+                self.put(t, self.items_of(a, e))
+            return NONE
+        if name == "insert":
+            self.put(t, args[1])
+            return NONE
+        if name in ("pop", "popleft"):
+            if kind == "list" and args:
+                self.index(t, args[0])
+            return t.elem if t.elem is not None else ANY
+        if name == "sort":
+            if args:
+                raise Wrong("E0202", "`.sort()` takes `key=` and `reverse=` by name")
+            self.by_key(kw.get("key"), t.elem)
+            if "key" not in kw:
+                self.ordered(t.elem)
+            return NONE
+        if name in ("index", "count"):
+            return INT
+        if name in ("copy", "union", "intersection", "difference", "symmetric_difference"):
+            out = self.make(e, Seq, kind, t.elem)
+            if name in ("union", "symmetric_difference"):
+                for a in args:
+                    self.put(out, self.items_of(a, e))
+            return out
+        if name in ("remove", "reverse", "clear", "discard", "rotate", "difference_update", "intersection_update"):
+            return NONE
+        if name in ("issubset", "issuperset", "isdisjoint"):
+            return BOOL
+        return ANY
+
+    def map_method(self, t, kind, name, args, kw, e):
+        if name in ("get", "setdefault", "pop", "__getitem__") and args:
+            self.hashable(args[0])
+        val = t.val if t.val is not None else ANY
+        if name == "get":
+            if t.val is None:
+                return ANY
+            return self.join(t.val, args[1] if len(args) > 1 else NONE)
+        if name == "setdefault":
+            d = args[1] if len(args) > 1 else NONE
+            self.put_item(t, args[0], d)
+            return t.val
+        if name == "pop":
+            return val if len(args) < 2 or t.val is None else self.join(t.val, args[1])
+        if name == "items":
+            out = self.make(e, Seq, "view")
+            if t.key is not None:
+                self.put(out, Tup((t.key, t.val)))
+            return out
+        if name in ("keys", "elements"):
+            return self.make(e, Seq, "view" if name == "keys" else "iter", t.key)
+        if name == "values":
+            return self.make(e, Seq, "view", t.val)
+        if name == "popitem":
+            return Tup((t.key or ANY, val))
+        if name == "most_common":
+            return self.make(e, Seq, "list", Tup((t.key or ANY, INT)))
+        if name == "copy":
+            return self.make(e, Map, kind, t.key, t.val) if t.key is not None else self.make(e, Map, kind)
+        if name in ("update", "subtract"):
+            for a in args:
+                for m in members(a):
+                    if isinstance(m, Map):
+                        if m.key is not None:
+                            self.put_item(t, m.key, m.val)
+                    elif kind == "Counter":
+                        self.put_item(t, self.items_of(m, e), INT)
+                    else:
+                        self.escape(t)
+            for k, v in kw.items():
+                self.put_item(t, STR, v)
+            return NONE
+        if name in ("clear", "move_to_end"):
+            return NONE
+        return ANY
+
+    def text_method(self, t, name, args, kw, e):
+        if name == "join" and t.name == "str" and len(args) == 1 and not kw:
+            fails = []
+            for m in members(args[0]):
+                try:
+                    elem = self.item_kind(m, e)
+                    bad = [x for x in members(elem) if isinstance(x, (P, Seq, Map, Tup, Inst)) and not (
+                        isinstance(x, P) and x.name == "str")]
+                    if len(bad) == len(members(elem)) or any(isinstance(x, P) and x.name in ("int", "float") for x in bad):
+                        raise Wrong("E0201", f"`.join()` needs strs, got {show(m)}", "str(x) for x in ...")
+                    fails.append(None)
+                except Wrong as w:
+                    fails.append(w)
+            if all(fails):
+                raise fails[0]
+            return STR
+        if name in ("format", "format_map"):
+            if name == "format" and t.name == "str" and isinstance(t.val, str):
+                try:
+                    t.val.format(*[Anything()] * len(args), **{k: Anything() for k in kw})
+                except IndexError:
+                    raise Wrong("E0202", f"`.format()` got {len(args)} value(s), too few for {t.val!r}") from None
+                except KeyError as ex:
+                    raise Wrong("E0202", f"`.format()` needs `{ex.args[0]}=`") from None
+                except Exception:
+                    pass
+            return STR
+        out, bad, known = None, None, False
+        try:
+            lists = [[sample(m) for m in members(a)] for a in args]
+            if any(len(x) > 1 for x in lists):
+                raise NoSample
+            given = {k: sample(v) for k, v in kw.items()}
+            known = True
+        except NoSample:
+            pass
+        if known:
+            base = sample(t)
+            if t.val is ...:
+                base = {"str": "a", "bytes": b"a"}.get(t.name, base)
+            try:
+                got = getattr(base, name)(*[x[0] for x in lists], **given)
+                out = self.type_of(got, e)
+            except TypeError as ex:
+                bad = str(ex)
+            except Exception:
+                out = None
+        if bad is not None:
+            what = "E0202" if "argument" in bad and ("takes" in bad or "expected" in bad and "at " in bad) else "E0201"
+            raise Wrong(what, f"`{show(t)}.{name}(...)`: {bad}")
+        if t.name == "str":
+            if name in ("split", "rsplit", "splitlines"):
+                return self.make(e, Seq, "list", STR)
+            if name in ("partition", "rpartition"):
+                return Tup((STR, STR, STR))
+            return STR_GIVES.get(name, ANY)
+        return out if out is not None else ANY
+
+    def by_key(self, f, elem):
+        """`key=f` of sorted, max, min."""
+        if f is None or f is NONE:
+            return ANY
+        elem = elem if elem is not None else ANY
+        out = None
+        for m in members(f):
+            out = self.join(out, self.try_call(m, [elem]) if isinstance(m, Func) else ANY)
+        self.ordered(out)
+        return out
+
+    def ordered(self, t) -> None:
+        """Can these be sorted?"""
+        if t is None or t is ANY:
+            return
+        if isinstance(t, Un):
+            t = self.without(t, "None")      # [None] * n, filled later
+            if t is ANY:
+                return
+        kinds = {self.group(m) for m in members(t)}
+        if len(kinds) > 1 and "?" not in kinds or kinds == {"None"}:
+            raise Wrong("E0201", f"{show(t)} cannot be put in order")
+        if all(isinstance(m, Map) for m in members(t)):
+            raise Wrong("E0201", "dicts cannot be put in order", "key=lambda d: d[...]")
+        if all(isinstance(m, Inst) and not m.cls.vague() and not m.cls.enum and m.cls.fields is None and m.cls.find("__lt__") is None
+               and m.cls.find("__gt__") is None for m in members(t)):
+            raise Wrong("E0201", f"objects of {members(t)[0].cls.name} cannot be put in order", "key=lambda x: x....")
+
+    # ---- functions of Python's own
+    def call_ext(self, obj, args, kw, e):
+        name = getattr(obj, "__name__", "")
+        own = getattr(builtins, name, None) is obj
+        try:
+            inspect.signature(obj).bind(*args, **kw)
+        except TypeError as ex:
+            if obj not in (dict, Exception) and not (isinstance(obj, type) and issubclass(obj, BaseException)):
+                raise Wrong("E0202", f"`{name}`: {ex}") from None
+        except ValueError:
+            pass
+        if own:
+            m = getattr(self, "bi_" + name, None)
+            if m is not None:
+                return m(args, kw, e)
+            if isinstance(obj, type) and issubclass(obj, BaseException):
+                return ANY
+        if name in ("ord", "chr", "abs", "round", "divmod", "hex", "bin", "oct", "pow") and own or getattr(obj, "__module__", "") in PURE_MODULES:
+            return self.by_sample(obj, name, args, kw, e)
+        mod = getattr(obj, "__module__", "") or ""
+        m = getattr(self, f"lib_{mod.lstrip('_').replace('.', '_')}_{name}", None)
+        if m is not None:
+            return m(args, kw, e)
+        got = self.from_lib(obj, f"{'random' if type(getattr(obj, '__self__', None)).__name__ == 'Random' else PLACES.get(mod, mod)}.{name}", args, e)
+        if got is not None:
+            return got
+        for t in (*args, *kw.values()):
+            self.unknown(t)
+        if isinstance(obj, type):
+            if obj in XSAMPLE and obj is not XSAMPLE_PATH:
+                self.by_sample(obj, name, args, kw, e)
+            return XI(obj) if obj in CHECKED else ANY
+        s = getattr(obj, "__self__", None)            # datetime.strptime
+        if isinstance(s, type) and s in CHECKED and name in ("strptime", "now", "today", "fromisoformat", "fromtimestamp"):
+            return XI(s)
+        return ANY
+
+    def from_lib(self, obj, name, args, e):
+        if name in ("sys.exit", "os._exit") or obj in (exit, quit) if inspect.isbuiltin(obj) or name.startswith("_sitebuiltins") else False:
+            self.gone = True
+            return ANY
+        if name in ("random.choice", "random.sample", "random.choices") and args:
+            elem = self.filled(args[0], e)
+            return (elem or ANY) if name == "random.choice" else self.make(e, Seq, "list", elem)
+        if name == "re.findall" and args:
+            p = args[0].val if isinstance(args[0], P) else None
+            try:
+                n = re.compile(p).groups if isinstance(p, str) else None
+            except Exception:
+                n = None
+            return self.make(e, Seq, "list", ANY if n is None else STR if n < 2 else Tup([STR] * n))
+        if name == "re.finditer":
+            return self.make(e, Seq, "iter", XI(re.Match))
+        if name == "re.compile":
+            return XI(re.Pattern)
+        if name == "re.sub" and len(args) > 2 and not (isinstance(args[2], P) and args[2].name in ("str", "int", "float")):
+            return None                      # bytes give bytes
+        gives, _, takes = LIB.get(name, "").partition(" ")
+        if not gives:
+            return None
+        for c, t in zip(takes, args):
+            if c != ".":
+                self.numbers(name.replace("path.", "os.path."), [t], ("str", "bytes") if c == "s" else ("int", "float", "bool"),
+                             "text" if c == "s" else "numbers")
+        if gives == "match":
+            return self.maybe_match()
+        if gives.startswith("list"):
+            return self.make(e, Seq, "list", ANY if gives == "list?" else STR)
+        return P(gives) if gives != "?" else ANY
+
+    def by_sample(self, obj, name, args, kw, e):
+        out, bad, good = None, None, False
+        if (name.startswith(".") or obj in XSAMPLE) and any(isinstance(m, P) and m.name == "str" and m.val is ...
+                                                             for t in (*args, *kw.values()) for m in members(t)):
+            return ANY                       # what the text says matters: rounding=...
+        combos = [[]]
+        for a in args:
+            combos = [c + [m] for c in combos for m in members(a)]
+            if len(combos) > 16:
+                return ANY
+        for c in combos:
+            if any(isinstance(m, Inst) for m in c):
+                return ANY
+            try:
+                vals = [loose(m) for m in c]
+                if any(isinstance(v, (int, float)) and abs(v) > 1000 for v in vals):
+                    vals = [SAMPLES[m.name] if isinstance(m, P) else v for m, v in zip(c, vals)]
+                got = obj(*vals, **{k: sample(v) for k, v in kw.items()})
+                t = self.type_of(got, e)
+                out = self.join(out, t)
+                good = True
+            except TypeError as ex:
+                bad = str(ex)
+            except NoSample:
+                return ANY
+            except Exception:
+                return ANY
+        if not good and bad is not None:
+            raise Wrong("E0201", f"`{name}(...)`: {bad}")
+        return out if out is not None else ANY
+
+    def bi_print(self, args, kw, e):
+        return NONE
+
+    def bi_len(self, args, kw, e):
+        if args[0] is not ANY and not any(isinstance(t, Inst) and self.tuple_of(t.cls) for t in members(args[0])):
+            fine = False
+            for t in members(args[0]):
+                if isinstance(t, P) and t.name not in ("str", "bytes") or isinstance(t, Seq) and t.kind == "iter" \
+                        or isinstance(t, (Func, Bound)) or isinstance(t, Inst) and not t.cls.vague() and t.cls.find("__len__") is None:
+                    continue
+                fine = True
+            if not fine:
+                raise Wrong("E0201", f"`len` needs something that holds values, got {show(args[0])}")
+        return INT
+
+    def numbers(self, name, args, kinds, what):
+        for t in args:
+            if t is not ANY and all(isinstance(m, (P, Seq, Map, Tup)) and not (isinstance(m, P) and m.name in kinds) for m in members(t)):
+                raise Wrong("E0201", f"`{name}` needs {what}, got {show(t)}",
+                            "int(x)" if what == "whole numbers" and not isinstance(t, (Seq, Map, Tup)) else None)
+
+    def bi_range(self, args, kw, e):
+        if not 1 <= len(args) <= 3:
+            raise Wrong("E0202", f"`range` takes 1 to 3 arguments, got {len(args)}")
+        self.numbers("range", args, ("int", "bool"), "whole numbers")
+        return self.make(e, Seq, "range", INT)
+
+    def bi_int(self, args, kw, e):
+        if args:
+            self.numbers("int", args[:1], ("int", "float", "str", "bool", "bytes"), "a number or text")
+            self.numbers("int", args[1:], ("int", "bool"), "whole numbers")
+            if len(args) == 2:
+                self.numbers("int", args[:1], ("str", "bytes"), "text when it gets a base")
+        return INT
+
+    def bi_float(self, args, kw, e):
+        self.numbers("float", args, ("int", "float", "str", "bool"), "a number or text")
+        return FLOAT
+
+    def bi_str(self, args, kw, e):
+        return STR
+
+    bi_repr = bi_input = bi_ascii = bi_str
+
+    def bi_bool(self, args, kw, e):
+        return BOOL
+
+    bi_isinstance = bi_callable = bi_hasattr = bi_issubclass = bi_bool
+
+    def bi_any(self, args, kw, e):
+        self.items_of(args[0], e)
+        return BOOL
+
+    bi_all = bi_any
+
+    def bi_id(self, args, kw, e):
+        return INT
+
+    bi_hash = bi_id
+
+    def build(self, kind, args, e):
+        return self.make(e, Seq, kind, *([self.filled(args[0], e)] if args else []))
+
+    def filled(self, t, e):
+        """The items of `t`, None while it has none."""
+        if isinstance(t, (Seq, Map)) and (t.elem if isinstance(t, Seq) else t.key) is None:
+            return None
+        return self.items_of(t, e) if not isinstance(t, P) or t.name in ("str", "bytes") else self.item_kind(t, e)
+
+    def bi_list(self, args, kw, e):
+        return self.build("list", args, e)
+
+    def bi_set(self, args, kw, e):
+        return self.build("set", args, e)
+
+    def bi_frozenset(self, args, kw, e):
+        return self.build("frozenset", args, e)
+
+    def bi_tuple(self, args, kw, e):
+        if args and isinstance(args[0], Tup):
+            return args[0]
+        return self.build("tuple", args, e)
+
+    def bi_sorted(self, args, kw, e):
+        elem = self.filled(args[0], e)
+        if "key" in kw:
+            self.by_key(kw["key"], elem)
+        else:
+            self.ordered(elem)
+        return self.make(e, Seq, "list", elem)
+
+    def bi_reversed(self, args, kw, e):
+        if isinstance(args[0], Seq) and args[0].kind in ("set", "iter"):
+            raise Wrong("E0201", f"{article(args[0])} has no order: it cannot be reversed")
+        return self.build("iter", args, e)
+
+    def bi_iter(self, args, kw, e):
+        return self.build("iter", args[:1], e) if len(args) == 1 else ANY
+
+    def bi_next(self, args, kw, e):
+        t = args[0]
+        if isinstance(t, Seq) and t.kind == "iter":
+            if len(args) > 1:
+                return ANY if t.elem is None else self.join(t.elem, args[1])
+            return t.elem if t.elem is not None else ANY
+        if isinstance(t, (P, Tup, Map)) or isinstance(t, Seq):
+            raise Wrong("E0201", f"`next` needs an iterator, got {show(t)}", "next(iter(x))")
+        return ANY
+
+    def bi_enumerate(self, args, kw, e):
+        self.numbers("enumerate", args[1:], ("int", "bool"), "whole numbers")
+        elem = self.filled(args[0], e)
+        return self.make(e, Seq, "iter", *([Tup((INT, elem))] if elem is not None else []))
+
+    def bi_zip(self, args, kw, e):
+        elems = [self.filled(a, e) for a in args]
+        return self.make(e, Seq, "iter", *([Tup(elems)] if elems and None not in elems else []))
+
+    def bi_map(self, args, kw, e):
+        if len(args) < 2:
+            return ANY
+        elems = [self.filled(a, e) for a in args[1:]]
+        if None in elems:
+            return self.make(e, Seq, "iter")
+        out = None
+        for m in members(args[0]):
+            out = self.join(out, self.call(m, elems, {}, e) if isinstance(m, (Func, Cls)) else self.by_ext(m, elems, e))
+        return self.make(e, Seq, "iter", out)
+
+    def by_ext(self, f, args, e):
+        if isinstance(f, Ext) and f.obj in (int, float, str, len, abs, bool, ord, chr):
+            return self.call_ext(f.obj, args, {}, e)
+        return ANY
+
+    def bi_filter(self, args, kw, e):
+        elem = self.filled(args[1], e) if len(args) > 1 else ANY
+        if elem is not None and args:
+            for m in members(args[0]):
+                if isinstance(m, Func):
+                    self.call(m, [elem], {}, e)
+        return self.make(e, Seq, "iter", elem)
+
+    def bi_sum(self, args, kw, e):
+        start = args[1] if len(args) > 1 else kw.get("start")
+        elem = self.filled(args[0], e)
+        if elem is None or elem is ANY:
+            return ANY
+        if start is None:
+            bad = [x for x in members(elem) if isinstance(x, (P, Seq, Map, Tup)) and not (
+                isinstance(x, P) and x.name in ("int", "float", "bool", "complex"))]
+            if len(bad) == len(members(elem)) or any(isinstance(x, P) and x.name == "str" for x in bad):
+                raise Wrong("E0201", f"`sum` needs numbers, got {show(args[0])}",
+                            '"".join(xs) joins strs' if isinstance(elem, P) and elem.name == "str" else None)
+            if not all(isinstance(x, P) for x in members(elem)):
+                return ANY
+            return INT if isinstance(elem, P) and elem.name == "bool" else self.loosen(elem)
+        self.binop(ast.Add(), start, elem, e)
+        return start if isinstance(start, P) and start.name == "float" else ANY
+
+    def extreme(self, name, args, kw, e):
+        if not args:
+            raise Wrong("E0202", f"`{name}` needs something to compare")
+        if len(args) == 1:
+            elem = self.filled(args[0], e)
+        else:
+            elem = None
+            for a in args:
+                elem = self.join(elem, self.loosen(a))
+        if elem is None:
+            return ANY
+        if "key" in kw:
+            self.by_key(kw["key"], elem)
+        else:
+            self.ordered(elem)
+        return self.join(elem, kw["default"]) if "default" in kw else elem
+
+    def bi_max(self, args, kw, e):
+        return self.extreme("max", args, kw, e)
+
+    def bi_min(self, args, kw, e):
+        return self.extreme("min", args, kw, e)
+
+    def bi_dict(self, args, kw, e):
+        out = self.make(e, Map, "dict")
+        for k, v in kw.items():
+            self.put_item(out, P("str", k), v)
+        for a in args[:1]:
+            for m in members(a):
+                if isinstance(m, Map):
+                    if m.key is not None:
+                        self.put_item(out, m.key, m.val)
+                else:
+                    elem = self.filled(m, e)
+                    if isinstance(elem, Tup) and len(elem.items) == 2:
+                        self.put_item(out, *elem.items)
+                    elif elem is not None:
+                        self.escape(out)
+        return out
+
+    def bi_open(self, args, kw, e):
+        if args:
+            self.numbers("open", args[:1], ("str", "bytes", "int"), "a path")
+        for k in ("encoding", "mode", "newline"):
+            t = kw.get(k)
+            if isinstance(t, (P, Seq, Map, Tup)) and not (isinstance(t, P) and t.name in ("str", "None")):
+                raise Wrong("E0201", f"`{k}=` of `open` must be a str, got {show(t)}")
+        mode = args[1] if len(args) > 1 else kw.get("mode")
+        if mode is None or isinstance(mode, P) and isinstance(mode.val, str) and "b" not in mode.val:
+            import io
+            return XI(io.TextIOWrapper)
+        return ANY
+
+    def bi_getattr(self, args, kw, e):
+        return ANY
+
+    bi_type = bi_vars = bi_object = bi_memoryview = bi_bytes = bi_bytearray = bi_complex = bi_slice = bi_getattr
+
+    def lib_collections_namedtuple(self, args, kw, e):
+        if kw or len(args) != 2 or not isinstance(e, ast.Call) or not isinstance(e.args[0], ast.Constant):
+            return ANY
+        try:
+            name, names = ast.literal_eval(e.args[0]), ast.literal_eval(e.args[1])
+            collections.namedtuple(name, names)
+        except ValueError as ex:
+            if not str(ex).startswith("malformed"):
+                raise Wrong("E0201", f"`namedtuple`: {ex}") from None
+            return ANY
+        except Exception:
+            return ANY
+        if id(e) not in self.made:
+            c = self.made[id(e)] = Cls(name, [], False)
+            self.classes.append(c)
+            c.tup = names.replace(",", " ").split() if isinstance(names, str) else list(names)
+            c.fields = [(k, False) for k in c.tup]
+        return self.made[id(e)]
+
+    def tuple_of(self, c):
+        """The names of the items of a namedtuple."""
+        return next((k.tup for k in c.mro() if k.tup is not None), None)
+
+    def as_tuple(self, t):
+        names = self.tuple_of(t.cls)
+        held = [next((k.held[n] for k in t.cls.mro() if n in k.held), ANY) for n in names]
+        return Tup(held)
+
+    def lib_collections_defaultdict(self, args, kw, e):
+        out = self.make(e, Map, "defaultdict")
+        f = args[0] if args else None
+        try:
+            if isinstance(f, Func):
+                d = self.call_func(f, [], {}, e)
+            elif isinstance(f, Ext) and f.obj in (int, float, str, bool):
+                d = P(f.obj.__name__)
+            elif isinstance(f, Ext) and f.obj in (list, set):
+                d = self.make((e, "default"), Seq, f.obj.__name__) if False else self.default(e, Seq, f.obj.__name__)
+            elif isinstance(f, Ext) and f.obj is dict:
+                d = self.default(e, Map, "dict")
+            else:
+                d = ANY
+                if isinstance(f, P) and f.name != "None" or isinstance(f, (Seq, Map, Tup)):
+                    raise Wrong("E0201", f"`defaultdict` needs a function that makes a value, got {show(f)}", "defaultdict(list), defaultdict(int)")
+        except Wrong:
+            raise
+        out.default = d
+        if out.val is None:
+            out.val = d
+        return out
+
+    def default(self, e, cls, kind):
+        key = (id(e), "default", kind)
+        if key not in self.made:
+            self.made[key] = cls(kind)
+        return self.made[key]
+
+    def lib_collections_Counter(self, args, kw, e):
+        out = self.make(e, Map, "Counter")
+        if args:
+            for m in members(args[0]):
+                elem = self.filled(m, e)
+                if elem is not None:
+                    self.put_item(out, elem, INT)
+        return out
+
+    def lib_collections_OrderedDict(self, args, kw, e):
+        out = self.bi_dict(args, kw, e)
+        o = self.make(e, Map, "OrderedDict")
+        if out.key is not None:
+            self.put_item(o, out.key, out.val)
+        return o
+
+    def lib_collections_deque(self, args, kw, e):
+        return self.build("deque", args[:1], e)
+
+    def lib_heapq_heappush(self, args, kw, e):
+        if len(args) == 2:
+            self.put(args[0], args[1])
+        return NONE
+
+    def lib_heapq_heappop(self, args, kw, e):
+        return self.filled(args[0], e) or ANY
+
+    def lib_heapq_heapify(self, args, kw, e):
+        return NONE
+
+    def lib_copy_deepcopy(self, args, kw, e):
+        return args[0] if args else ANY
+
+    lib_copy_copy = lib_copy_deepcopy
+
+    def lib_functools_reduce(self, args, kw, e):
+        return ANY
+
+    def lib_functools_wraps(self, args, kw, e):
+        return ANY
+
+    def lib_csv_reader(self, args, kw, e):
+        return self.make(e, Seq, "iter", self.make((e,)[0], Seq, "list", STR))
+
+    def lib_csv_DictReader(self, args, kw, e):
+        return ANY
+
+    def lib_itertools_combinations(self, args, kw, e):
+        if len(args) == 2:
+            elem = self.filled(args[0], e)
+            self.numbers("combinations", args[1:], ("int", "bool"), "a whole number")
+            return self.make(e, Seq, "iter", *([self.make(e, Seq, "tuple", elem)] if elem is not None else []))
+        return ANY
+
+
+def only_none(t) -> bool:
+    return isinstance(t, P) and t.name == "None"
+
+
+def truth(test):
+    return bool(test.value) if isinstance(test, ast.Constant) else None
+
+
+def gives(body) -> bool:
+    """Is the last line, of some way through it, the value of a function?"""
+    s = body[-1] if body else None
+    return isinstance(s, ast.Expr) and not (isinstance(s.value, ast.Constant) and len(body) == 1) or \
+        isinstance(s, ast.If) and (gives(s.body) or gives(s.orelse))
+
+
+def bare(node) -> bool:
+    """def f(self): ... -- a method that another class defines."""
+    return any(ast.unparse(d).endswith("abstractmethod") for d in node.decorator_list) or all(
+        isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is not None for s in node.body)
+
+
+NT = collections.namedtuple("NT", "")
+
+
+def has_yield(node) -> bool:
+    todo = list(node.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            todo += ast.iter_child_nodes(n)
+    return False
+
+
+def harmless(name) -> bool:
+    """Can this module of the standard library be loaded to look at it? Not if loading it does something
+    (antigravity opens a browser), nor if a file of the same name would be loaded in its place."""
+    import os
+    top = name.split(".")[0]
+    if top in ("antigravity", "this", "idlelib", "turtle", "turtledemo", "tkinter", "test", "ensurepip", "venv") or "__main__" in name:
+        return False
+    try:
+        spec = importlib.util.find_spec(top)
+    except (ImportError, ValueError):
+        return False
+    if spec is None:
+        return False
+    if spec.origin in ("built-in", "frozen"):
+        return True
+    home = [os.path.dirname(os.path.realpath(os.__file__)), os.path.dirname(os.path.realpath(sys.base_prefix + "/DLLs/x"))]
+    at = os.path.realpath(spec.origin or "")
+    return any(at.startswith(h + os.sep) for h in home) and "site-packages" not in at
+
+
+def near(name, known, how=0.7) -> str | None:
+    import difflib
+    got = difflib.get_close_matches(name, [k for k in known if k != name], 1, how)
+    return f"did you mean `{got[0]}`?" if got else None
+
+
+def article(t) -> str:
+    s = show(t)
+    if s == "None" or s.startswith(("the ", "`")):
+        return s
+    return ("an " if s[:1] in "aeiou" else "a ") + s
+
+
+def wrap(v):
+    if inspect.ismodule(v):
+        return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names else ANY
+    if type(v) in (bool, int, float, str, bytes) or v is None:
+        return P(type(v).__name__, v) if v is not None else NONE
+    return Ext(v) if callable(v) else ANY
