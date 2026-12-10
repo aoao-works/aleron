@@ -126,24 +126,90 @@ def names(tree, table, given=frozenset()) -> list:
         for s in t.get_symbols():
             if (t is table or s.is_declared_global()) and (s.is_assigned() or s.is_imported() or s.is_namespace()):
                 known.add(s.get_name())
+    only, loose = comprehended(tree)
+    known -= only - set(dir(builtins)) - _OWN - given
     unknown = set()
     for t in tables:
         for s in t.get_symbols():
-            if s.is_referenced() and s.get_name() not in known and (t is table or s.is_global()):
+            if s.is_referenced() and s.get_name() not in known and (s.get_name() not in only if t is table else s.is_global()):
                 unknown.add(s.get_name())
     out, told = [], set()
     uses = sorted((n for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)),
                   key=lambda n: (n.lineno, n.col_offset))
     defined = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
     for n in uses:
-        if n.id in unknown - told and not local(tree, n):
+        if n.id in unknown - told and not local(tree, n) and (n.id not in only or scopes(tree, n)):
             told.add(n.id)
             out.append(Diag("E0101", f"unknown name `{n.id}`", n.lineno, n.col_offset + 1,
                             fix=suggest(n.id, (known | defined) - set(dir(builtins)) - {n.id})))
+    for n in loose:
+        if n.id not in known | told:
+            told.add(n.id)
+            out.append(Diag("E0101", f"unknown name `{n.id}`", n.lineno, n.col_offset + 1, fix=suggest(n.id, known - set(dir(builtins)))))
     for t in tables:
         if t.get_type() == "function" or str(t.get_type()).lower().endswith("function"):
             out += unused(tree, t)
     return out
+
+
+def comprehended(tree) -> tuple:
+    """The module's names that only a comprehension has, and the uses of such a name outside of it: the symbol table
+    of Python 3.12 and later counts them as variables of the function that the comprehension is in."""
+    loose: list = []
+
+    def look(scope, around):
+        real, own, loads = set(), set(), []
+        a = getattr(scope, "args", None)
+        for x in (*a.args, *a.posonlyargs, *a.kwonlyargs, a.vararg, a.kwarg) if a else ():
+            if x:
+                real.add(x.arg)
+        inner = []
+
+        def visit(n, inside):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                real.add(n.name)
+                for x in n.decorator_list:
+                    visit(x, inside)
+                if isinstance(n, ast.ClassDef):
+                    for x in n.body:
+                        (inner.append(x) if isinstance(x, ast.FunctionDef) else None)
+                else:
+                    inner.append(n)
+                return
+            if isinstance(n, ast.Lambda):
+                return
+            if isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                visit(n.generators[0].iter, inside)
+                mine = {x.id for g in n.generators for x in trees.walk(g.target) if isinstance(x, ast.Name)}
+                own.update(mine)
+                for x in [*(g.iter for g in n.generators[1:]), *(x for g in n.generators for x in g.ifs),
+                          *([n.key, n.value] if isinstance(n, ast.DictComp) else [n.elt])]:
+                    visit(x, inside | mine)
+                return
+            if isinstance(n, ast.Name):
+                if isinstance(n.ctx, ast.Load):
+                    if n.id not in inside:
+                        loads.append(n)
+                else:
+                    real.add(n.id)
+                return
+            for x in getattr(n, "names", ()) if isinstance(n, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)) else ():
+                real.add(x if isinstance(x, str) else (x.asname or x.name).split(".")[0])
+            for f in ("name", "rest"):
+                if isinstance(getattr(n, f, None), str):
+                    real.add(getattr(n, f))
+            for x in ast.iter_child_nodes(n):
+                visit(x, inside)
+
+        for s in scope.body:
+            visit(s, frozenset())
+        only = own - real
+        loose.extend(n for n in loads if n.id in only and n.id not in around)
+        for f in inner:
+            look(f, around | (real if scope is not tree else set()))
+        return only
+
+    return look(tree, frozenset()), sorted(loose, key=lambda n: (n.lineno, n.col_offset))
 
 
 def scopes(tree, n):
@@ -265,7 +331,8 @@ def mismatch(a: ast.arguments, skip: int, call: ast.Call) -> str | None:
 def attributes(tree) -> list:
     """`self.x` in a class without a base, when nothing in the file gives an object an `x`."""
     out = []
-    stored = {n.attr for n in trees.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
+    added = {id(n.target) for n in trees.walk(tree) if isinstance(n, ast.AugAssign)}        # `self.n += 1` needs one
+    stored = {n.attr for n in trees.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load) and id(n) not in added}
     if any(isinstance(n, ast.Name) and n.id in ("setattr", "getattr") or
            isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__") for n in trees.walk(tree)):
         return out
@@ -273,7 +340,7 @@ def attributes(tree) -> list:
         own = stored | {m.name for m in trees.walk(c) if isinstance(m, (ast.FunctionDef, ast.ClassDef))} | {
             x.id for x in trees.walk(c) if isinstance(x, ast.Name) and not isinstance(x.ctx, ast.Load)}
         for n in trees.walk(c):
-            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name) \
+            if isinstance(n, ast.Attribute) and (isinstance(n.ctx, ast.Load) or id(n) in added) and isinstance(n.value, ast.Name) \
                     and n.value.id == "self" and n.attr not in own and not n.attr.startswith("__"):
                 out.append(Diag("E0101", f"class `{c.name}` has no `{n.attr}`", n.lineno, n.col_offset + 1,
                                 fix=suggest(n.attr, own)))

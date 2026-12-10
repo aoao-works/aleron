@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from aleron import plain
 from aleron.compiler import analyze
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -885,3 +886,42 @@ def test_told_before_it_runs(src, code):
 def test_names_of_their_own():
     src = "struct P: x: Int\ndef f(xs):\n    for b in xs:\n        row = [row for row in b]\n    print(row, P(1).x)\nf([[1], [2, 3]])\n"
     assert analyze(src, "x.ale").ok
+
+
+EARLY = """
+def f(xs):
+    for seg in xs:
+        s = seg + s
+    while i < 3:
+        i = 2
+    return s
+f([1])
+"""
+LEAK = "def f(rows):\n    for open in rows:\n        print(ch)\n    return [ch for ch in rows]\nf('ab')\n"
+UNSET = "class A:\n    def go(self):\n        self.n += 1\nA().go()\n"
+ODD = """
+import json
+def f(v):
+    if isinstance(dict, v):
+        v[0].append()
+    return v[1].split(0)
+f(json.loads("[]"))
+s = {"hits": 0}
+s["misses"] += 1
+"""
+
+
+@pytest.mark.parametrize("src, want", [(EARLY, [4, 5]), (LEAK, [3]), (UNSET, [3]), (ODD, [4, 5, 6, 9])])
+def test_more_mistakes(src, want):
+    assert sorted({d.line for d in plain.check(src, None, imports_all=True) if d.severity == "error"}) == want
+
+
+@pytest.mark.parametrize("src", [
+    "def f(xs):\n    for x in xs:\n        if x > 2:\n            t = t + 1\n        else:\n            t = 0\n    return t\nprint(f([1, 3]))\n",
+    "x = [ch for ch in 'ab']\ny = {ch: 1 for ch in x}\nprint(x, y, [i for i in range(3)], sum(i for i in y.values()))\n",
+    "def f():\n    def g(): return h()\n    def h(): return 2\n    return g()\nprint(f())\n",
+    "class A:\n    n = 0\n    def go(self):\n        self.n += 1\nA().go()\n",
+    "def f(v, t):\n    return isinstance(v, t)\nprint(f(1, int), isinstance(int, type))\n",
+])
+def test_no_mistakes(src):
+    assert not [d for d in plain.check(src, None, imports_all=True) if d.severity == "error"]

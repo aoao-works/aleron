@@ -384,7 +384,8 @@ def written(k) -> bool:
 
 def only_read(tree) -> set:
     """The texts that this program has only as keys it reads: d["x"], with no "x" anywhere else."""
-    keys = [n.slice for n in trees.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load)]
+    added = {id(n.target) for n in trees.walk(tree) if isinstance(n, ast.AugAssign)}
+    keys = [n.slice for n in trees.walk(tree) if isinstance(n, ast.Subscript) and (isinstance(n.ctx, ast.Load) or id(n) in added)]
     read = {id(k): k.value for k in keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
     other = {w for n in trees.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in read
              for w in (n.value, *n.value.replace(",", " ").split())}
@@ -451,6 +452,10 @@ class Walker:
                                      x.split(".")[0] not in sys.stdlib_module_names
                                      for x in ([n.module or "?"] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]))
                                  for n in nodes)
+        self.stdlib = not any(isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+            x.split(".")[0] not in sys.stdlib_module_names
+            for x in ([n.module or "?"] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names])) for n in nodes)
+        self.named = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | self.stored
         self.global_names = {x for n in nodes if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
         self.late = {n.name for n in nodes if isinstance(n, ast.ExceptHandler) and n.name} | {
             x.id for n in nodes if isinstance(n, ast.Delete) for x in n.targets if isinstance(x, ast.Name)}
@@ -2123,6 +2128,8 @@ class Walker:
                 kw[k.arg] = t
         if isinstance(e.func, ast.Name) and e.func.id == "super" and isinstance(fn, Ext) and not args and self.f.cls is not None:
             return Sup(self.f.cls, self.f.me or ANY)
+        if sure and (w := self.odd(e, fn, args)):
+            return self.wrong(w, e)
         out, fails = None, []
         for m in members(fn):
             try:
@@ -2138,6 +2145,20 @@ class Walker:
         if all(fails):
             return self.wrong(fails[0], e)
         return out if out is not None else ANY
+
+    def odd(self, e, fn, args):
+        """A call that fails whatever its values are, though what they are is not known."""
+        name, first = getattr(e.func, "attr", ""), e.args[0] if e.args else None
+        if fn is ANY and name and self.stdlib and name not in self.named:
+            if name in ("append", "extend", "appendleft", "insert", "startswith", "endswith", "setdefault") and not e.args and not e.keywords:
+                return Wrong("E0202", f"`.{name}()` needs an argument")
+            if name in ("split", "rsplit", "strip", "lstrip", "rstrip", "startswith", "endswith", "partition", "rpartition") and isinstance(
+                    first, ast.Constant) and type(first.value) in (int, float):
+                return Wrong("E0201", f"`.{name}({first.value})`: the argument should be a text")
+        if isinstance(fn, Ext) and fn.obj is isinstance and len(args) == 2 and isinstance(args[0], Ext) and args[0].obj in (
+                int, str, float, bool, list, dict, tuple, set) and isinstance(e.args[1], ast.Name) and args[1] is ANY:
+            return Wrong("E0202", f"`{ast.unparse(e)}`: first the value, then the type", f"isinstance({e.args[1].id}, {e.args[0].id})")
+        return None
 
     def vague_call(self, f, e):
         """A call with `*args`: which arguments it passes is not known."""

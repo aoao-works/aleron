@@ -26,8 +26,112 @@ def find(tree) -> list:
         if isinstance(last, ast.Raise) or isinstance(last, ast.Expr) and called(last.value) in ENDS:
             ends.add(f.name)
     out = []
+    dynamic = any(isinstance(n, ast.Name) and n.id in ("exec", "globals", "locals", "vars", "NameError", "UnboundLocalError") or
+                  isinstance(n, ast.ImportFrom) and n.names[0].name == "*" for n in trees.walk(tree))
+    shared = {x for n in trees.walk(tree) if isinstance(n, ast.Global) for x in n.names}
     for scope in [tree, *funcs]:
-        out += Scope(scope, ends).out
+        mine = Scope(scope, ends).out
+        if not dynamic:
+            mine += [d for d in early(scope, shared if scope is tree else set()) if d.line not in {m.line for m in mine}]
+        out += mine
+    return out
+
+
+def early(scope, skip) -> list:
+    """Names that are read before anything gives them a value: all that does comes after, in the same block."""
+    skip = set(skip)
+    a = getattr(scope, "args", None)
+    for x in (*a.args, *a.posonlyargs, *a.kwonlyargs, a.vararg, a.kwarg) if a else ():
+        if x:
+            skip.add(x.arg)
+    first, last = {}, {}
+
+    def bind(name, n):
+        at = (n.lineno, n.col_offset)
+        first[name], last[name] = min(first.get(name, at), at), max(last.get(name, at), at)
+
+    todo = list(scope.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, DEFS):
+            bind(n.name, n)
+            todo += n.decorator_list
+            continue
+        if isinstance(n, ast.Lambda):
+            continue
+        if isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            for x in trees.walk(n):
+                if isinstance(x, ast.NamedExpr):
+                    skip.add(x.target.id)
+            continue
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            bind(n.id, n)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for x in n.names:
+                bind((x.asname or x.name).split(".")[0], n)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            skip.update(n.names)
+        else:
+            for f in ("name", "rest"):
+                if isinstance(getattr(n, f, None), str):
+                    skip.add(getattr(n, f))
+        todo += ast.iter_child_nodes(n)
+    out: list = []
+
+    def reads(e):
+        """What is read in any case."""
+        if isinstance(e, ast.Name):
+            if isinstance(e.ctx, ast.Load):
+                yield e
+        elif isinstance(e, ast.Lambda):
+            return
+        elif isinstance(e, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            yield from reads(e.generators[0].iter)
+        elif isinstance(e, ast.IfExp):
+            yield from reads(e.test)
+        elif isinstance(e, ast.BoolOp):
+            yield from reads(e.values[0])
+        elif isinstance(e, ast.Compare):
+            yield from reads(e.left)
+            yield from reads(e.comparators[0])
+        else:
+            for x in ast.iter_child_nodes(e):
+                yield from reads(x)
+
+    def block(stmts):
+        end = (stmts[-1].end_lineno or 0, stmts[-1].end_col_offset or 0)
+        for s in stmts:
+            if isinstance(s, (*DEFS, ast.Try, getattr(ast, "TryStar", ast.Try), ast.Match)):
+                if not isinstance(s, DEFS):
+                    for f in ("body", "orelse", "finalbody"):
+                        if getattr(s, f, None):
+                            block(getattr(s, f))
+                    for h in (*getattr(s, "handlers", ()), *getattr(s, "cases", ())):
+                        block(h.body)
+                continue
+            if isinstance(s, (ast.If, ast.While)):
+                got = [s.test]
+            elif isinstance(s, (ast.For, ast.AsyncFor)):
+                got = [s.iter]
+            elif isinstance(s, (ast.With, ast.AsyncWith)):
+                got = [s.items[0].context_expr]
+            elif isinstance(s, ast.AugAssign):
+                got = [s.value, *([ast.copy_location(ast.Name(s.target.id, ast.Load()), s.target)] if isinstance(s.target, ast.Name) else [s.target])]
+            elif isinstance(s, (ast.Delete, ast.Global, ast.Nonlocal)):
+                got = []
+            else:
+                got = [s]
+            for e in got:
+                for n in reads(e):
+                    if n.id in first and n.id not in skip and first[n.id] >= (s.lineno, s.col_offset) and last[n.id] <= end:
+                        skip.add(n.id)
+                        out.append(Diag("E0101", f"`{n.id}` has no value yet", n.lineno, n.col_offset + 1,
+                                        fix="give it a value before"))
+            for f in ("body", "orelse"):
+                if isinstance(getattr(s, f, None), list) and getattr(s, f):
+                    block(getattr(s, f))
+
+    block(scope.body)
     return out
 
 
