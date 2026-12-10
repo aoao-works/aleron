@@ -1,0 +1,27 @@
+{
+ "model": "haiku",
+ "prompt": "four tasks in one session; Aleron general: `Language: Aleron, which is Python 3 (standard library): write plain Python and save it as .ale` (no guide); Aleron ML: `... Learn them only from guide ml`",
+ "note": "sheet, poker, changes and trains were made after the language used here (held out); afterwards %-formatting and the sizes of stacked lists, which cost the Aleron sessions retries, were fixed",
+ "sessions": {
+  "py/general": {
+   "tasks": "sheet poker changes trains",
+   "tokens": 66285,
+   "first_submissions_passed": 4
+  },
+  "ale/general": {
+   "tasks": "sheet poker changes trains",
+   "tokens": 81921,
+   "first_submissions_passed": 4
+  },
+  "py/ml": {
+   "tasks": "tabular full vit attn",
+   "tokens": 54996,
+   "first_submissions_passed": 4
+  },
+  "ale/ml": {
+   "tasks": "tabular full vit attn",
+   "tokens": 61269,
+   "first_submissions_passed": 4
+  }
+ }
+}

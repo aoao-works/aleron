@@ -1,0 +1,40 @@
+model Enc = Linear(20 -> 32) |> relu |> Linear(32 -> 8)
+model Dec = Linear(8 -> 32) |> relu |> Linear(32 -> 20)
+model AE:
+    enc: Enc
+    dec: Dec
+    def forward(self, x): self.dec(self.enc(x))
+model Head = Linear(8 -> 4)
+
+u = read_csv("unlabeled.csv", cols=20, header=True)?
+mu, sd = mean(u, dim=0), std(u, dim=0) + 1e-6
+xu = (u - mu) / sd
+m = AE(seed=0)
+opt = adam(m, lr=0.005)
+for e in range(15):
+    for xb in batches(xu, size=100, seed=e):
+        step(opt, mse(m(xb), xb))
+print("recon={item(mse(m(xu), xu)):.4f}")
+
+def load(path, m, mu, sd):
+    d = read_csv(path, cols=21, header=True)?
+    ok((m.enc((d[:, :20] - mu) / sd), cast(d[:, 20], i64)))
+
+z, y = load("train.csv", m, mu, sd)?
+zv, yv = load("val.csv", m, mu, sd)?
+zt, yt = load("test.csv", m, mu, sd)?
+h = Head(seed=1)
+hopt = adam(h, lr=0.01)
+best, best_epoch, best_h, bad = -1.0, -1, copy(h), 0
+for e in range(60):
+    for zb, yb in batches((z, y), size=20, seed=e):
+        step(hopt, cross_entropy(h(zb), yb))
+    acc = accuracy(h(zv), yv)
+    if acc > best:
+        best, best_epoch, best_h, bad = acc, e, copy(h), 0
+    else:
+        bad += 1
+        if bad >= 5: break
+print("best_epoch={best_epoch}")
+print("best_val_acc={best:.4f}")
+print("test_acc={accuracy(best_h(zt), yt):.4f}")

@@ -1,0 +1,32 @@
+toks = read_file("deps.txt")?.split()
+names = []
+deps = {}
+cur = ""
+for t in toks:
+    if t.endswith(":"):
+        cur = t[:-1]
+        names = names + [cur]
+        deps[cur] = []
+    else:
+        deps[cur] = deps[cur] + [t]
+names = sorted(names)
+
+order = []
+for k in range(len(names)):
+    nxt = ""
+    for n in names:
+        if nxt == "" and not (n in order) and all(d in order for d in deps[n]):
+            nxt = n
+    if nxt != "":
+        order = order + [nxt]
+
+stuck = [n for n in names if not (n in order)]
+
+depth = {}
+for n in order:
+    depth[n] = 1 + max([0] + [depth[d] for d in deps[n]])
+top = max([0] + [depth[n] for n in order])
+
+print("order: " + " ".join(order))
+print("stuck: " + " ".join(stuck))
+print(f"depth: {top}")

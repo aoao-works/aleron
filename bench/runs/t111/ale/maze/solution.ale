@@ -1,0 +1,79 @@
+text = read_file("maze.txt")?
+rows = text.splitlines()
+H = len(rows)
+W = len(rows[0])
+N = H * W
+
+cells = []
+for r in rows:
+    for ch in r:
+        cells.append(ch)
+
+start = -1
+goal = -1
+for i in range(N):
+    if cells[i] == "S":
+        start = i
+    if cells[i] == "E":
+        goal = i
+
+cost_of = {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "S": 0, "E": 0}
+INF = 1000000000
+dist = []
+done = []
+for i in range(N):
+    dist.append(INF)
+    done.append(False)
+dist[start] = 0
+
+for step in range(N):
+    best = -1
+    best_d = INF
+    for i in range(N):
+        if (not done[i]) and dist[i] < best_d:
+            best_d = dist[i]
+            best = i
+    if best == -1:
+        break
+    done[best] = True
+    r = best // W
+    c = best % W
+    cands = []
+    if r > 0:
+        cands.append(best - W)
+    if r < H - 1:
+        cands.append(best + W)
+    if c > 0:
+        cands.append(best - 1)
+    if c < W - 1:
+        cands.append(best + 1)
+    for j in cands:
+        ch = cells[j]
+        if ch != "#":
+            nd = best_d + cost_of[ch]
+            if nd < dist[j]:
+                dist[j] = nd
+
+reachable = 0
+for i in range(N):
+    if dist[i] < INF:
+        reachable += 1
+
+print(f"size: {H}x{W}")
+if dist[goal] >= INF:
+    print("cost: none")
+else:
+    print(f"cost: {dist[goal]}")
+print(f"reachable: {reachable}")
+
+best_row = 0
+best_walls = -1
+for r in range(H):
+    n = 0
+    for c in range(W):
+        if cells[r * W + c] == "#":
+            n += 1
+    if n > best_walls:
+        best_walls = n
+        best_row = r
+print(f"walls: {best_walls} in row {best_row}")

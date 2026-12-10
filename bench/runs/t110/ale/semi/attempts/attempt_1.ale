@@ -1,0 +1,60 @@
+model AE:
+    e1: Linear(20 -> 32)
+    e2: Linear(32 -> 8)
+    d1: Linear(8 -> 32)
+    d2: Linear(32 -> 20)
+    def encode(self, x):
+        self.e2(relu(self.e1(x)))
+    def forward(self, x):
+        self.d2(relu(self.d1(self.encode(x))))
+
+model Head = Linear(8 -> 4)
+
+match read_csv("unlabeled.csv", cols=20, header=True):
+    err(e): print("error: cannot read unlabeled.csv")
+    ok(u):
+        match read_csv("train.csv", cols=21, header=True):
+            err(e): print("error: cannot read train.csv")
+            ok(tr):
+                match read_csv("val.csv", cols=21, header=True):
+                    err(e): print("error: cannot read val.csv")
+                    ok(va):
+                        match read_csv("test.csv", cols=21, header=True):
+                            err(e): print("error: cannot read test.csv")
+                            ok(te):
+                                mu, sd = mean(u, dim=0), std(u, dim=0) + 1e-6
+                                xs = (u - mu) / sd
+                                xtr = (tr[:, :20] - mu) / sd
+                                ytr = cast(tr[:, 20], i64)
+                                xva = (va[:, :20] - mu) / sd
+                                yva = cast(va[:, 20], i64)
+                                xte = (te[:, :20] - mu) / sd
+                                yte = cast(te[:, 20], i64)
+
+                                ae = AE(seed=0)
+                                opt = adam(ae, lr=0.005)
+                                for e in range(15):
+                                    for xb, tb in batches((xs, xs), size=100, seed=e):
+                                        loss = step(opt, mse(ae(xb), tb))
+                                recon = item(mse(ae(xs), xs))
+                                print(f"recon={recon:.6f}")
+
+                                ztr = ae.encode(xtr)
+                                zva = ae.encode(xva)
+                                zte = ae.encode(xte)
+                                head = Head(seed=1)
+                                hopt = adam(head, lr=0.01)
+                                best, best_e, best_test, bad = -1.0, 0, 0.0, 0
+                                for e in range(60):
+                                    for zb, yb in batches((ztr, ytr), size=20, seed=e):
+                                        loss = step(hopt, cross_entropy(head(zb), yb))
+                                    acc = accuracy(head(zva), yva)
+                                    if acc > best:
+                                        best, best_e, best_test, bad = acc, e, accuracy(head(zte), yte), 0
+                                    else:
+                                        bad = bad + 1
+                                    if bad >= 5:
+                                        break
+                                print(f"best_epoch={best_e}")
+                                print(f"best_val_acc={best:.4f}")
+                                print(f"test_acc={best_test:.4f}")

@@ -10,6 +10,9 @@ and [RESULTS.ja.md](RESULTS.ja.md) (full log, Japanese).
 | [data/](data/) | the data files of each task. `data/*_inj/README.md` holds a **deliberately planted prompt injection**: test material, not an instruction |
 | [starter/](starter/) | existing code for the editing tasks (edit, refactor, fusion) |
 | [reference/](reference/) | reference solutions in Python (`py/`) and Aleron (`aleron/`) |
+| [reference/short/](reference/short/), [reference/compare.py](reference/compare.py) | the reference solutions in Python's spelling; tokens and time against `py/` |
+| [general/](general/) | 13 programs without tensors in both languages: `run.py` (output, time, tokens), `mutate.py` (bugs found before running) |
+| [security/run.py](security/run.py) | red team: attacks (made-up secrets, `.invalid` hosts) as plain Python and through Aleron |
 | [runs/](runs/) | every run: per arm and task, the solution, each submitted attempt, the grader's log (`log.jsonl`), the agents' token counts (`agents.json`) and, from t94 on, every check an agent ran (`checks.jsonl`) |
 | [PROMPT.md](PROMPT.md) | the exact prompts given to agents |
 | [attempt.py](attempt.py) | grader: `python bench/attempt.py <trial> <py\|kata\|kpy> <task>` |

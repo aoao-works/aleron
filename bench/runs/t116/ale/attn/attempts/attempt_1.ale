@@ -1,0 +1,30 @@
+def fwd(net, t):
+    n = t.shape[0]
+    T = t.shape[1]
+    h = net.emb(t)
+    qq = transpose(reshape(net.q(h), [n, T, 4, 8]), 1, 2)
+    kk = transpose(reshape(net.k(h), [n, T, 4, 8]), 1, 2)
+    vv = transpose(reshape(net.v(h), [n, T, 4, 8]), 1, 2)
+    w = softmax(qq @ transpose(kk, 2, 3) / sqrt(8.0), dim=-1)
+    c = reshape(transpose(w @ vv, 1, 2), [n, T, 32])
+    z = net.ln(h + net.o(c))
+    return net.head(mean(z, dim=1)), w
+
+model AttnNet:
+    emb: Embedding(30 -> 32)
+    q, k, v, o: Linear(32 -> 32)
+    ln: LayerNorm(32)
+    head: Linear(32 -> 3)
+    def forward(self, t):
+        return fwd(self, t)[0]
+
+X = randint([256, 10], 0, 30, seed=0)
+teacher = AttnNet(seed=1)
+y = argmax(teacher(X), dim=1)
+student = AttnNet(seed=2)
+opt = adam(student, lr=0.01)
+for s in range(300):
+    step(opt, cross_entropy(student(X), y))
+_out, w = fwd(student, X)
+print(f"attn_shape=[{w.shape[0]}, {w.shape[1]}, {w.shape[2]}, {w.shape[3]}]")
+print(f"acc={accuracy(student(X), y):.4f}")

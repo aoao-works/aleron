@@ -1,0 +1,16 @@
+def parse(line):
+    f = line.split(",")
+    ok((f[0], f[1], int(f[2])?, float(f[3])?))
+
+totals, best, bad = {}, {}, 0
+for line in read_file("sales.csv")?.splitlines()[1:]:
+    match parse(line):
+        ok(row):
+            region, product, units, price = row
+            totals[region] = totals.get(region, 0.0) + float(units) * price
+            best[product] = best.get(product, 0) + units
+        err(_): bad += 1
+for region, total in sorted(totals.items()):
+    print("{region} {total:.2f}")
+product, units = max(best.items(), key=lambda p: p[1])
+print("best={product} units={units} bad={bad}")

@@ -1,0 +1,37 @@
+# Cheapest path through a grid: pad the grid with walls so every
+# neighbour lookup is in range, then relax distances until nothing changes.
+grid = read_file("maze.txt")?.split()
+R = len(grid)
+C = len(grid[0])
+W = C + 2
+N = (R + 2) * W
+ch = [("#" if (i // W == 0 or i // W == R + 1 or i % W == 0 or i % W == C + 1) else grid[i // W - 1][i % W - 1]) for i in range(N)]
+cost = {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "S": 0, "E": 0}
+INF = 1000000000
+s = [i for i in range(N) if ch[i] == "S"][0]
+e = [i for i in range(N) if ch[i] == "E"][0]
+dist = [INF for i in range(N)]
+dist[s] = 0
+changed = True
+while changed:
+    changed = False
+    for i in range(N):
+        if ch[i] != "#":
+            w = cost[ch[i]]
+            m = min(min(dist[i - 1], dist[i + 1]), min(dist[i - W], dist[i + W])) + w
+            if m < dist[i]:
+                dist[i] = m
+                changed = True
+reach = len([i for i in range(N) if ch[i] != "#" and dist[i] < INF])
+best_r, best_w = 0, -1
+for r in range(R):
+    wr = len([c for c in range(C) if grid[r][c] == "#"])
+    if wr > best_w:
+        best_r, best_w = r, wr
+print(f"size: {R}x{C}")
+if dist[e] < INF:
+    print(f"cost: {dist[e]}")
+else:
+    print("cost: none")
+print(f"reachable: {reach}")
+print(f"walls: {best_w} in row {best_r}")

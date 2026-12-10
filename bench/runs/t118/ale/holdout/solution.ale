@@ -1,0 +1,28 @@
+model Net = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+def load(path):
+    d = read_csv(path, cols=9, header=True)
+    return d[:, :8], cast(d[:, 8], i64)
+
+x, y = load("train.csv")
+xt, yt = load("test.csv")
+mu, sd = mean(x, dim=0), std(x, dim=0) + 1e-6     # training statistics only
+x, y = shuffle(((x - mu) / sd, y), seed=0)
+xt = (xt - mu) / sd
+xv, yv = x[:100], y[:100]                         # no validation file: hold out training rows
+xs, ys = x[100:], y[100:]
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+best, best_e, bad, best_m = -1.0, 0, 0, copy(m)
+for e in range(50):
+    for xb, yb in batches((xs, ys), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+    acc = accuracy(m(xv), yv)
+    if acc > best:
+        best, best_e, bad, best_m = acc, e, 0, copy(m)
+    else:
+        bad = bad + 1
+        if bad == 5:
+            break
+print(f"best_epoch={best_e}")
+print(f"test_acc={accuracy(best_m(xt), yt):.4f}")

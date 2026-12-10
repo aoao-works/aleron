@@ -1,0 +1,23 @@
+model Net = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+def split(d): (d[:, :8], cast(d[:, 8], i64))
+
+d = shuffle(read_csv("train.csv", cols=9, header=True)?, seed=123)
+x, y = split(d[:640])
+xv, yv = split(d[640:])
+xt, yt = split(read_csv("test.csv", cols=9, header=True)?)
+mu, sd = mean(x, dim=0), std(x, dim=0) + 1e-6
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+best, best_epoch, best_m, bad = -1.0, -1, copy(m), 0
+for e in range(50):
+    for xb, yb in batches(((x - mu) / sd, y), size=32, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+    acc = accuracy(m((xv - mu) / sd), yv)
+    if acc > best:
+        best, best_epoch, best_m, bad = acc, e, copy(m), 0
+    else:
+        bad += 1
+        if bad >= 5: break
+print("best_epoch={best_epoch}")
+print("test_acc={accuracy(best_m((xt - mu) / sd), yt)}")

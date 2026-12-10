@@ -1,0 +1,63 @@
+def step(g):
+    h = len(g)
+    w = len(g[0])
+    out = []
+    for r in range(h):
+        row = ""
+        for c in range(w):
+            n = 0
+            for dr in [-1, 0, 1]:
+                for dc in [-1, 0, 1]:
+                    if (dr != 0 or dc != 0) and g[(r + dr) % h][(c + dc) % w] == "#":
+                        n += 1
+            alive = g[r][c] == "#"
+            if n == 3 or (alive and n == 2):
+                row += "#"
+            else:
+                row += "."
+        out.append(row)
+    return out
+
+def live(g):
+    total = 0
+    for row in g:
+        total += row.count("#")
+    return total
+
+lines = []
+for line in read_file("grid.txt")?.splitlines():
+    if line.strip() != "":
+        lines.append(line.strip())
+
+history = [lines]
+counts = [live(lines)]
+cur = lines
+last = lines
+end_text = "no repeat"
+for s in range(1, 301):
+    nxt = step(cur)
+    hit = -1
+    for i in range(len(history)):
+        if history[i] == nxt:
+            hit = i
+            break
+    last = nxt
+    if hit >= 0:
+        end_text = f"step {s} repeats step {hit}"
+        break
+    history.append(nxt)
+    counts.append(live(nxt))
+    cur = nxt
+
+best = counts[0]
+best_step = 0
+for i in range(len(counts)):
+    if counts[i] > best:
+        best = counts[i]
+        best_step = i
+
+for row in last:
+    print(row)
+print(f"live {live(last)}")
+print(end_text)
+print(f"most {best} at step {best_step}")

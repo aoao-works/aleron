@@ -1,0 +1,53 @@
+def parse(line):
+    f = line.split(" ")
+    if len(f) != 4: return err("fields")
+    t = f[0].split(":")
+    if len(t) != 2: return err("time")
+    hh = t[0]
+    mm = t[1]
+    if len(hh) != 2 or not hh.isdigit(): return err("hour")
+    if len(mm) != 2 or not mm.isdigit(): return err("minute")
+    h = int(hh)?
+    m = int(mm)?
+    if h > 23 or m > 59: return err("time range")
+    level = f[1]
+    svc = f[2]
+    ms = f[3]
+    if level not in ["INFO", "WARN", "ERROR"]: return err("level")
+    if not ms.isdigit(): return err("ms")
+    n = int(ms)?
+    ok((h, level, svc, n))
+
+text = read_file("app.txt")?
+good = 0
+bad = 0
+levels = {"ERROR": 0, "INFO": 0, "WARN": 0}
+tot = {}
+cnt = {}
+mx = {}
+errs = [0] * 24
+for line in text.splitlines():
+    match parse(line):
+        ok((h, level, svc, n)):
+            good = good + 1
+            levels[level] = levels[level] + 1
+            tot[svc] = tot.get(svc, 0) + n
+            cnt[svc] = cnt.get(svc, 0) + 1
+            mx[svc] = max(mx.get(svc, 0), n)
+            if level == "ERROR": errs[h] = errs[h] + 1
+        err(e): bad = bad + 1
+
+print(f"lines={good} bad={bad}")
+for lv in sorted(levels):
+    print(f"{lv} {levels[lv]}")
+rows = [(-(tot[s] / cnt[s]), s, mx[s]) for s in cnt]
+for a, s, m in sorted(rows):
+    avg = -a
+    print(f"{s} avg={avg:.1f} max={m}")
+best = -1
+bh = 0
+for h in range(24):
+    if errs[h] > best:
+        best = errs[h]
+        bh = h
+print(f"worst_hour={bh:02d} errors={best}")

@@ -1,0 +1,80 @@
+def to_min(t):
+    digits = "0123456789"
+    if len(t) != 5 or t[2] != ":": return -1
+    a = digits.find(t[0])
+    b = digits.find(t[1])
+    c = digits.find(t[3])
+    d = digits.find(t[4])
+    if a < 0 or b < 0 or c < 0 or d < 0: return -1
+    h = a * 10 + b
+    m = c * 10 + d
+    if h > 23 or m > 59: return -1
+    return h * 60 + m
+
+def fmt(m):
+    hh = m // 60
+    mm = m % 60
+    return f"{hh:02d}:{mm:02d}"
+
+def merge_spans(spans):
+    out = []
+    for s, e in sorted(spans):
+        if len(out) > 0 and s <= out[-1][1]:
+            if e > out[-1][1]:
+                out[-1] = (out[-1][0], e)
+        else:
+            out.append((s, e))
+    return out
+
+def gap_of(merged):
+    best = 0
+    bs = 0
+    be = 0
+    prev = 540
+    for s, e in merged:
+        if s - prev > best:
+            best = s - prev
+            bs = prev
+            be = s
+        if e > prev: prev = e
+    if 1080 - prev > best:
+        best = 1080 - prev
+        bs = prev
+        be = 1080
+    if best == 0: return "none"
+    return f"{fmt(bs)}-{fmt(be)}"
+
+src = read_file("bookings.csv")?
+lines = src.splitlines()
+rows = []
+invalid = 0
+for line in lines[1:]:
+    parts = line.split(",")
+    if len(parts) == 3:
+        s = to_min(parts[1])
+        e = to_min(parts[2])
+        if s >= 0 and e > s:
+            rows.append((parts[0], s, e))
+        else:
+            invalid += 1
+    else:
+        invalid += 1
+
+names = []
+for r, s, e in rows:
+    if r not in names: names.append(r)
+
+for room in sorted(names):
+    spans = []
+    for r, s, e in rows:
+        if r == room: spans.append((s, e))
+    merged = merge_spans(spans)
+    pieces = []
+    busy = 0
+    for s, e in merged:
+        pieces.append(f"{fmt(s)}-{fmt(e)}")
+        busy += e - s
+    joined = " ".join(pieces)
+    print(f"{room}: {joined} busy={busy} gap={gap_of(merged)}")
+
+print(f"invalid={invalid}")

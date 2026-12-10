@@ -1,0 +1,7 @@
+model Net = Conv2d(1 -> 8, k=3, pad=1) |> relu |> MaxPool2d(2) |> Conv2d(8 -> 16, k=3) |> relu |> MaxPool2d(2) |> flatten |> Linear(16*3*3 -> 4)
+x = randn([64, 1, 16, 16], seed=1)
+y = argmax(flatten(x) @ randn([256, 4], seed=2), dim=1)
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for _ in range(200): step(opt, cross_entropy(m(x), y))
+print("acc={accuracy(m(x), y)}")

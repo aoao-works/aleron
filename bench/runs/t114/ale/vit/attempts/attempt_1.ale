@@ -1,0 +1,48 @@
+model Mlp = Linear(32 -> 64) |> gelu |> Linear(64 -> 32)
+
+model Block:
+    q, k, v, o: Linear(32 -> 32)
+    ln1, ln2: LayerNorm(32)
+    mlp: Mlp
+    def forward(self, h):
+        n = h.shape[0]
+        a = self.ln1(h)
+        qh = transpose(reshape(self.q(a), [n, 4, 2, 16]), 1, 2)
+        kh = transpose(reshape(self.k(a), [n, 4, 2, 16]), 1, 2)
+        vh = transpose(reshape(self.v(a), [n, 4, 2, 16]), 1, 2)
+        w = softmax(qh @ transpose(kh, 2, 3) / sqrt(16.0), dim=-1)
+        ctx = reshape(transpose(w @ vh, 1, 2), [n, 4, 32])
+        h = h + self.o(ctx)
+        h + self.mlp(self.ln2(h))
+
+model Vit:
+    emb: Linear(16 -> 32)
+    b1, b2: Block
+    ln: LayerNorm(32)
+    head: Linear(128 -> 4)
+    def forward(self, x):
+        h = self.b2(self.b1(self.emb(x)))
+        self.head(reshape(self.ln(h), [h.shape[0], 128]))
+
+def tokens(d):
+    n = d.shape[0]
+    img = reshape(d[:, :64], [n, 2, 4, 2, 4])
+    return reshape(transpose(img, 2, 3), [n, 4, 16])
+
+def load(path):
+    d = read_csv(path, cols=65, header=True)?
+    ok((d[:, :64], cast(d[:, 64], i64)))
+
+raw, y = load("train.csv")?
+tr = tokens(raw)
+print(f"patch_check={item(sum(tr[:, 1, :])):.4f}")
+
+xte, yte = load("test.csv")?
+xte = tokens(xte)
+
+m = Vit(seed=0)
+opt = adam(m, lr=0.003)
+for e in range(20):
+    for xb, yb in batches((tr, y), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(xte), yte):.4f}")

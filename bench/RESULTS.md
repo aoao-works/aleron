@@ -71,6 +71,23 @@ the logs, the run folders and the arm label `kata` use that name.
    unchanged; 28 use constructs the translator cannot read yet. All of these programs were written by agents
    for our tasks. Real-world code has not been measured.
 
+9. **The Aleron language against Python, Haiku, four tasks in one session (t113-t118).** Total tokens of a session:
+
+   | Runs | Python | Aleron | Difference |
+   |---|---|---|---|
+   | general, t113-t114 (two-page guide) | 120,322 | 126,646 | +5.3% |
+   | general, t115-t116 (no guide: "write plain Python") | 130,492 | 149,894 | +14.9% |
+   | ML, t113-t114 | 112,662 | 123,258 | +9.4% |
+   | ML, t115-t116 | 127,316 | 123,800 | -2.8% |
+   | ML, t117-t118 | 113,932 | 111,999 | -1.7% |
+
+   No difference is established: two sessions of the same arm differ by up to 30% (Python ML: 54,996 and 72,320),
+   and most of a session is the agent's fixed instructions. In t115-t118:
+   - **First submissions that pass:** Aleron 24 of 24, Python 23 of 24.
+   - **Size of the ML programs:** 14,761 characters in Aleron, 32,097 in Python (-54%).
+   - **Time to run the ML programs:** 31 s in Aleron, 110 s in Python. The data is small, so importing PyTorch is
+     a large part of it.
+
 ## Limits
 
 - The benchmark is small: one or two trials per task, mostly with one model.

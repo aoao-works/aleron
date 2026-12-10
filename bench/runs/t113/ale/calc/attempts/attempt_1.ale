@@ -1,0 +1,87 @@
+def tokens(line):
+    toks = []
+    num = ""
+    for ch in line:
+        if ch.isdigit():
+            num += ch
+        else:
+            if num != "":
+                toks.append(num)
+                num = ""
+            if ch != " ":
+                toks.append(ch)
+    if num != "":
+        toks.append(num)
+    return toks
+
+
+def primary(toks, p):
+    if p >= len(toks):
+        return err("syntax")
+    t = toks[p]
+    if t == "(":
+        (v, q, d) = expr(toks, p + 1)?
+        if q >= len(toks) or toks[q] != ")":
+            return err("syntax")
+        return ok((v, q + 1, d))
+    if t.isdigit():
+        return ok((int(t)?, p + 1, False))
+    return err("syntax")
+
+
+def unary(toks, p):
+    if p < len(toks) and toks[p] == "-":
+        (v, q, d) = unary(toks, p + 1)?
+        return ok((-v, q, d))
+    return primary(toks, p)
+
+
+def term(toks, p):
+    (v, q, d) = unary(toks, p)?
+    while q < len(toks) and (toks[q] == "*" or toks[q] == "/"):
+        op = toks[q]
+        (w, r, e) = unary(toks, q + 1)?
+        d = d or e
+        if op == "*":
+            v = v * w
+        elif w == 0:
+            d = True
+            v = 0
+        else:
+            v = v // w
+        q = r
+    return ok((v, q, d))
+
+
+def expr(toks, p):
+    (v, q, d) = term(toks, p)?
+    while q < len(toks) and (toks[q] == "+" or toks[q] == "-"):
+        op = toks[q]
+        (w, r, e) = term(toks, q + 1)?
+        d = d or e
+        if op == "+":
+            v = v + w
+        else:
+            v = v - w
+        q = r
+    return ok((v, q, d))
+
+
+total = 0
+n = 0
+for line in read_file("exprs.txt")?.splitlines():
+    n += 1
+    toks = tokens(line)
+    text = "syntax error"
+    match expr(toks, 0):
+        ok((v, q, d)):
+            if q == len(toks):
+                if d:
+                    text = "division by zero"
+                else:
+                    text = str(v)
+                    total += v
+        err(e):
+            text = "syntax error"
+    print(f"{n}: {text}")
+print(f"sum {total}")

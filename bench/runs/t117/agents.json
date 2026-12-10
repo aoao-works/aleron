@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t115/t116, machine learning only",
+ "note": "the tasks are older ones that were not used for this window's changes",
+ "sessions": {
+  "py/ml": {
+   "tasks": "holdout tune dropout digits",
+   "tokens": 55276,
+   "first_submissions_passed": 4
+  },
+  "ale/ml": {
+   "tasks": "holdout tune dropout digits",
+   "tokens": 57006,
+   "first_submissions_passed": 4
+  }
+ }
+}

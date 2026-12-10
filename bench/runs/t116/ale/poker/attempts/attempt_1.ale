@@ -1,0 +1,107 @@
+RANKS = {"J": 11, "Q": 12, "K": 13, "A": 14}
+KINDS = ["high card", "pair", "two pairs", "three", "straight", "flush", "full house", "four", "straight flush"]
+
+
+def rank_of(card):
+    text = card[:-1]
+    if text in RANKS:
+        return RANKS[text]
+    return int(text)
+
+
+def evaluate(cards):
+    ranks = []
+    suits = []
+    for card in cards:
+        ranks.append(rank_of(card))
+        suits.append(card[-1])
+    counts = {}
+    for r in ranks:
+        counts[r] = counts.get(r, 0) + 1
+    pairs = []
+    for r in counts:
+        pairs.append((counts[r], r))
+    pairs.sort(reverse=True)
+    count_list = []
+    tie = []
+    for p in pairs:
+        count_list.append(p[0])
+        tie.append(p[1])
+    flush = len(set(suits)) == 1
+    straight = False
+    high = 0
+    if len(counts) == 5:
+        lo = min(ranks)
+        hi = max(ranks)
+        if hi - lo == 4:
+            straight = True
+            high = hi
+        elif sorted(ranks) == [2, 3, 4, 5, 14]:
+            straight = True
+            high = 5
+    if straight and flush:
+        kind = "straight flush"
+        tie = [high]
+    elif count_list[0] == 4:
+        kind = "four"
+    elif count_list[0] == 3 and count_list[1] == 2:
+        kind = "full house"
+    elif flush:
+        kind = "flush"
+    elif straight:
+        kind = "straight"
+        tie = [high]
+    elif count_list[0] == 3:
+        kind = "three"
+    elif count_list[0] == 2 and count_list[1] == 2:
+        kind = "two pairs"
+    elif count_list[0] == 2:
+        kind = "pair"
+    else:
+        kind = "high card"
+    return (KINDS.index(kind), tie), kind
+
+
+wins = {}
+game_no = 0
+with open("hands.txt") as f:
+    for raw in f:
+        line = raw.strip()
+        if line == "":
+            continue
+        game_no = game_no + 1
+        hands = []
+        for part in line.split(" | "):
+            pieces = part.split(": ", 1)
+            name = pieces[0]
+            cards = pieces[1].split(" ")
+            key, kind = evaluate(cards)
+            hands.append((name, kind, key))
+            if name not in wins:
+                wins[name] = 0
+        best = hands[0][2]
+        for h in hands:
+            if h[2] > best:
+                best = h[2]
+        winners = []
+        for h in hands:
+            if h[2] == best:
+                winners.append(h)
+        kind = winners[0][1]
+        if len(winners) == 1:
+            print(str(game_no) + ": " + winners[0][0] + " with " + kind)
+            wins[winners[0][0]] = wins[winners[0][0]] + 1
+        else:
+            names = []
+            for w in winners:
+                names.append(w[0])
+            names.sort()
+            print(str(game_no) + ": tie of " + ", ".join(names) + " with " + kind)
+
+print("")
+standing = []
+for name in wins:
+    standing.append((-wins[name], name))
+standing.sort()
+for s in standing:
+    print(s[1].ljust(6) + str(-s[0]).rjust(3))

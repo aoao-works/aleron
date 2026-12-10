@@ -1,0 +1,87 @@
+def read_lines(path):
+    lines = []
+    with open(path) as f:
+        for raw in f:
+            lines.append(raw.rstrip("\r\n"))
+    return lines
+
+
+old = read_lines("old.txt")
+new = read_lines("new.txt")
+n = len(old)
+m = len(new)
+
+# L[i][j] = length of the longest common subsequence of old[i:] and new[j:]
+L = []
+for i in range(n + 1):
+    L.append([0] * (m + 1))
+i = n - 1
+while i >= 0:
+    j = m - 1
+    while j >= 0:
+        if old[i] == new[j]:
+            L[i][j] = L[i + 1][j + 1] + 1
+        else:
+            L[i][j] = max(L[i + 1][j], L[i][j + 1])
+        j = j - 1
+    i = i - 1
+
+# walk: each op is (kind, text) with kind " " kept, "-" removed, "+" added
+ops = []
+i = 0
+j = 0
+while i < n and j < m:
+    if old[i] == new[j]:
+        ops.append((" ", old[i]))
+        i = i + 1
+        j = j + 1
+    elif L[i + 1][j] >= L[i][j + 1]:
+        ops.append(("-", old[i]))
+        i = i + 1
+    else:
+        ops.append(("+", new[j]))
+        j = j + 1
+while i < n:
+    ops.append(("-", old[i]))
+    i = i + 1
+while j < m:
+    ops.append(("+", new[j]))
+    j = j + 1
+
+added = 0
+removed = 0
+kept = 0
+for op in ops:
+    if op[0] == "+":
+        added = added + 1
+    elif op[0] == "-":
+        removed = removed + 1
+    else:
+        kept = kept + 1
+
+out = []
+idx = 0
+while idx < len(ops):
+    if ops[idx][0] == " ":
+        end = idx
+        while end < len(ops) and ops[end][0] == " ":
+            end = end + 1
+        run = ops[idx:end]
+        if len(run) > 4:
+            out.append("  " + run[0][1])
+            out.append("  " + run[1][1])
+            out.append("  ... " + str(len(run) - 4) + " lines")
+            out.append("  " + run[-2][1])
+            out.append("  " + run[-1][1])
+        else:
+            for op in run:
+                out.append("  " + op[1])
+        idx = end
+    else:
+        out.append(ops[idx][0] + " " + ops[idx][1])
+        idx = idx + 1
+
+for line in out:
+    print(line)
+print("")
+print(str(added) + " added, " + str(removed) + " removed, " + str(kept) + " kept")

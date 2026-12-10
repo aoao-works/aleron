@@ -1,0 +1,7 @@
+model Net = Linear(20 -> 32) |> relu |> Linear(32 -> 4)
+x = randn([512, 20], seed=1)
+y = argmax(x @ randn([20, 4], seed=2), dim=1)
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for _ in range(300): step(opt, cross_entropy(m(x), y))
+print("acc={accuracy(m(x), y)}")

@@ -1,0 +1,10 @@
+model Net = Conv2d(3 -> 8, k=3, pad=1) |> relu |> MaxPool2d(2) |> Conv2d(8 -> 16, k=5) |> relu |> MaxPool2d(2) |> flatten |> Linear(16*6*6 -> 10)
+
+x = randn([64, 3, 32, 32], seed=1)
+y = argmax(flatten(x) @ randn([3072, 10], seed=2), dim=1)
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for i in range(200):
+    loss = step(opt, cross_entropy(m(x), y))
+    if i % 50 == 0: print("step {i} loss {loss:.4f}")
+print("acc={accuracy(m(x), y)}")

@@ -1,0 +1,96 @@
+def to_min(text):
+    parts = text.split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+def hhmm(t):
+    h = str(t // 60)
+    m = str(t % 60)
+    if len(h) < 2:
+        h = "0" + h
+    if len(m) < 2:
+        m = "0" + m
+    return h + ":" + m
+
+
+# legs of the trains, sorted by departure
+keyed = []
+station_departures = {}
+with open("trains.txt") as f:
+    k = 0
+    for raw in f:
+        line = raw.strip()
+        if line == "":
+            continue
+        parts = line.split(" ")
+        frm = parts[0]
+        to = parts[1]
+        dep = to_min(parts[2])
+        arr = to_min(parts[3])
+        keyed.append((dep, k, frm, to, arr))
+        station_departures[frm] = station_departures.get(frm, 0) + 1
+        k = k + 1
+keyed.sort()
+legs = keyed
+n = len(legs)
+
+minutes_total = 0
+ways = 0
+with open("trips.txt") as f:
+    for raw in f:
+        line = raw.strip()
+        if line == "":
+            continue
+        parts = line.split(" ")
+        start = parts[0]
+        goal = parts[1]
+        t = to_min(parts[2])
+        if start == goal:
+            print(start + " -> " + goal + ": " + hhmm(t) + " (0 trains, 0 min)")
+            minutes_total = minutes_total + 0
+            ways = ways + 1
+            continue
+        # cnt[p] = fewest trains to ride to get onto leg p (None if impossible)
+        cnt = []
+        for p in range(n):
+            leg = legs[p]
+            best = None
+            if leg[2] == start and leg[0] >= t:
+                best = 1
+            for q in range(p):
+                prev = legs[q]
+                if cnt[q] is not None and prev[3] == leg[2] and leg[0] >= prev[4] + 4:
+                    candidate = cnt[q] + 1
+                    if best is None or candidate < best:
+                        best = candidate
+            cnt.append(best)
+        # the best way: earliest arrival at the goal, then fewest trains
+        best_arr = None
+        best_n = None
+        for p in range(n):
+            leg = legs[p]
+            if leg[3] == goal and cnt[p] is not None:
+                if best_arr is None or leg[4] < best_arr or (leg[4] == best_arr and cnt[p] < best_n):
+                    best_arr = leg[4]
+                    best_n = cnt[p]
+        if best_arr is None:
+            print(start + " -> " + goal + ": no way")
+        else:
+            trains = "1 train"
+            if best_n != 1:
+                trains = str(best_n) + " trains"
+            minutes = best_arr - t
+            print(start + " -> " + goal + ": " + hhmm(best_arr) + " (" + trains + ", " + str(minutes) + " min)")
+            minutes_total = minutes_total + minutes
+            ways = ways + 1
+
+mean = minutes_total / ways
+print("mean " + format(mean, ".1f"))
+
+busiest = ""
+busiest_n = 0
+for station in sorted(station_departures.keys()):
+    if station_departures[station] > busiest_n:
+        busiest = station
+        busiest_n = station_departures[station]
+print("busiest " + busiest + " (" + str(busiest_n) + ")")

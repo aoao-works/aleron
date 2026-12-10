@@ -1,0 +1,47 @@
+def tokens(x):
+    n = x.shape[0]
+    img = reshape(x, [n, 8, 8])
+    tl = reshape(img[:, :4, :4], [n, 1, 16])
+    tr = reshape(img[:, :4, 4:], [n, 1, 16])
+    bl = reshape(img[:, 4:, :4], [n, 1, 16])
+    br = reshape(img[:, 4:, 4:], [n, 1, 16])
+    concat([tl, tr, bl, br], dim=1)
+
+model Block:
+    ln1, ln2: LayerNorm(32)
+    q, k, v, o: Linear(32 -> 32)
+    fc1: Linear(32 -> 64)
+    fc2: Linear(64 -> 32)
+    def forward(self, h):
+        x = self.ln1(h)
+        b = x.shape[0]
+        q = transpose(reshape(self.q(x), [b, 4, 2, 16]), 1, 2)
+        k = transpose(reshape(self.k(x), [b, 4, 2, 16]), 1, 2)
+        v = transpose(reshape(self.v(x), [b, 4, 2, 16]), 1, 2)
+        a = softmax(q @ transpose(k, 2, 3) / sqrt(16.0), dim=-1)
+        c = reshape(transpose(a @ v, 1, 2), [b, 4, 32])
+        h = h + self.o(c)
+        h + self.fc2(gelu(self.fc1(self.ln2(h))))
+
+model ViT:
+    emb: Linear(16 -> 32)
+    b1, b2: Block
+    ln: LayerNorm(32)
+    head: Linear(128 -> 4)
+    def forward(self, t):
+        h = self.ln(self.b2(self.b1(self.emb(t))))
+        self.head(reshape(h, [t.shape[0], 128]))
+
+d = read_csv("train.csv", cols=65, header=True)?
+x, y = d[:, :64], cast(d[:, 64], i64)
+dt = read_csv("test.csv", cols=65, header=True)?
+xt, yt = dt[:, :64], cast(dt[:, 64], i64)
+tok = tokens(x)
+tokt = tokens(xt)
+print(f"patch_check={item(sum(tok[:, 1, :]))}")
+m = ViT(seed=0)
+opt = adam(m, lr=0.003)
+for e in range(20):
+    for xb, yb in batches((tok, y), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(tokt), yt):.4f}")

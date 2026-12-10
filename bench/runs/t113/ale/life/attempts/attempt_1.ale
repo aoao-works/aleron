@@ -1,0 +1,49 @@
+def live_count(g):
+    total = 0
+    for row in g:
+        total += row.count("#")
+    return total
+
+
+def step(g):
+    h = len(g)
+    w = len(g[0])
+    out = []
+    for y in range(h):
+        line = ""
+        for x in range(w):
+            n = 0
+            for dy in [-1, 0, 1]:
+                for dx in [-1, 0, 1]:
+                    if (dy != 0 or dx != 0) and g[(y + dy) % h][(x + dx) % w] == "#":
+                        n += 1
+            alive = g[y][x] == "#"
+            if (alive and (n == 2 or n == 3)) or (not alive and n == 3):
+                line += "#"
+            else:
+                line += "."
+        out.append(line)
+    return out
+
+
+rows = [r for r in read_file("grid.txt")?.splitlines() if r != ""]
+history = [rows]
+g = rows
+best = live_count(rows)
+best_step = 0
+repeat = "no repeat"
+for i in range(1, 301):
+    g = step(g)
+    if g in history:
+        repeat = f"step {i} repeats step {history.index(g)}"
+        break
+    history.append(g)
+    c = live_count(g)
+    if c > best:
+        best = c
+        best_step = i
+for row in g:
+    print(row)
+print(f"live {live_count(g)}")
+print(repeat)
+print(f"most {best} at step {best_step}")

@@ -1,0 +1,88 @@
+def tokenize(line):
+    toks = []
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if c == " ":
+            i += 1
+        elif c.isdigit():
+            j = i
+            while j < len(line) and line[j].isdigit():
+                j += 1
+            toks.append(line[i:j])
+            i = j
+        elif c in "+-*/()":
+            toks.append(c)
+            i += 1
+        else:
+            return (False, toks)
+    return (True, toks)
+
+def parse_factor(toks, p):
+    if p >= len(toks):
+        return (-1, 0, False)
+    t = toks[p]
+    if t == "-":
+        q, v, dz = parse_factor(toks, p + 1)
+        if q < 0:
+            return (-1, 0, False)
+        return (q, -v, dz)
+    if t == "(":
+        q, v, dz = parse_expr(toks, p + 1)
+        if q < 0 or q >= len(toks) or toks[q] != ")":
+            return (-1, 0, False)
+        return (q + 1, v, dz)
+    if t.isdigit():
+        num = 0
+        for ch in t:
+            num = num * 10 + ord(ch) - 48
+        return (p + 1, num, False)
+    return (-1, 0, False)
+
+def parse_term(toks, p):
+    p, v, dz = parse_factor(toks, p)
+    while p >= 0 and p < len(toks) and (toks[p] == "*" or toks[p] == "/"):
+        op = toks[p]
+        q, w, dz2 = parse_factor(toks, p + 1)
+        if q < 0:
+            return (-1, 0, False)
+        if op == "*":
+            v = v * w
+        elif w == 0:
+            dz = True
+        else:
+            v = v // w
+        dz = dz or dz2
+        p = q
+    return (p, v, dz)
+
+def parse_expr(toks, p):
+    p, v, dz = parse_term(toks, p)
+    while p >= 0 and p < len(toks) and (toks[p] == "+" or toks[p] == "-"):
+        op = toks[p]
+        q, w, dz2 = parse_term(toks, p + 1)
+        if q < 0:
+            return (-1, 0, False)
+        if op == "+":
+            v = v + w
+        else:
+            v = v - w
+        dz = dz or dz2
+        p = q
+    return (p, v, dz)
+
+total = 0
+for i, line in enumerate(read_file("exprs.txt")?.splitlines()):
+    n = i + 1
+    good, toks = tokenize(line)
+    p, v, dz = -1, 0, False
+    if good:
+        p, v, dz = parse_expr(toks, 0)
+    if p < 0 or p != len(toks):
+        print(f"{n}: syntax error")
+    elif dz:
+        print(f"{n}: division by zero")
+    else:
+        print(f"{n}: {v}")
+        total += v
+print(f"sum {total}")

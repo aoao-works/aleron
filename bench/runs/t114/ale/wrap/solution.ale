@@ -1,0 +1,57 @@
+paras = []
+cur = []
+for line in read_file("text.txt")?.splitlines():
+    if line.strip() == "":
+        if len(cur) > 0:
+            paras.append(cur)
+            cur = []
+    else:
+        for wd in line.split():
+            cur.append(wd)
+if len(cur) > 0:
+    paras.append(cur)
+
+counts = {}
+out = []
+n = 0
+for pi, para in enumerate(paras):
+    if pi > 0:
+        out.append("")
+    lines = []
+    cur_line = ""
+    for wd in para:
+        clean = wd.replace(".", "").replace(",", "").replace(";", "").lower()
+        if clean != "":
+            if clean in counts:
+                counts[clean] += 1
+            else:
+                counts[clean] = 1
+        if cur_line == "":
+            cur_line = wd
+        elif len(cur_line) + 1 + len(wd) <= 40:
+            cur_line = cur_line + " " + wd
+        else:
+            lines.append(cur_line)
+            cur_line = wd
+    if cur_line != "":
+        lines.append(cur_line)
+    for ln in lines:
+        n += 1
+        out.append(f"{n:>3}| {ln}")
+
+for ln in out:
+    print(ln)
+print("")
+
+items = []
+for word in counts:
+    items.append((-counts[word], word))
+items = sorted(items)
+for i in range(5):
+    print(f"{items[i][1]} {-items[i][0]}")
+
+longest = ""
+for word in sorted(counts):
+    if len(word) > len(longest):
+        longest = word
+print(f"longest {longest}")

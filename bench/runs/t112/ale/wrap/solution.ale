@@ -1,0 +1,50 @@
+lines = read_file("text.txt")?.splitlines()
+
+paras = []
+cur = []
+for ln in lines:
+    if ln.strip() == "":
+        if len(cur) > 0:
+            paras.append(cur)
+            cur = []
+    else:
+        cur.append(ln.strip())
+if len(cur) > 0:
+    paras.append(cur)
+
+out = []
+num = 0
+for pi in range(len(paras)):
+    if pi > 0:
+        out.append("")
+    line = ""
+    for w in " ".join(paras[pi]).split():
+        if line == "":
+            line = w
+        elif len(line) + 1 + len(w) <= 40:
+            line = line + " " + w
+        else:
+            num += 1
+            out.append(f"{num:>3}| {line}")
+            line = w
+    if line != "":
+        num += 1
+        out.append(f"{num:>3}| {line}")
+
+counts = {}
+for para in paras:
+    for w in " ".join(para).split():
+        k = w.replace(".", "").replace(",", "").replace(";", "").lower()
+        if k != "":
+            counts[k] = counts.get(k, 0) + 1
+
+pairs = sorted([(-c, w) for w, c in counts.items()])
+out.append("")
+for c, w in pairs[:5]:
+    out.append(f"{w} {-c}")
+
+best = sorted([(-len(w), w) for w in counts.keys()])[0]
+out.append(f"longest {best[1]}")
+
+for o in out:
+    print(o)
