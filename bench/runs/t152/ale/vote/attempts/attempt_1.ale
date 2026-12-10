@@ -1,0 +1,44 @@
+text = open("ballots.txt").read()
+ballots = []
+candidates = set()
+for line in text.splitlines():
+    if line.strip() == "":
+        continue
+    names = line.split(">")
+    ballots.append(names)
+    for n in names:
+        candidates.add(n)
+
+eliminated = set()
+k = 0
+while True:
+    k += 1
+    remaining = [n for n in candidates if n not in eliminated]
+    counts = {}
+    for n in remaining:
+        counts[n] = 0
+    exhausted = 0
+    for ballot in ballots:
+        choice = None
+        for n in ballot:
+            if n not in eliminated:
+                choice = n
+                break
+        if choice is None:
+            exhausted += 1
+        else:
+            counts[choice] += 1
+
+    order = sorted(remaining, key=lambda n: (-counts[n], n))
+    parts = [f"{n} {counts[n]}" for n in order]
+    print(f"round {k}: " + ", ".join(parts) + f" exhausted {exhausted}")
+
+    total = sum(counts.values())
+    top = order[0]
+    if counts[top] * 2 > total or len(order) == 1:
+        print(f"winner {top} in round {k}")
+        break
+
+    fewest = min(counts.values())
+    loser = max(n for n in remaining if counts[n] == fewest)
+    eliminated.add(loser)

@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t143/t144, general tasks; the same wording for both",
+ "note": "Two Python and two Aleron sessions at the same time (t151 and t152). Python: 'Python 3 (all of it, with the standard library). Write the Python you would write anyway, straight down, and save it as .py: `pyflakes` reads the program and finds names that are wrong.' Aleron: 'Aleron, which is Python 3 (all of it, with the standard library) and needs no imports. Write the Python you would write anyway, straight down, and save it as .ale: `check` reads the program and finds names that are wrong.'",
+ "sessions": {
+  "py/general": {
+   "tasks": "logs ledger deps maze spans grades stock vote calc life",
+   "tokens": 95950,
+   "first_submissions_passed": 10
+  },
+  "ale/general": {
+   "tasks": "logs ledger deps maze spans grades stock vote calc life",
+   "tokens": 80726,
+   "first_submissions_passed": 10
+  }
+ }
+}

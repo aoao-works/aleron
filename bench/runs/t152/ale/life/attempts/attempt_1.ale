@@ -1,0 +1,56 @@
+def step(g):
+    R = len(g)
+    C = len(g[0])
+    out = []
+    for r in range(R):
+        row = []
+        for c in range(C):
+            n = 0
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if (dr != 0 or dc != 0) and g[(r + dr) % R][(c + dc) % C] == "#":
+                        n += 1
+            alive = g[r][c] == "#"
+            if n == 3 or (alive and n == 2):
+                row.append("#")
+            else:
+                row.append(".")
+        out.append("".join(row))
+    return tuple(out)
+
+
+def live_count(g):
+    total = 0
+    for row in g:
+        total += row.count("#")
+    return total
+
+
+text = open("grid.txt").read()
+grid = tuple(line for line in text.splitlines() if line != "")
+
+seen = {grid: 0}
+counts = [live_count(grid)]
+cur = grid
+repeat = None
+s = 0
+while s < 300:
+    s += 1
+    nxt = step(cur)
+    if nxt in seen:
+        repeat = (s, seen[nxt])
+        cur = nxt
+        break
+    seen[nxt] = s
+    counts.append(live_count(nxt))
+    cur = nxt
+
+for row in cur:
+    print(row)
+print(f"live {live_count(cur)}")
+if repeat is None:
+    print("no repeat")
+else:
+    print(f"step {repeat[0]} repeats step {repeat[1]}")
+best = max(counts)
+print(f"most {best} at step {counts.index(best)}")

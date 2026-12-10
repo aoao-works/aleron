@@ -1,0 +1,107 @@
+def tokenize(text):
+    tokens = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == " ":
+            i = i + 1
+        elif ch.isdigit():
+            j = i
+            while j < len(text) and text[j].isdigit():
+                j = j + 1
+            tokens.append(text[i:j])
+            i = j
+        elif ch in ("+", "-", "*", "/", "(", ")"):
+            tokens.append(ch)
+            i = i + 1
+        else:
+            return None
+    return tokens
+
+
+# The parser returns None on a syntax error. A division by zero only sets a flag,
+# so that a syntax error later in the line still comes first.
+def parse_expr(tokens, state):
+    value = parse_term(tokens, state)
+    if value is None:
+        return None
+    while state["pos"] < len(tokens) and tokens[state["pos"]] in ("+", "-"):
+        op = tokens[state["pos"]]
+        state["pos"] = state["pos"] + 1
+        right = parse_term(tokens, state)
+        if right is None:
+            return None
+        if op == "+":
+            value = value + right
+        else:
+            value = value - right
+    return value
+
+
+def parse_term(tokens, state):
+    value = parse_unary(tokens, state)
+    if value is None:
+        return None
+    while state["pos"] < len(tokens) and tokens[state["pos"]] in ("*", "/"):
+        op = tokens[state["pos"]]
+        state["pos"] = state["pos"] + 1
+        right = parse_unary(tokens, state)
+        if right is None:
+            return None
+        if op == "*":
+            value = value * right
+        elif right == 0:
+            state["div0"] = True
+            value = 0
+        else:
+            value = value // right
+    return value
+
+
+def parse_unary(tokens, state):
+    if state["pos"] < len(tokens) and tokens[state["pos"]] == "-":
+        state["pos"] = state["pos"] + 1
+        value = parse_unary(tokens, state)
+        if value is None:
+            return None
+        return -value
+    return parse_primary(tokens, state)
+
+
+def parse_primary(tokens, state):
+    if state["pos"] >= len(tokens):
+        return None
+    tok = tokens[state["pos"]]
+    if tok.isdigit():
+        state["pos"] = state["pos"] + 1
+        return int(tok)
+    if tok == "(":
+        state["pos"] = state["pos"] + 1
+        value = parse_expr(tokens, state)
+        if value is None:
+            return None
+        if state["pos"] < len(tokens) and tokens[state["pos"]] == ")":
+            state["pos"] = state["pos"] + 1
+            return value
+        return None
+    return None
+
+
+total = 0
+number = 0
+for line in open("exprs.txt").read().splitlines():
+    number = number + 1
+    tokens = tokenize(line)
+    state = {"pos": 0, "div0": False}
+    value = None
+    if tokens is not None and len(tokens) > 0:
+        value = parse_expr(tokens, state)
+    if value is None or tokens is None or state["pos"] != len(tokens):
+        print(str(number) + ": syntax error")
+    elif state["div0"]:
+        print(str(number) + ": division by zero")
+    else:
+        print(str(number) + ": " + str(value))
+        total = total + value
+
+print("sum " + str(total))

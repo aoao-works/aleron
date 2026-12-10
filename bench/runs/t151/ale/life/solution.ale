@@ -1,0 +1,56 @@
+rows = open("grid.txt").read().splitlines()
+H = len(rows)
+W = len(rows[0])
+grid = [[1 if ch == "#" else 0 for ch in row] for row in rows]
+
+
+def key(g):
+    return tuple(tuple(row) for row in g)
+
+
+def live_count(g):
+    return sum(sum(row) for row in g)
+
+
+def next_grid(g):
+    new = []
+    for r in range(H):
+        out = []
+        for c in range(W):
+            n = 0
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if dr == 0 and dc == 0:
+                        continue
+                    n = n + g[(r + dr) % H][(c + dc) % W]
+            if n == 3 or (n == 2 and g[r][c] == 1):
+                out.append(1)
+            else:
+                out.append(0)
+        new.append(out)
+    return new
+
+
+seen = {key(grid): 0}
+counts = [live_count(grid)]
+step = 0
+repeat_of = None
+while step < 300:
+    grid = next_grid(grid)
+    step = step + 1
+    counts.append(live_count(grid))
+    k = key(grid)
+    if k in seen:
+        repeat_of = seen[k]
+        break
+    seen[k] = step
+
+for row in grid:
+    print("".join("#" if v == 1 else "." for v in row))
+print("live " + str(live_count(grid)))
+if repeat_of is None:
+    print("no repeat")
+else:
+    print("step " + str(step) + " repeats step " + str(repeat_of))
+most = max(counts)
+print("most " + str(most) + " at step " + str(counts.index(most)))

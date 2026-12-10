@@ -1,0 +1,29 @@
+needs = {}
+for line in open("deps.txt").read().splitlines():
+    if ":" not in line:
+        continue
+    left, right = line.split(":", 1)
+    needs[left.strip()] = right.split()
+
+built = []
+done = set()
+while True:
+    ready = [m for m in sorted(needs) if m not in done and all(d in done for d in needs[m])]
+    if not ready:
+        break
+    done.add(ready[0])
+    built.append(ready[0])
+
+depth = {}
+for m in built:
+    best = 0
+    for d in needs[m]:
+        best = max(best, depth[d])
+    depth[m] = best + 1
+
+stuck = [m for m in sorted(needs) if m not in done]
+longest = max(depth.values()) if depth else 0
+
+print("order: " + " ".join(built))
+print("stuck: " + " ".join(stuck))
+print("depth: " + str(longest))

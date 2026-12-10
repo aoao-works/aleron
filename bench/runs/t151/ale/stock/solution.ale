@@ -1,0 +1,31 @@
+lots = {}
+profit = {}
+refused = 0
+for line in open("moves.csv").read().splitlines()[1:]:
+    item, kind, qty_text, price_text = line.split(",")
+    qty = int(qty_text)
+    cents = int(round(float(price_text) * 100))
+    if kind == "buy":
+        lots.setdefault(item, []).append([qty, cents])
+        profit.setdefault(item, 0)
+    else:
+        stock = sum(lot[0] for lot in lots.get(item, []))
+        if qty > stock:
+            refused += 1
+        else:
+            left = qty
+            while left > 0:
+                lot = lots[item][0]
+                take = min(left, lot[0])
+                profit[item] = profit[item] + take * (cents - lot[1])
+                lot[0] = lot[0] - take
+                left = left - take
+                if lot[0] == 0:
+                    lots[item].pop(0)
+
+for item in sorted(lots):
+    left = sum(lot[0] for lot in lots[item])
+    print(item.ljust(8) + str(left).rjust(5) + ("%.2f" % (profit[item] / 100)).rjust(10))
+print("refused " + str(refused))
+best = max(sorted(lots), key=lambda name: profit[name])
+print("best " + best)
