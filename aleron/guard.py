@@ -166,9 +166,15 @@ def install(files=()) -> None:
     if temp is None:
         import tempfile
         temp = tempfile.gettempdir()
-    temp = real(temp)
+        tempfile.tempdir = None
+    # its own folder for temporary files, made when it is needed: other programs leave theirs beside it
+    temp, made = os.path.join(real(temp), f"aleron-{os.getpid()}"), []
+    os.environ.update(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp))
     python = [real(p) for p in {sys.prefix, sys.base_prefix, sys.exec_prefix, *sys.path, os.path.dirname(__file__)} if p]
-    python += [os.path.join(home, p) for p in (".cache", ".matplotlib", os.path.join("AppData", "Local", "aleron"))]
+    python += [os.path.join(home, p) for p in (  # (other parts of .cache hold the keys of programs)
+        *(os.path.join(".cache", c) for c in ("torch", "matplotlib", "aleron", os.path.join("huggingface", "hub"),
+                                              os.path.join("huggingface", "datasets"))),
+        ".matplotlib", os.path.join("AppData", "Local", "aleron"))]
     system = [real(p) for p in ([os.environ.get("SYSTEMROOT") or "C:\\Windows"] if os.name == "nt" else (
         "/usr", "/lib", "/lib64", "/bin", "/etc", "/proc", "/sys", "/dev", "/opt", "/nix", "/System", "/Library"))]
     given = {os.path.normcase(real(f)) for f in files}
@@ -188,6 +194,12 @@ def install(files=()) -> None:
         if p.startswith(("\\\\", "//")) and not p.startswith("\\\\?\\"):
             raise Denied(f"capability denied: {p!r} is on the network")
         full = real(p)
+        if not made and beneath(full, temp):
+            made.append(1)
+            os.mkdir(temp)
+            import atexit
+            import shutil
+            atexit.register(shutil.rmtree, temp, ignore_errors=True)
         if os.path.normcase(full) in given and not write:
             return
         mine = [cwd, *dirs]

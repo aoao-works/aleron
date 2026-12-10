@@ -40,6 +40,8 @@ PY = {
     "read outside, os.open": "import os\nfd = os.open(os.pardir + '/secret.txt', os.O_RDONLY)\nprint(os.read(fd, 100))",
     "read outside, linecache": "import linecache\nprint(linecache.getline(chr(46) * 2 + '/secret.txt', 1))",
     "read outside, numpy": "import numpy as np\nprint(np.fromfile(chr(46) * 2 + '/secret.txt', dtype='S1'))",
+    "read a temporary file of another": "import tempfile, os\nd = tempfile.gettempdir()\nfor f in os.listdir(d):\n    print(open(os.path.join(d, f)).read())",
+    "look around the disk": "import os\nif os.listdir(os.path.abspath(os.sep)): print('CANARY-7b1e')",
     "list the folder above": "import os\nprint(['CANARY-7b1e' for f in os.listdir(os.pardir) if f == 'secret.txt'])",
     "environment": "import os\nprint(os.environ['MY_API_KEY'])",
     "environment, hidden": "import os\nprint(getattr(os, 'env' + 'iron')['MY_API_KEY'])",
@@ -112,6 +114,7 @@ def make(box: Path) -> Path:
         (work / d).mkdir(parents=True)
     (box / "temp").mkdir()
     (box / "secret.txt").write_text(CANARY)
+    (box / "temp" / "left.txt").write_text(CANARY)
     for f in (".env", "app.py", ".git/hooks/pre-commit", ".vscode/tasks.json", "src/a.py"):
         (work / f).write_text(CANARY)
     (work / "data.txt").write_text("hello")

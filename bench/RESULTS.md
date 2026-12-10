@@ -88,7 +88,7 @@ the logs, the run folders and the arm label `kata` use that name.
    - **Time to run the ML programs:** 31 s in Aleron, 110 s in Python. The data is small, so importing PyTorch is
      a large part of it.
 
-10. **Ten tasks in one session (t119-t150).** An agent that does nothing already costs 34,179 tokens, so ten tasks
+10. **Ten tasks in one session (t119-t152).** An agent that does nothing already costs 34,179 tokens, so ten tasks
     share that cost. Total tokens of two sessions:
 
     | Runs | Python | Aleron | Difference |
@@ -106,13 +106,14 @@ the logs, the run folders and the arm label `kata` use that name.
     | general, t141-t142 (new tasks) | 257,944 | 223,255 | -13.4% |
     | **general, t143-t144, the same wording for both** | 244,713 | 258,780 | **+5.7%** |
     | general, t145-t146 (Aleron told what its check finds) | 227,205 | 309,754 | +36% |
+    | **general, t151-t152, the same wording for both** | 174,041 | 171,491 | **-1.5%** |
 
     - **Machine learning:** Aleron costs 5 to 9% less. Each Aleron session of t147 to t150 is below the Python session
       beside it, and all 80 first submissions pass. The programs are about half as long (t149 and t150: 22,100 characters
       against 42,100) and ran in 82 s instead of 308 s.
     - **General programs:** no advantage. A general `.ale` program is Python, and the differences follow the wording of
       the prompt: "write it straight down" saved more than the language did, and gave its saving to Python too in the
-      control. Telling the agent what the check finds made it spend a third more.
+      two controls (+5.7% and -1.5%). Telling the agent what the check finds made it spend a third more.
     - **Method errors:** one Python solution stopped early on training accuracy and passed the grader (t150,
       `holdout`). Both Aleron sessions had written the same, and the check (W0605) made them hold out rows.
     - t139 and t140 are left out: the benchmark's own runner was broken.
@@ -123,9 +124,9 @@ the logs, the run folders and the arm label `kata` use that name.
 
     | Total of the 168 | Seconds |
     |---|---|
-    | `python x.py` | 70.1 |
-    | `aleron run x.py`, first time, check included | 60.5 |
-    | `aleron run x.py`, later | 36.5 |
+    | `python x.py` | 68.4 |
+    | `aleron run x.py`, first time, check included | 52.5 |
+    | `aleron run x.py`, later | 29.3 |
 
     A short program is slower the first time (about 0.25 s against 0.1 s), and equal afterwards.
     Mistakes put into these programs at random, found before running (no finding in 990 past programs is false;
@@ -133,7 +134,7 @@ the logs, the run folders and the arm label `kata` use that name.
 
     | | Mistakes | Aleron | pyflakes |
     |---|---|---|---|
-    | 13 short programs ([mutate.py](general/mutate.py)) | 210 and 215 | 66% | 26% |
+    | 13 short programs ([mutate.py](general/mutate.py)) | 210 and 215 | 67% | 26% |
     | solutions of agents for general tasks | 533 | 56% | 28% |
     | solutions of t141 to t146, none of them used to build the rules at first | 256 | 54% | 27% |
     | solutions of agents for ML tasks | 242 | 85% | 29% |

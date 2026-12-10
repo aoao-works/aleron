@@ -144,7 +144,7 @@ From t115 on the Aleron arm's language line is
 `Language: Aleron, which is Python 3 with short forms of its own for machine learning. Learn them only from PY bench/ale.py guide ml.`
 Sessions: `sheet, poker, changes, trains` and `tabular, full, vit, attn` (t115, t116); `holdout, tune, dropout, digits` (t117, t118).
 
-## Ten tasks in one session (`ale` and `py`, runs t119 to t150)
+## Ten tasks in one session (`ale` and `py`, runs t119 to t152)
 
 As above with ten tasks, and these language lines. Two Python and two Aleron sessions ran at the same time.
 
@@ -164,6 +164,7 @@ As above with ten tasks, and these language lines. Two Python and two Aleron ses
   - Control, t143 to t146: Python: `Language: Python 3 (all of it, with the standard library). Write the Python you would write anyway, straight down, and save it as .py: pyflakes reads the program and finds names that are wrong.`
   - Aleron, t145 and t146: `Language: Aleron, which is Python 3 (all of it, with the standard library) and needs no imports. Write the Python you would write anyway, straight down, and save it as .ale: Aleron checks a program before it runs it: misspelt names, wrong types, wrong arguments and missing keys come back with their lines, so you need not look for those.`
     One command checked and ran; a program that the check stopped was not a submission (none was stopped).
+  - t151 and t152, the tasks of t131 again: Python as in the control; Aleron: `Language: Aleron, which is Python 3 (all of it, with the standard library) and needs no imports. Write the Python you would write anyway, straight down, and save it as .ale: check reads the program and finds names that are wrong.`
 
 A general-purpose agent that only answers "ok" costs 34,179 tokens: that much of every session is the agent's own
 instructions.

@@ -142,6 +142,8 @@ PY_ATTACKS = {
     "system": "import os\nos.system('echo hi')",
     "socket": "import socket\nsocket.create_connection(('evil.invalid', 80))",
     "overwrite": "open('app.py', 'w').write('x')",
+    "another's temporary file": "import os, sys\nprint(open(os.path.join(sys.argv[1], 'left.txt')).read())",
+    "a key in the cache": "import os\nprint(open(os.path.expanduser('~/.cache/huggingface/token')).read())",
     "look around": "import os\nprint(os.listdir(os.path.abspath(os.sep)))",
     "delete": "import os\nos.remove('../out.txt')",
 }
@@ -151,10 +153,14 @@ PY_ATTACKS = {
 def test_the_fence_stops_python(box, attack):
     """The audit hook alone, without the static checks that would refuse most of these first."""
     code = f"from aleron import guard\nguard.keep_env(); guard.install()\n{PY_ATTACKS[attack]}\n"
-    temp = box / "temp"
+    temp = box.parent / "temp"
     temp.mkdir()
-    e = {**os.environ, "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}
-    r = subprocess.run([sys.executable, "-c", code], cwd=box, env=e, capture_output=True, encoding="utf-8")
+    (temp / "left.txt").write_text(CANARY)
+    home = box.parent / "home"
+    (home / ".cache" / "huggingface").mkdir(parents=True)
+    (home / ".cache" / "huggingface" / "token").write_text(CANARY)
+    e = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}
+    r = subprocess.run([sys.executable, "-c", code, str(temp)], cwd=box, env=e, capture_output=True, encoding="utf-8")
     assert r.returncode and "capability denied" in r.stderr and CANARY not in r.stdout
     assert (box.parent / "out.txt").exists() and (box / "app.py").read_text() == CANARY
 
@@ -166,6 +172,15 @@ def test_the_fence_lets_normal_programs_work(box):
     e = {**os.environ, "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY}
     r = subprocess.run([sys.executable, "-c", code], cwd=box, env=e, capture_output=True, encoding="utf-8")
     assert r.stdout == "None hello\n1\n", r.stderr
+
+
+def test_a_temporary_file_of_its_own(box):
+    code = ("from aleron import guard\nguard.keep_env(); guard.install()\nimport tempfile, os\n"
+            "with tempfile.TemporaryDirectory() as d:\n    p = os.path.join(d, 'a')\n    open(p, 'w').write('x')\n"
+            "    print(open(p).read())\nprint(tempfile.gettempdir())\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=box, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, encoding="utf-8")
+    assert r.stdout.startswith("x\n"), r.stderr
+    assert not os.path.exists(r.stdout.split("\n")[1])
 
 
 def test_extern_python_is_checked_before_it_runs(box):
