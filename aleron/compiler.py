@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 from dataclasses import dataclass, field
 
 from . import ast as A
@@ -215,9 +216,31 @@ def own_returns(tree) -> bool:
     return any(isinstance(n, ast.FunctionDef) and n.name in used and gives(n.body[-1]) for n in ast.walk(tree))
 
 
+def interpolates(src: str) -> bool:
+    """Does a string without an `f` hold names of the program in braces, as only Aleron reads them: "total={total}"?"""
+    import ast
+    from .lexer import _FSTR
+    if _FSTR.search(src) or ".format" in src or (tree := ast_of(src)) is None:
+        return False
+    nodes = list(ast.walk(tree))
+    names = {n.id for n in nodes if isinstance(n, ast.Name)} | {a.arg for a in nodes if isinstance(a, ast.arg)} | {
+        f.name for f in nodes if isinstance(f, (ast.FunctionDef, ast.ClassDef))}
+    docs = {id(n.value) for n in nodes if isinstance(n, ast.Expr)}
+    for n in nodes:
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+            for m in re.finditer(r"\{([^{}:\n]*\w[^{}:\n]*)(?::[^{}\n]*)?\}", n.value):
+                try:
+                    inside = [x.id for x in ast.walk(ast.parse(m[1].strip(), mode="eval")) if isinstance(x, ast.Name)]
+                except (SyntaxError, ValueError):
+                    continue
+                if inside and names.issuperset(inside):
+                    return True
+    return False
+
+
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:
     """A Python program with something in it that Aleron does not know (`beyond`)."""
-    if not beyond or len(diagnostics.FILES) > 1:
+    if not beyond or len(diagnostics.FILES) > 1 or interpolates(src):
         return None
     from . import plain
     found = plain.check(src, path)

@@ -558,7 +558,7 @@ class Library:
         self.key_ok(st.key)
         code = f"new {self.mapcls(st)}()"
         for p in pairs:
-            code = f"dupdate({code}, {p})"
+            code = f"dzips({code}, {p[5:]}" if p.startswith("zips(") else f"dupdate({code}, {p})"
         return code, {st}
 
     def pairs(self, st, ty) -> None:

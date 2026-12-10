@@ -9,7 +9,7 @@ import sys
 
 from .builtins import BUILTINS, LAYERS
 from .checker import fmt_effects
-from .compiler import Result, analyze, build
+from .compiler import Result, analyze, build, learning
 from .diagnostics import CODES
 from .types import LayerT, ModelT
 
@@ -44,8 +44,16 @@ def _report(r: Result, file: str, as_json: bool) -> None:
         print("ok")
 
 
+def check_python(file: str) -> Result:
+    """A .py file is Python, whatever else Aleron could read it as."""
+    from . import plain
+    src = _read(file)
+    found = plain.check(src, file, imports_all=True)
+    return analyze(src, file) if found is None else learning(src, Result(None, None, found))
+
+
 def cmd_check(a) -> int:
-    r = analyze(_read(a.file), a.file)
+    r = analyze(_read(a.file), a.file) if not a.file.endswith(".py") else check_python(a.file)
     _report(r, a.file, a.json)
     if not a.json:
         _log_check(a.file, _read(a.file), [{"code": d.code, "line": d.line, "msg": d.msg} for d in r.diags])

@@ -20,8 +20,8 @@ from .diagnostics import Diag
 _OWN = {"__name__", "__file__", "__doc__", "__builtins__", "__spec__", "__package__", "__annotations__"}
 
 
-def check(src: str, path: str | None) -> list | None:
-    """What is wrong with this Python program; None if it is not Python at all."""
+def check(src: str, path: str | None, imports_all=False) -> list | None:
+    """What is wrong with this Python program; None if it is not Python at all. imports_all: it must import what it uses."""
     try:
         tree = ast.parse(src)
         table = symtable.symtable(src, path or "<main>", "exec")
@@ -30,14 +30,14 @@ def check(src: str, path: str | None) -> list | None:
     from . import given
     from .guard import allowed_hosts
     from .pysafe import safety_checks, safety_tree
-    lacks = given.missing(src, tree)
+    lacks = [] if imports_all else given.missing(src, tree)
     if lacks:                       # what it uses without importing it
         unsafe = safety_checks("; ".join(lacks) + "\n" + src, allowed_hosts())
         for d in unsafe:
             d.line -= 1
     else:
         unsafe = []
-    unsafe = unsafe or ([d for _, d in safety_tree([path], allowed_hosts())] if path else
+    unsafe = unsafe or ([here(d, f, path) for f, d in safety_tree([path], allowed_hosts())] if path else
                         safety_checks(src, allowed_hosts()))
     whole = given.program(src) if lacks else tree
     known = {n for text in lacks for n in given.gives(text)}
@@ -50,6 +50,13 @@ def check(src: str, path: str | None) -> list | None:
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)
     return sorted(out, key=lambda d: (d.line, d.col))
+
+
+def here(d: Diag, file: str, path: str) -> Diag:
+    """A problem of a file that the program imports, told at the top of the program."""
+    if file != path:
+        d.msg, d.line, d.col = f"{file}:{d.line}: {d.msg}", 1, 1
+    return d
 
 
 def types(tree, path: str | None, known=frozenset(), implicit=False) -> list:

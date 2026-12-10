@@ -14,6 +14,7 @@ import ast
 import builtins
 import collections
 import contextlib
+import functools
 import importlib
 import importlib.util
 import inspect
@@ -2558,7 +2559,7 @@ class Walker:
             except Exception:
                 pass
         try:
-            inspect.signature(obj).bind(*args, **kw)
+            signature(obj).bind(*args, **kw)
         except TypeError as ex:
             if obj not in (dict, Exception) and not (isinstance(obj, type) and issubclass(obj, BaseException)):
                 raise Wrong("E0202", f"`{name}`: {ex}") from None
@@ -3062,6 +3063,26 @@ def certain(body, i: str):
             todo += ast.iter_child_nodes(n)
 
 
+@functools.cache
+def signed(obj):
+    try:
+        return inspect.signature(obj)
+    except ValueError as ex:
+        return ex
+
+
+def signature(obj):
+    """inspect.signature, which takes long to read that of a function in C."""
+    try:
+        s = signed(obj)
+    except TypeError:                   # no key of a dict, or no function
+        s = inspect.signature(obj)
+    if isinstance(s, ValueError):
+        raise s
+    return s
+
+
+@functools.cache
 def has_yield(node) -> bool:
     todo = list(node.body)
     while todo:

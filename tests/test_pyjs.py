@@ -313,3 +313,32 @@ def test_ints_and_infinity(tmp_path):
     pyjs.generate(ast.parse(src))
     (tmp_path / "x.ale").write_text(src, encoding="utf-8")
     assert ale(tmp_path / "x.ale", tmp_path).stdout == python(src, tmp_path).stdout
+
+
+def test_a_py_file(tmp_path):
+    """`aleron run x.py`: checked before it runs, and long loops run on Node.js."""
+    f = tmp_path / "x.py"
+    f.write_text("def f(a):\n    return a\nprint('started')\nprint(f(1, 2), jsn)\n", encoding="utf-8")
+    r = ale(f, tmp_path, "auto")
+    assert r.returncode == 1 and "started" not in r.stdout and "E0202" in r.stdout and "E0101" in r.stdout
+    src = "from helper import twice\ndef f(n):\n    s = 0\n    for i in range(n):\n        s += i % 7\n    return s\nprint(f(3000000), twice(2))\n"
+    (tmp_path / "helper.py").write_text("def twice(x):\n    return x * 2\n", encoding="utf-8")
+    f.write_text(src, encoding="utf-8")
+    assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "4"]
+    assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "4"]
+    (tmp_path / "helper.py").write_text("def twice(x):\n    return x * 3\n", encoding="utf-8")
+    assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "6"]
+    (tmp_path / "helper.py").write_text("import subprocess\ndef twice(x):\n    return x * 3\n", encoding="utf-8")
+    r = ale(f, tmp_path, "auto")
+    assert r.returncode == 1 and "E0702" in r.stdout
+    f.write_text(src.replace("from helper import twice\n", "").replace(", twice(2)", ""), encoding="utf-8")
+    assert ale(f, tmp_path, "auto").stdout == "8999994\n"
+    if launch.find_node():
+        assert next((tmp_path / "cache").glob("x-*.js"))
+
+
+def test_a_crash_shows_the_program_only(tmp_path):
+    f = tmp_path / "x.py"
+    f.write_text("import json\ndef f(x):\n    return 1 // x\nprint(json.dumps(f(len(''))))\n", encoding="utf-8")
+    r = ale(f, tmp_path, "auto")
+    assert r.returncode == 1 and "ZeroDivisionError" in r.stderr and "line 3" in r.stderr and "launch.py" not in r.stderr

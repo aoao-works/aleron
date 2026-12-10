@@ -154,8 +154,13 @@ def _host(url: str) -> str | None:
 
 def safety_tree(paths, allow_net=()) -> list:
     """[(file, problem)] of these Python files and of the files next to them that they import."""
-    out, todo, seen = [], [os.path.abspath(p) for p in paths], set()
     shown = {os.path.abspath(p): p for p in paths}
+    return [(shown.get(p, p), d) for p, src in sources(paths) for d in safety_checks(src, allow_net)]
+
+
+def sources(paths) -> list:
+    """[(full path, text)] of these Python files and of the files next to them that they import."""
+    out, todo, seen = [], [os.path.abspath(p) for p in paths], set()
     while todo:
         p = todo.pop(0)
         if p in seen:
@@ -167,7 +172,7 @@ def safety_tree(paths, allow_net=()) -> list:
             tree = ast.parse(src)
         except (OSError, SyntaxError, ValueError):
             continue
-        out += [(shown.get(p, p), d) for d in safety_checks(src, allow_net)]
+        out.append((p, src))
         folder = os.path.dirname(p)
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):

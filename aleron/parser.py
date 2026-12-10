@@ -51,10 +51,11 @@ class Parser:
         self.modules: dict = {"torch": "torch", "F": "torch.nn.functional", "nn": "torch.nn",
                               "optim": "torch.optim"} if self.model else {}     # name -> the module it stands for (`import math as m`)
         self.names: dict = {}       # name -> (module, name): `from math import sqrt as root`
+        called = calls(toks)
         own = given(toks)           # what Python's own modules hold needs no import
         self.names.update({n: (m, n) for m in ("collections", "heapq", "bisect", "itertools", "functools")
-                           for n in pylib.MODULES.get(m, ()) if n not in own and calls(toks, n, "(")})
-        self.modules.update({m: m for m in pylib.MODULES if m not in own and calls(toks, m, ".")})
+                           for n in pylib.MODULES.get(m, ()) if n not in own and (n, "(") in called})
+        self.modules.update({m: m for m in pylib.MODULES if m not in own and (m, ".") in called})
         self.files = 0              # `with open(...)` so far
         self.raises: set = set()    # the program's own exception classes
 
@@ -1914,8 +1915,9 @@ def given(toks: list[Tok]) -> set:
         k.kind == "op" and k.val in ("=", ",", ":") or p is not None and p.kind == "kw" and p.val in ("fn", "for", "struct", "model", "let", "var"))}
 
 
-def calls(toks: list[Tok], name: str, how: str) -> bool:
-    return any(t.kind == "ident" and t.val == name and k.kind == "op" and k.val == how for t, k in zip(toks, toks[1:]))
+def calls(toks: list[Tok]) -> set:
+    """What comes right before a `(` or a `.`."""
+    return {(t.val, k.val) for t, k in zip(toks, toks[1:]) if t.kind == "ident" and k.kind == "op"}
 
 
 def parse(toks: list[Tok]) -> A.Program:

@@ -424,7 +424,7 @@ class Gen(pyjslib.Library):
         if ty == {"s"}:
             return code
         if ty == {"i"}:
-            return f"String({code})"
+            return f"istr({code})"
         if ty == {"f"}:
             return f"floatRepr({code})"
         self.touch_text(ty)
@@ -1584,7 +1584,7 @@ class Gen(pyjslib.Library):
             else:
                 parts.append(self.formatted(code, ty, v.format_spec))
         parts = [p for p in parts if p != '""'] or ['""']
-        if not parts[0].startswith('"') and len(parts) > 1 or len(parts) == 1 and not parts[0].startswith(('"', "String(", "floatRepr(", "str(", "repr(", "fmt(", "fixed(")):
+        if not parts[0].startswith('"') and len(parts) > 1 or len(parts) == 1 and not parts[0].startswith(('"', "istr(", "floatRepr(", "str(", "repr(", "fmt(", "fixed(")):
             parts.insert(0, '""')
         return "(" + " + ".join(parts) + ")", "s"
 
@@ -1594,7 +1594,7 @@ class Gen(pyjslib.Library):
             if (m := re.fullmatch(r"\.(\d)f", text)) and floats(ty):
                 return f"fixed({code}, {m[1]})"
             if (m := re.fullmatch(r"0?(\d+)d?", text)) and ty == {"i"} and text[0] in "0123456789":
-                return f"String({code}).padStart({m[1]})" if text[0] != "0" else f"fmt({code}, {json.dumps(text)}, {self.desc(ty)})"
+                return f"istr({code}).padStart({m[1]})" if text[0] != "0" else f"fmt({code}, {json.dumps(text)}, {self.desc(ty)})"
             s = json.dumps(text)
         else:
             s = self.e_JoinedStr(spec)[0]
@@ -2356,7 +2356,10 @@ def heavy(tree) -> bool:
             return float(x.value) if isinstance(x, ast.Constant) and type(x.value) is int else float(big)
         if isinstance(e, (ast.Tuple, ast.List)):
             return len(e.elts) or 1
-        return 100.0
+        if isinstance(e, ast.Call) and (e.func.attr if isinstance(e.func, ast.Attribute) else getattr(e.func, "id", "")) in (
+                "permutations", "combinations", "product"):
+            return 100_000.0
+        return 100.0 if big < 1000 else 300.0
 
     def work(n) -> float:
         if isinstance(n, (ast.FunctionDef, ast.Lambda)):
