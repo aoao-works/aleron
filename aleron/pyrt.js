@@ -13,7 +13,7 @@ class PyObj {}
 class BaseException extends PyObj { __init___(...a) { this.args_ = a; } }
 const E = { BaseException };
 for (const [n, b] of [["Exception", "BaseException"], ["ArithmeticError", "Exception"], ["LookupError", "Exception"], ["ValueError", "Exception"],
-  ["TypeError", "Exception"], ["RuntimeError", "Exception"], ["OSError", "Exception"], ["AssertionError", "Exception"], ["AttributeError", "Exception"],
+  ["TypeError", "Exception"], ["RuntimeError", "Exception"], ["SyntaxError", "Exception"], ["OSError", "Exception"], ["AssertionError", "Exception"], ["AttributeError", "Exception"],
   ["NameError", "Exception"], ["StopIteration", "Exception"], ["EOFError", "Exception"], ["MemoryError", "Exception"], ["SystemExit", "BaseException"],
   ["KeyboardInterrupt", "BaseException"], ["ZeroDivisionError", "ArithmeticError"], ["OverflowError", "ArithmeticError"], ["IndexError", "LookupError"],
   ["KeyError", "LookupError"], ["NotImplementedError", "RuntimeError"], ["RecursionError", "RuntimeError"], ["FileNotFoundError", "OSError"],
@@ -117,8 +117,14 @@ function powf(a, b) {
 }
 function powm(a, b) { return isNum(a) && isNum(b) ? (INTS(a, b) ? (b >= 0 && Math.abs(a ** b) <= MAX ? a ** b : deopt("int or float")) : powf(a, b)) : dop("pow", "**", a, b); }
 function pow3(a, b, m) {
-  if (b < 0 || typeof b !== "number") deopt("a negative power");
+  if (b < 0) deopt("a negative power");
   let r = 1, x = mod(a, m);
+  if (typeof b === "bigint") {
+    let y = BigInt(x), o = 1n;
+    const w = BigInt(m);
+    for (; b > 0n; b >>= 1n) { if (b & 1n) o = o * y % w; y = y * y % w; }
+    return mod(norm(o), m);
+  }
   while (b > 0) { if (b % 2 === 1) r = mulmod(r, x, 0, m); b = Math.floor(b / 2); if (b > 0) x = mulmod(x, x, 0, m); }
   return mod(r, m);
 }
@@ -1121,6 +1127,12 @@ class Random extends PyObj {
   choice(xs) { if (typeof xs !== "string" && !Array.isArray(xs)) deopt("choice()"); if (!xs.length) raise("IndexError"); return xs[this.below(xs.length)]; }
   shuffle(xs) { if (!Array.isArray(xs)) deopt("shuffle()"); for (let i = xs.length - 1; i > 0; i--) { const j = this.below(i + 1), t = xs[i]; xs[i] = xs[j]; xs[j] = t; } return null; }
   uniform(a, b) { return a + (b - a) * this.random(); }
+  sampleRange(n, k) {                  // of a long range, without making a list of it
+    if (!(n > 100 && k <= 5)) return this.sample(Array.from({ length: n }, (_, i) => i), k);
+    const o = [];
+    while (o.length < k) { const j = this.below(n); if (!o.includes(j)) o.push(j); }
+    return o;
+  }
   sample(p, k) {
     if (typeof p !== "string" && !Array.isArray(p)) deopt("sample()");
     const n = p.length, o = [];

@@ -837,6 +837,9 @@ def test_errors_that_python_has_not():
 def test_modules_without_import(tmp_path):
     assert errors("o = json.loads('[1]')\nprint(o[0] + 1)\n") == ([], True)
     assert errors("print(read_csv('a.csv'), json.dumps(1))\n")[1] is False          # an Aleron program
+    assert errors(BEYOND + "print(datetime.now() + timedelta(days=1), StringIO().getvalue(), sqrt(2), date(2024, 1, 1), bisect([1], 2))\n") == ([], True)
+    assert errors(BEYOND + "print(datetime.date(2024, 1, 1) + datetime.timedelta(days=1), bisect.bisect([1], 2), time.time())\n") == ([], True)
+    assert errors(BEYOND + "print(os.environ)\n") == (["E0704"], True)
 
 
 def test_sets_as_python_has_them():

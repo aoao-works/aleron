@@ -12,7 +12,7 @@ import sys
 MODULES = {"math", "random", "sys", "time", "collections", "heapq", "itertools", "functools", "copy", "bisect", "operator", "string", "dataclasses",
            "typing", "abc", "enum", "re", "__future__"}
 EXCEPTIONS = set("""BaseException Exception ArithmeticError LookupError ValueError TypeError RuntimeError OSError AssertionError AttributeError NameError
-StopIteration EOFError MemoryError SystemExit KeyboardInterrupt ZeroDivisionError OverflowError IndexError KeyError NotImplementedError RecursionError
+StopIteration EOFError MemoryError SystemExit KeyboardInterrupt ZeroDivisionError OverflowError IndexError KeyError NotImplementedError RecursionError SyntaxError
 FileNotFoundError PermissionError TimeoutError ConnectionError UnicodeDecodeError""".split())
 TYPES = set("""int str float bool list tuple dict set frozenset len abs sum min max sorted ord chr repr round object any all bytes range enumerate zip map
 filter reversed print type divmod pow hex bin oct""".split())
@@ -669,7 +669,7 @@ class Library:
         if floats(each) and (start is None or s == "0" or s == "0.0"):
             return f"sumf({code})", ("f" if start is None or st == {"f"} else "f")
         if each <= NUMS and st <= NUMS and each:
-            return f"summ({code}, {s})", frozenset("if") if "i" in st | each else frozenset("f")
+            return f"summ({code}, {s})", (frozenset("if") if "f" in st | each else frozenset("ie")) if "i" in st | each else frozenset("f")
         if not each:
             return f"sumAny({code}, {s})", st
         out = set(st)
@@ -1150,6 +1150,7 @@ class Library:
                 self.add_vals(st, t)
             return f"dcopy({o})", {st}
         if name == "popitem":
+            self.ordered(oty)
             st = self.site(node, "tuple", "item")
             self.set_items(st, [key, val])
             last = kws["last"].code if "last" in kws else a[0] if a else "true"
@@ -1439,6 +1440,9 @@ class Library:
             return f"{o}.shuffle({a[0]})", NONE
         if name == "sample":
             k = a[1] if len(a) > 1 else kws["k"].code
+            r = node.args[0]
+            if isinstance(r, ast.Call) and isinstance(r.func, ast.Name) and r.func.id == "range" and len(r.args) == 1 and k.isdigit():
+                return f"{o}.sampleRange({self.expr(r.args[0])[0]}, {k})", {self.new_list(node, frozenset("i"))}
             return f"{o}.sample({a[0]}, {k})", {self.new_list(node, self.elems(args[0].ty))}
         if name == "choices" and len(a) == 1 and set(kws) <= {"k"}:
             return f"{o}.choices({a[0]}, {kws['k'].code if kws else 1})", {self.new_list(node, self.elems(args[0].ty))}

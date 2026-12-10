@@ -169,7 +169,8 @@ def ast_of(src: str):
     except (SyntaxError, ValueError):
         return None
     from . import given
-    own = given.OTHER.keys() - {"copy"} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
+    from .builtins import BUILTINS
+    own = given.OTHER.keys() - BUILTINS.keys() | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
         n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
         a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | {
         (a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}

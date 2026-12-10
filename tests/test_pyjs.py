@@ -257,3 +257,19 @@ def test_slow_programs_move(tmp_path):
     assert [p.name for p in (tmp_path / "cache").glob("*.slow")]
     assert (next((tmp_path / "cache").glob("*.slow"))).read_bytes()
     assert ale(tmp_path / "x.ale", tmp_path, "auto").stdout == "3 True\n"
+
+
+@pytest.mark.parametrize("show", ["print(d)", "print(list(d))", "print(d.popitem())", "for x in s: print(x)", "print(max(d, key=d.get))"])
+def test_the_order_of_a_set(show):
+    """CPython's order of a set of numbers is not known here: what would show it is left to CPython."""
+    src = "s = {10, 3, 7, 100, 64, 33}\nd = {}\nfor x in s:\n    d[x] = d.get(x, 0) + 1\n"
+    pyjs.generate(ast.parse(src + "print(len(d))\n"))
+    with pytest.raises(pyjs.NoJs):
+        pyjs.generate(ast.parse(src + show + "\n"))
+
+
+def test_ints_and_infinity(tmp_path):
+    src = "import math\nINF = float('inf')\nd = [0, INF, 3]\nd[1] = min(d[1], d[0] + 7)\nprint(d, sum(x for x in d if x < INF), max(d), pow(3, 10 ** 18 + 9, 2 ** 89 - 1))\n"
+    pyjs.generate(ast.parse(src))
+    (tmp_path / "x.ale").write_text(src, encoding="utf-8")
+    assert ale(tmp_path / "x.ale", tmp_path).stdout == python(src, tmp_path).stdout
