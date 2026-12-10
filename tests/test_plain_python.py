@@ -916,6 +916,21 @@ def test_more_mistakes(src, want):
     assert sorted({d.line for d in plain.check(src, None, imports_all=True) if d.severity == "error"}) == want
 
 
+KEYS = """caches = {}
+for name in "ab":
+    caches[name] = {"hits": 0, "misses": 0, "left": 3}
+for c in caches.values():
+    c["left"] -= 1
+    c["hits"] += 1
+    c["mises"] += 1
+"""
+
+
+@pytest.mark.parametrize("src, want", [(KEYS, [7]), (KEYS.replace("mises", "misses"), []), (KEYS + "print('mises' in c)", [])])
+def test_a_key_that_nothing_puts_in(src, want):
+    test_more_mistakes(src, want)
+
+
 @pytest.mark.parametrize("src", [
     "def f(xs):\n    for x in xs:\n        if x > 2:\n            t = t + 1\n        else:\n            t = 0\n    return t\nprint(f([1, 3]))\n",
     "x = [ch for ch in 'ab']\ny = {ch: 1 for ch in x}\nprint(x, y, [i for i in range(3)], sum(i for i in y.values()))\n",

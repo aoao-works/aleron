@@ -47,7 +47,7 @@ def check(src: str, path: str | None, imports_all=False) -> list | None:
         out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
         return sorted(unsafe + out + types(whole, path, {(d.line, d.code) for d in out}), key=lambda d: (d.line, d.col))
     out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
-    out += lost(tree)
+    out += lost(tree) + keys(tree)
     out += types(whole, path, {(d.line, d.code) for d in out})
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)
@@ -74,6 +74,50 @@ def lost(tree) -> list:
                 ast.Compare, ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.IfExp, ast.JoinedStr, ast.List, ast.Tuple, ast.Dict, ast.Name)):
             out.append(Diag("E0201", f"`{n.name}` gives nothing back: its last line has no `return`", s.lineno, s.col_offset + 1,
                             fix="write `return` in front of it"))
+    return out
+
+
+FROM_OUTSIDE = {"json", "csv", "pickle", "marshal", "shelve", "configparser", "tomllib", "yaml", "sqlite3", "argparse", "string",
+                "plistlib", "xml", "requests", "urllib", "http", "dataclasses", "typing", "ast", "inspect", "struct", "re"}
+
+
+def keys(tree) -> list:
+    """c["misses"] += 1, where nothing in the program ever puts "misses" into a dict: c is made by a literal that has
+    the other keys that the program reads from it."""
+    if any(m.split(".")[0] in FROM_OUTSIDE for m in imports(tree)):
+        return []
+    read: dict = {}                          # variable -> key -> the first place that reads it
+    slices, loose, texts, made = set(), set(), [], []
+    changed = {id(n.target) for n in trees.walk(tree) if isinstance(n, ast.AugAssign)}
+    for n in trees.walk(tree):
+        if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name):
+            fixed = isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str)
+            if fixed and (isinstance(n.ctx, ast.Load) or id(n) in changed):
+                slices.add(id(n.slice))
+                read.setdefault(n.value.id, {}).setdefault(n.slice.value, n)
+            elif not fixed and not isinstance(n.ctx, ast.Load):
+                loose.add(n.value.id)        # c[k] = 1: any key
+        elif isinstance(n, ast.Dict) and len(n.keys) > 1:
+            if any(k is None for k in n.keys):
+                return []                    # {**a, ...}
+            made.append({k.value for k in n.keys if isinstance(k, ast.Constant)})
+        elif isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name) and f.id == "dict" and (n.args or n.keywords) or isinstance(f, ast.Attribute) and f.attr == "update":
+                return []
+        elif isinstance(n, ast.DictComp):
+            return []
+    for n in trees.walk(tree):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in slices:
+            texts.append(n.value)
+    out = []
+    for v, ks in read.items():
+        if v in loose:
+            continue
+        for k, n in ks.items():
+            others = ks.keys() - {k}
+            if len(others) > 1 and not any(k in t for t in texts) and any(others <= m for m in made):
+                out.append(Diag("E0101", f"nothing puts {k!r} into `{v}`", n.lineno, n.col_offset + 1))
     return out
 
 
