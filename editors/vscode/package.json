@@ -1,0 +1,50 @@
+{
+  "name": "aleron",
+  "displayName": "Aleron",
+  "description": "File icon, syntax highlighting and editing support for the Aleron language (.ale)",
+  "version": "0.1.1",
+  "publisher": "aoao-works",
+  "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aoao-works/aleron"
+  },
+  "engines": {
+    "vscode": "^1.64.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "aleron",
+    "machine learning",
+    "pytorch"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "aleron",
+        "aliases": [
+          "Aleron",
+          "aleron"
+        ],
+        "extensions": [
+          ".ale"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/aleron-light.svg",
+          "dark": "./icons/aleron-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "aleron",
+        "scopeName": "source.aleron",
+        "path": "./syntaxes/aleron.tmLanguage.json"
+      }
+    ]
+  }
+}

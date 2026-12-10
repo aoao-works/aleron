@@ -1,0 +1,96 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Aleron",
+  "scopeName": "source.aleron",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#declaration" },
+    { "include": "#keyword" },
+    { "include": "#number" },
+    { "include": "#type" },
+    { "include": "#call" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.aleron",
+      "match": "//.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.aleron",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.aleron", "match": "\\\\[nt\"\\\\]|\\{\\{|\\}\\}" },
+        {
+          "name": "meta.interpolation.aleron",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.aleron" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.aleron" } },
+          "contentName": "source.aleron",
+          "patterns": [
+            { "include": "#keyword" },
+            { "include": "#number" },
+            { "include": "#call" },
+            { "include": "#operator" }
+          ]
+        }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.aleron" },
+            "2": { "name": "entity.name.function.aleron" }
+          }
+        },
+        {
+          "match": "\\b(model|struct|enum|api|extern)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.aleron" },
+            "2": { "name": "entity.name.type.aleron" }
+          }
+        }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.control.aleron", "match": "\\b(if|else|for|in|while|match|return|break)\\b" },
+        { "name": "storage.type.aleron", "match": "\\b(fn|model|struct|enum|api|extern)\\b" },
+        { "name": "storage.modifier.aleron", "match": "\\b(let|var|const)\\b" },
+        { "name": "keyword.other.aleron", "match": "\\b(use|uses)\\b" },
+        { "name": "keyword.operator.logical.aleron", "match": "\\b(and|or|not)\\b" },
+        { "name": "constant.language.boolean.aleron", "match": "\\b(true|false)\\b" }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.aleron",
+      "match": "\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b"
+    },
+    "type": {
+      "patterns": [
+        { "name": "support.type.primitive.aleron", "match": "\\b(f32|f64|i32|i64|bool)\\b" },
+        { "name": "entity.name.type.aleron", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
+      ]
+    },
+    "call": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": { "1": { "name": "entity.name.function.call.aleron" } }
+    },
+    "operator": {
+      "patterns": [
+        { "name": "keyword.operator.pipe.aleron", "match": "\\|>" },
+        { "name": "keyword.operator.arrow.aleron", "match": "->|=>" },
+        { "name": "keyword.operator.range.aleron", "match": "\\.\\." },
+        { "name": "keyword.operator.comparison.aleron", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.aleron", "match": "=" },
+        { "name": "keyword.operator.arithmetic.aleron", "match": "[-+*/%@]" },
+        { "name": "keyword.operator.try.aleron", "match": "\\?" }
+      ]
+    }
+  }
+}
