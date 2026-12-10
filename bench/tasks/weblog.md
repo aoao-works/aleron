@@ -10,7 +10,7 @@ Print:
 - `requests <n> malformed <n>`
 - `status 2xx <n> 3xx <n> 4xx <n> 5xx <n>`
 - `sent <bytes of all requests> bytes`
-- the 5 paths with the most requests, one per line: `<path> <requests> <mean bytes per request, one decimal>` (ties: the path that comes first in
+- the 5 paths with the most requests, one per line: `<path> <requests> <mean bytes per request, one decimal, as Python's `.1f` writes it>` (ties: the path that comes first in
   alphabetical order; `-` counts as 0 bytes)
 - `most errors <address> <n>`: the address with the most 4xx and 5xx answers (ties: the one seen first in the log)
 - `busiest hour <yyyy-mm-dd hh>:00 <requests>` (ties: the earliest)

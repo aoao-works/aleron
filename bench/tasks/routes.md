@@ -10,7 +10,7 @@ Print three lines:
    the start (which is named only once, at the beginning). If several trips are the shortest, take the one whose list of names comes first in
    alphabetical order.
 2. `nearest <length>: <names>`: the trip that always goes on to the nearest city that is left (ties: the first in alphabetical order)
-3. `saved <how much shorter the best trip is, in percent of the nearest trip, one decimal>%, longest leg <a>-<b> <length>`: the longest leg of the best trip,
+3. `saved <how much shorter the best trip is, in percent of the nearest trip, one decimal, as Python's `.1f` writes it>%, longest leg <a>-<b> <length>`: the longest leg of the best trip,
    with its cities in the order of the trip (ties: the first on the trip; the way back to the start counts too)
 
 The program must finish in less than a minute (trying all orders would take hours; keep the best way to each city for each

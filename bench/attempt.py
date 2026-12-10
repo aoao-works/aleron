@@ -273,7 +273,7 @@ def main() -> int:
     if task in DATA_TASKS:
         work = Path(tempfile.mkdtemp(prefix=f"kb_{task}_"))
         for f in (ROOT / "bench" / "data" / DATA_DIR.get(task, task)).iterdir():
-            if f.suffix in (".csv", ".tsv", ".txt"):
+            if f.suffix in (".csv", ".tsv", ".txt", ".json", ".log") or f.name == "doc.md":
                 shutil.copy(f, work / f.name)
     wd = work or d
 
