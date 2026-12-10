@@ -158,16 +158,31 @@ checks, and every prompt, solution and log is committed
 | Trustworthy passes (no method error behind the score) | 32/40 | **36/40** |
 | Tokens spent by the agents | 1854.8k | 1905.5k (+2.7%) |
 
+Tokens of two agents (Claude Haiku) that each solve ten tasks in a row, with the same words in both prompts:
+
+| | Python | Aleron |
+|---|---|---|
+| Machine learning, small tasks (t147, t148) | 134.4k | **122.6k (-9%)** |
+| Machine learning, longer tasks (t149, t150) | 148.5k | **140.6k (-5%)** |
+| General programs (t143, t144) | **244.7k** | 258.8k (+6%) |
+| General programs (t151, t152) | 174.0k | 171.5k (-1%) |
+
+For general programs that is no difference: a general Aleron program is Python.
+
 Programs written in both languages to do the same thing (Windows 11, Python 3.15, Node.js 26):
 
 | | Python | Aleron |
 |---|---|---|
 | Tokens, 19 machine-learning programs | 7327 | **4760 (-35%)** |
-| Tokens, 13 general programs | 2928 | **2713 (-7%)** |
-| Time, 13 general programs | 3.6 s | **1.8 s** (0.2 to 1.2 times Python's, per program; 2.9 s the first time, when it compiles) |
-| Time, 18 machine-learning programs (start-up included) | 77 s | **24 s** |
-| Bugs found before running, of 213 and 221 random mistakes in the general programs | 27% (pyflakes) | **68%** |
-| Attacks that worked, of 41 Python programs | 41 | **0** (`aleron run x.py`; 29 refused before running) |
+| Tokens, 13 general programs | 2928 | **2695 (-8%)** |
+| Time, 13 general programs | 2.8 s | **1.5 s** (2.8 s the first time, when it compiles: a program that takes 0.06 s in Python takes 0.14 s then) |
+| Time, 168 Python programs that agents wrote, run with `aleron run x.py` | 53 s | **22 s** (43 s the first time); 167 print the same, one is refused for its `eval` |
+| Time, 18 machine-learning programs (start-up included) | 57 s | **18 s** |
+| Bugs found before running, of 215 and 210 random mistakes in the general programs | 26% (pyflakes) | **67%** |
+| Attacks that worked, of 43 Python programs | 43 | **0** (`aleron run x.py`; 28 refused before running, 15 stopped when they tried) |
+
+On Python code that has no mistakes the check should say nothing: it reports nothing in 1029 of 1030 programs that agents
+wrote (the other one uses `eval`), and 6 lines in the 693 files of Python's standard library.
 
 The programs were written to be short, and the attacks by the author of the checks: read these numbers as what is
 possible, not as what an agent will get. Reproduce them with `bench/reference/compare.py`,
