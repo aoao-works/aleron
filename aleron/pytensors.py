@@ -5,7 +5,6 @@ known, only a call that PyTorch refuses whatever the shape is (a str for a numbe
 from __future__ import annotations
 
 import ast
-import inspect
 import sys
 import warnings
 
@@ -198,6 +197,7 @@ class Torch:
     # ---- calls
     def bind(self, f, args, kw, name, me=False):
         try:
+            import inspect
             inspect.signature(f).bind(*([None] if me else []), *args, **kw)
         except TypeError as ex:
             raise Wrong("E0202", f"`{name}`: {ex}") from None

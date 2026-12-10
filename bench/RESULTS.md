@@ -88,6 +88,59 @@ the logs, the run folders and the arm label `kata` use that name.
    - **Time to run the ML programs:** 31 s in Aleron, 110 s in Python. The data is small, so importing PyTorch is
      a large part of it.
 
+10. **Ten tasks in one session (t119-t150).** An agent that does nothing already costs 34,179 tokens, so ten tasks
+    share that cost. Total tokens of two sessions:
+
+    | Runs | Python | Aleron | Difference |
+    |---|---|---|---|
+    | ML, t119-t120 | 124,880 | 139,328 | +11.6% |
+    | ML, t121-t122 | 134,282 | 145,332 | +8.2% |
+    | ML, t123-t124 | 129,899 | 138,132 | +6.3% |
+    | ML, t129-t130 (shorter guide) | 131,380 | 124,783 | -5.0% |
+    | **ML, t147-t148, the same wording for both** | 134,399 | 122,638 | **-8.7%** |
+    | **ML, t149-t150, longer tasks, the same wording** | 148,468 | 140,566 | **-5.3%** |
+    | general, t131-t132 | 191,091 | 179,282 | -6.2% |
+    | general, t133-t134 | 183,745 | 199,014 | +8.3% |
+    | general, t135-t136 | 188,472 | 174,853 | -7.2% |
+    | general, t137-t138 | 173,584 | 167,179 | -3.7% |
+    | general, t141-t142 (new tasks) | 257,944 | 223,255 | -13.4% |
+    | **general, t143-t144, the same wording for both** | 244,713 | 258,780 | **+5.7%** |
+    | general, t145-t146 (Aleron told what its check finds) | 227,205 | 309,754 | +36% |
+
+    - **Machine learning:** Aleron costs 5 to 9% less. Each Aleron session of t147 to t150 is below the Python session
+      beside it, and all 80 first submissions pass. The programs are about half as long (t149 and t150: 22,100 characters
+      against 42,100) and ran in 82 s instead of 308 s.
+    - **General programs:** no advantage. A general `.ale` program is Python, and the differences follow the wording of
+      the prompt: "write it straight down" saved more than the language did, and gave its saving to Python too in the
+      control. Telling the agent what the check finds made it spend a third more.
+    - **Method errors:** one Python solution stopped early on training accuracy and passed the grader (t150,
+      `holdout`). Both Aleron sessions had written the same, and the check (W0605) made them hold out rows.
+    - t139 and t140 are left out: the benchmark's own runner was broken.
+
+11. **Any Python program: `aleron run x.py`.** It checks the program, runs it behind the fence, and runs long loops as
+    JavaScript on Node.js. Of 168 past Python solutions of general tasks, 167 print exactly what Python prints, and one
+    is refused because it calls `eval`.
+
+    | Total of the 168 | Seconds |
+    |---|---|
+    | `python x.py` | 70.1 |
+    | `aleron run x.py`, first time, check included | 60.5 |
+    | `aleron run x.py`, later | 36.5 |
+
+    A short program is slower the first time (about 0.25 s against 0.1 s), and equal afterwards.
+    Mistakes put into these programs at random, found before running (no finding in 990 past programs is false;
+    one is a refusal of `eval`):
+
+    | | Mistakes | Aleron | pyflakes |
+    |---|---|---|---|
+    | 13 short programs ([mutate.py](general/mutate.py)) | 210 and 215 | 66% | 26% |
+    | solutions of agents for general tasks | 533 | 56% | 28% |
+    | solutions of t141 to t146, none of them used to build the rules at first | 256 | 54% | 27% |
+    | solutions of agents for ML tasks | 242 | 85% | 29% |
+
+    Of the mistakes that crash, Aleron finds 80 to 85%. What it misses is mostly not a wrong use of a value but
+    a wrong value: `<` for `<=`, or one too many.
+
 ## Limits
 
 - The benchmark is small: one or two trials per task, mostly with one model.

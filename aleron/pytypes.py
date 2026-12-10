@@ -17,11 +17,11 @@ import contextlib
 import functools
 import importlib
 import importlib.util
-import inspect
 import operator
 import re
 import sys
 import time
+import types
 
 from . import trees
 from .diagnostics import Diag
@@ -1131,8 +1131,8 @@ class Walker:
                 if t is not stop[0] or t.version != stop[1] or stop[2] - 1 + c < 0:
                     continue
                 what = "has fewer items"
-            self.report("E0301", f"`{ast.unparse(x)}` is past the end the last time through this loop: "
-                                 f"`{ast.unparse(x.value)}` {what}", x, "let the loop end earlier, or test the index first")
+            self.report("E0301", f"`{trees.text(x)}` is past the end the last time through this loop: "
+                                 f"`{trees.text(x.value)}` {what}", x, "let the loop end earlier, or test the index first")
 
     st_AsyncFor = st_For
 
@@ -1151,7 +1151,7 @@ class Walker:
 
     def st_Try(self, s):
         f = self.f
-        names = [None if h.type is None else ast.unparse(h.type) for h in s.handlers]
+        names = [None if h.type is None else trees.text(h.type) for h in s.handlers]
         guard = any(n is None or any(x in n for x in CATCHES) for n in names)
         start = dict(f.vars)
         self.quiet += guard
@@ -1260,7 +1260,7 @@ class Walker:
                 f.defaults[a.arg] = self.ev(d)
         t = f
         for d in reversed(s.decorator_list):
-            name = ast.unparse(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
+            name = trees.text(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
             if name in ("staticmethod", "classmethod") and isinstance(t, Func):
                 t.how = name[:-6]
             elif name in ("property", "cached_property") and isinstance(t, Func):
@@ -1305,7 +1305,7 @@ class Walker:
         c.error = any(isinstance(b, Ext) and issubclass(b.obj, BaseException) for b in plain_ext) or \
             any(isinstance(b, Cls) and getattr(b, "error", False) for b in bases)
         for d in s.decorator_list:
-            name = ast.unparse(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
+            name = trees.text(d.func if isinstance(d, ast.Call) else d).split(".")[-1]
             if name == "dataclass":
                 c.fields = [x for b in c.bases if isinstance(b, Cls) and b.fields for x in b.fields]
             elif name != "total_ordering":
@@ -1327,9 +1327,9 @@ class Walker:
                     m.cls = c
         if c.fields is not None:
             for x in s.body:
-                if isinstance(x, ast.AnnAssign) and isinstance(x.target, ast.Name) and "ClassVar" not in ast.unparse(x.annotation):
+                if isinstance(x, ast.AnnAssign) and isinstance(x.target, ast.Name) and "ClassVar" not in trees.text(x.annotation):
                     has = x.value is not None
-                    if has and isinstance(x.value, ast.Call) and ast.unparse(x.value.func).endswith("field"):
+                    if has and isinstance(x.value, ast.Call) and trees.text(x.value.func).endswith("field"):
                         kws = {k.arg for k in x.value.keywords}
                         has = bool(kws & {"default", "default_factory"})
                         if "init" in kws or "kw_only" in kws:
@@ -1924,7 +1924,7 @@ class Walker:
         cut = isinstance(e.slice, ast.Slice)
         if isinstance(obj, P):
             if obj.name not in ("str", "bytes"):
-                raise Wrong("E0201", f"{article(obj)} has no items: `{ast.unparse(e)[:40]}`")
+                raise Wrong("E0201", f"{article(obj)} has no items: `{trees.text(e)[:40]}`")
             if not cut:
                 self.index(obj, k)
             return STR if obj.name == "str" else ANY
@@ -1971,11 +1971,11 @@ class Walker:
                 raise Wrong("E0301", f"this dict has no key {k.val!r}", near(k.val, [x for x in obj.at if isinstance(x, str)]))
             return self.under(obj, k)
         if isinstance(obj, (Func, Bound, Mod)):
-            raise Wrong("E0201", f"{show(obj)} has no items: `{ast.unparse(e)[:40]}`",
+            raise Wrong("E0201", f"{show(obj)} has no items: `{trees.text(e)[:40]}`",
                         "call it: f(...)" if not isinstance(obj, Mod) else None)
         if isinstance(obj, Inst) and not obj.cls.vague():
             if obj.cls.find("__getitem__") is None:
-                raise Wrong("E0201", f"{article(obj)} has no items: `{ast.unparse(e)[:40]}`")
+                raise Wrong("E0201", f"{article(obj)} has no items: `{trees.text(e)[:40]}`")
             return self.method(obj, "__getitem__", [k], e)
         return ANY
 
@@ -2157,7 +2157,7 @@ class Walker:
                 return Wrong("E0201", f"`.{name}({first.value})`: the argument should be a text")
         if isinstance(fn, Ext) and fn.obj is isinstance and len(args) == 2 and isinstance(args[0], Ext) and args[0].obj in (
                 int, str, float, bool, list, dict, tuple, set) and isinstance(e.args[1], ast.Name) and args[1] is ANY:
-            return Wrong("E0202", f"`{ast.unparse(e)}`: first the value, then the type", f"isinstance({e.args[1].id}, {e.args[0].id})")
+            return Wrong("E0202", f"`{trees.text(e)}`: first the value, then the type", f"isinstance({e.args[1].id}, {e.args[0].id})")
         return None
 
     def vague_call(self, f, e):
@@ -2372,7 +2372,9 @@ class Walker:
             return self.map_method(t, kind, name, args, kw, e)
         if isinstance(t, XI):
             try:
-                inspect.signature(getattr(t.cls, name)).bind(t, *args, **kw)
+                m = getattr(t.cls, name)
+                if not fits(m, (t, *args), kw):
+                    signature(m).bind(t, *args, **kw)
             except TypeError as ex:
                 raise Wrong("E0202", f"`.{name}()`: {ex}") from None
             except (ValueError, AttributeError):
@@ -2598,7 +2600,8 @@ class Walker:
             except Exception:
                 pass
         try:
-            signature(obj).bind(*args, **kw)
+            if not fits(obj, args, kw):
+                signature(obj).bind(*args, **kw)
         except TypeError as ex:
             if obj not in (dict, Exception) and not (isinstance(obj, type) and issubclass(obj, BaseException)):
                 raise Wrong("E0202", f"`{name}`: {ex}") from None
@@ -2632,7 +2635,7 @@ class Walker:
         return ANY
 
     def from_lib(self, obj, name, args, e):
-        if name in ("sys.exit", "os._exit") or obj in (exit, quit) if inspect.isbuiltin(obj) or name.startswith("_sitebuiltins") else False:
+        if name in ("sys.exit", "os._exit") or obj in (exit, quit) if isinstance(obj, types.BuiltinFunctionType) or name.startswith("_sitebuiltins") else False:
             self.gone = True
             return ANY
         if name in ("random.choice", "random.sample", "random.choices") and args:
@@ -3054,7 +3057,7 @@ def gives(body) -> bool:
 
 def bare(node) -> bool:
     """def f(self): ... -- a method that another class defines."""
-    return any(ast.unparse(d).endswith("abstractmethod") for d in node.decorator_list) or all(
+    return any(trees.text(d).endswith("abstractmethod") for d in node.decorator_list) or all(
         isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is not None for s in node.body)
 
 
@@ -3074,7 +3077,7 @@ def number(e) -> int:
 def leaves(body) -> bool:
     """May the loop with this body end before its time, or skip a part of its body?"""
     return any(isinstance(n, (ast.Break, ast.Continue, ast.Return, ast.Raise, ast.Try, ast.With, ast.Yield, ast.YieldFrom, ast.Match, ast.Assert))
-               or isinstance(n, ast.Call) and "exit" in ast.unparse(n.func) for s in body for n in trees.walk(s))
+               or isinstance(n, ast.Call) and "exit" in trees.text(n.func) for s in body for n in trees.walk(s))
 
 
 def certain(body, i: str):
@@ -3102,8 +3105,36 @@ def certain(body, i: str):
             todo += ast.iter_child_nodes(n)
 
 
+FITS = {f: (lo, hi, kw.split()) for f, lo, hi, kw in (
+    (print, 0, 99, "sep end file flush"), (len, 1, 1, ""), (sorted, 1, 1, "key reverse"), (sum, 1, 2, "start"),
+    (open, 1, 2, "mode encoding newline errors"), (enumerate, 1, 2, "start"), (isinstance, 2, 2, ""), (abs, 1, 1, ""), (ord, 1, 1, ""),
+    (chr, 1, 1, ""), (repr, 1, 1, ""), (any, 1, 1, ""), (all, 1, 1, ""), (round, 1, 2, ""), (input, 0, 1, ""), (divmod, 2, 2, ""),
+    (reversed, 1, 1, ""), (list, 0, 1, ""), (set, 0, 1, ""), (tuple, 0, 1, ""), (float, 0, 1, ""), (int, 0, 1, ""), (str, 0, 1, ""),
+    (range, 1, 3, ""), (zip, 0, 99, ""), (collections.Counter, 0, 1, ""), (collections.deque, 0, 2, "maxlen"), (collections.defaultdict, 0, 2, ""))}
+
+
+def fits(obj, args, kw) -> bool:
+    """Is this surely a right number of arguments? The module `inspect`, which knows better, takes long to load."""
+    if isinstance(obj, types.FunctionType):
+        co, n = obj.__code__, len(args)
+        return not (kw or co.co_kwonlyargcount or hasattr(obj, "__wrapped__") or hasattr(obj, "__signature__")) and (
+            co.co_argcount - len(obj.__defaults__ or ()) <= n <= co.co_argcount)
+    text = getattr(obj, "__text_signature__", None)
+    if isinstance(obj, (types.BuiltinFunctionType, types.MethodDescriptorType)) and text and not kw and "*" not in text and "(" not in text[1:]:
+        names = [p for p in (p.strip() for p in text.strip("()").split(",")) if p not in ("", "/")]
+        if names and names[0][0] == "$" and isinstance(obj, types.BuiltinFunctionType):
+            del names[0]
+        return sum("=" not in p for p in names) <= len(args) <= len(names)
+    try:
+        lo, hi, names = FITS[obj]
+    except (KeyError, TypeError):
+        return False
+    return lo <= len(args) <= hi and all(k in names for k in kw)
+
+
 @functools.cache
 def signed(obj):
+    import inspect
     try:
         return inspect.signature(obj)
     except ValueError as ex:
@@ -3115,7 +3146,7 @@ def signature(obj):
     try:
         s = signed(obj)
     except TypeError:                   # no key of a dict, or no function
-        s = inspect.signature(obj)
+        s = signed.__wrapped__(obj)
     if isinstance(s, ValueError):
         raise s
     return s
@@ -3173,7 +3204,7 @@ def article(t) -> str:
 
 
 def wrap(v):
-    if inspect.ismodule(v):
+    if isinstance(v, types.ModuleType):
         return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names or v.__name__ in TORCH else ANY
     if type(v).__module__ == "torch" and type(v).__name__ == "dtype":
         from .pytensors import TO

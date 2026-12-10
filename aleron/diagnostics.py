@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 
 # Several files (`use "lib.ale"`) are compiled as one program: file k's lines are k * LINE_OFFSET + line.
 LINE_OFFSET = 1_000_000
@@ -68,16 +67,20 @@ CODES: dict[str, str] = {
 }
 
 
-@dataclass
-class Diag:
-    code: str
-    msg: str
-    line: int
-    col: int
-    expected: str | None = None
-    got: str | None = None
-    fix: str | None = None
-    file: str | None = None      # set for diagnostics in a used file
+class Diag:                      # (no dataclass: that module takes longer to load than a small program to check)
+    def __init__(self, code: str, msg: str, line: int, col: int, expected: str | None = None, got: str | None = None,
+                 fix: str | None = None, file: str | None = None):
+        self.code, self.msg, self.line, self.col = code, msg, line, col
+        self.expected, self.got, self.fix = expected, got, fix
+        self.file = file         # set for diagnostics in a used file
+
+    def __eq__(self, other):
+        return isinstance(other, Diag) and vars(self) == vars(other)
+
+    __hash__ = None
+
+    def __repr__(self):
+        return f"Diag({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
 
     @property
     def severity(self) -> str:

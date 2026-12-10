@@ -145,10 +145,10 @@ KEEP_START = ("PYTHON", "OMP_", "MKL_", "OPENBLAS_", "CUDA_", "TORCH_", "KMP_", 
 
 
 def keep_env() -> None:
-    import re
     for k in list(os.environ):
         u = k.upper()
-        if u not in KEEP and not u.startswith(KEEP_START) or re.search(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL", u):
+        if u not in KEEP and not u.startswith(KEEP_START) or any(
+                w in u for w in ("TOKEN", "SECRET", "PASSW", "API_KEY", "APIKEY", "CREDENTIAL")):
             del os.environ[k]
 
 
@@ -169,6 +169,8 @@ def install(files=()) -> None:
     temp = real(temp)
     python = [real(p) for p in {sys.prefix, sys.base_prefix, sys.exec_prefix, *sys.path, os.path.dirname(__file__)} if p]
     python += [os.path.join(home, p) for p in (".cache", ".matplotlib", os.path.join("AppData", "Local", "aleron"))]
+    system = [real(p) for p in ([os.environ.get("SYSTEMROOT") or "C:\\Windows"] if os.name == "nt" else (
+        "/usr", "/lib", "/lib64", "/bin", "/etc", "/proc", "/sys", "/dev", "/opt", "/nix", "/System", "/Library"))]
     given = {os.path.normcase(real(f)) for f in files}
     hosts, known = allowed_hosts(), set()
     busy = [False]
@@ -204,8 +206,10 @@ def install(files=()) -> None:
             if beneath(full, temp) or any(beneath(full, r) for r in python) and "__pycache__" in full:
                 return
             raise Denied(f"capability denied: {p!r} is outside the program's folder")
-        if root is None and beneath(full, home) and not beneath(full, temp) and not any(
-                beneath(full, r) for r in python):
+        if full.startswith("/proc/") and full.endswith(("/environ", "/mem")):
+            raise Denied(f"capability denied: {p!r} holds secrets")
+        if root is None and not any(beneath(full, r) for r in (temp, *python)) and (
+                beneath(full, home) or not any(beneath(full, r) for r in system)):
             raise Denied(f"capability denied: {p!r} is outside the program's folder")
 
     def host_ok(host) -> bool:

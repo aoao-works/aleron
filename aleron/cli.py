@@ -103,7 +103,7 @@ def _log_check(path: str, src: str, diags: list) -> None:
 
 def cmd_from_python(a) -> int:
     """Translate a PyTorch script to Aleron, check it, and report at the lines of the .py file."""
-    import dataclasses
+    import copy
     from .frompy import Unsupported, translate_files
     from .pysafe import safety_tree
     src = _read(a.file)
@@ -158,7 +158,9 @@ def cmd_from_python(a) -> int:
             msg = "the weights loaded here are never used"
             fix = "evaluate (or save) the model after loading the best weights, or drop the load"
         fix = PY_FIXES.get(d.code, fix)
-        return dataclasses.replace(d, line=line, msg=msg, fix=fix)
+        d = copy.copy(d)
+        d.line, d.msg, d.fix = line, msg, fix
+        return d
     def placeholder(d) -> bool:
         """W0108 on `best_test = None`: a Python start value the program overwrites before reading (the
         translation had to give it a value; Python's own start is not a mistake)."""

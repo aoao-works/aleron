@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aleron import given, launch, pyjs
+from aleron import given, launch, pyjs, pywork
 
 NODE = launch.find_node()
 ROOT = Path(__file__).resolve().parent.parent
@@ -252,7 +252,7 @@ def test_slow_programs_move(tmp_path):
     src = "import functools\nf = functools.partial(int, '5')\ndef g(n):\n    return sum(1 for _ in range(n))\nprint(g(3), g(int('6' + '0' * 7)) > 0)\n"
     src = src.replace("f = functools.partial(int, '5')\n", "@functools.lru_cache\n")
     (tmp_path / "x.ale").write_text(src, encoding="utf-8")
-    assert not pyjs.heavy(ast.parse(src))
+    assert not pywork.heavy(ast.parse(src))
     assert ale(tmp_path / "x.ale", tmp_path, "auto").stdout == "3 True\n"
     assert [p.name for p in (tmp_path / "cache").glob("*.slow")]
     assert (next((tmp_path / "cache").glob("*.slow"))).read_bytes()

@@ -144,7 +144,7 @@ From t115 on the Aleron arm's language line is
 `Language: Aleron, which is Python 3 with short forms of its own for machine learning. Learn them only from PY bench/ale.py guide ml.`
 Sessions: `sheet, poker, changes, trains` and `tabular, full, vit, attn` (t115, t116); `holdout, tune, dropout, digits` (t117, t118).
 
-## Ten tasks in one session (`ale` and `py`, runs t119 to t148)
+## Ten tasks in one session (`ale` and `py`, runs t119 to t150)
 
 As above with ten tasks, and these language lines. Two Python and two Aleron sessions ran at the same time.
 
@@ -154,6 +154,7 @@ As above with ten tasks, and these language lines. Two Python and two Aleron ses
     The guide changed from run to run; each version is in the run's folder (`ml.md`).
   - Control, t147 and t148: Python: `Language: Python 3 with PyTorch (installed in PY). Write each program straight down and run pyflakes: it finds wrong names. Nothing needs working out beforehand.`
     (The guide of Aleron ends with such a sentence.)
+  - t149 and t150: the same prompts as the control, with longer tasks: `full, vit, attn, holdout, tune, dropout, tabular, semi, reviews, digits`.
 - General (t131 to t138: `logs, ledger, deps, maze, spans, grades, stock, vote, calc, life`, t133 and t134:
   `queue, wrap, sheet, poker, changes, trains, stock, spans, calc, life`; t141 to t146:
   `invoice, weblog, cache, markdown, sudoku, routes, interp, schema, diffcsv, agenda`):

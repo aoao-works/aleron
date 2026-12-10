@@ -26,6 +26,7 @@ class Result:
     checker: Checker | None
     diags: list[Diag] = field(default_factory=list)
     beyond: Diag | None = None      # set for a Python program checked by plain.py: what Aleron does not know in it
+    python: bool = False            # Aleron knows all of it, but it is a Python program: it means what Python says
 
     @property
     def ok(self) -> bool:
@@ -149,17 +150,16 @@ def native(src: str, path: str | None) -> Result:
         r = plain_python(src, path, errors)  # a type that Aleron has no better idea of: is it wrong in Python as well?
         if r is not None and r.ok:
             return r
-    told = {d.line for d in place(diags)}
-    more = [] if any(d.severity == "error" for d in diags) else [d for d in second(src, path, prog) if d.line not in told]
-    return Result(chk.prog, chk, diags + more + extern_safety(chk))
-
-
-def second(src: str, path: str | None, prog: A.Program) -> list[Diag]:
-    """A program that is Python too is also followed the way Python would run it."""
-    if len(diagnostics.FILES) > 1 or (tree := ast_of(src)) is None:
-        return []
-    from . import plain
-    return plain.types(tree, path, implicit=True)
+    told, python = {d.line for d in place(diags)}, False
+    if not any(d.severity == "error" for d in diags) and len(diagnostics.FILES) == 1 and (tree := ast_of(src)) is not None:
+        from . import plain              # it is Python too: it is also followed the way Python would run it
+        if chk.pyfiles or interpolates(src) or own_returns(tree) or given.lone_main(tree):
+            more = plain.types(tree, path, implicit=True)
+        else:
+            more = plain.check(src, path)
+            python = not any(d.severity == "error" for d in more)
+        diags += [d for d in more if d.line not in told]
+    return Result(chk.prog, chk, diags + extern_safety(chk), python=python)
 
 
 def ast_of(src: str):
@@ -237,11 +237,6 @@ def interpolates(src: str) -> bool:
                 if inside and names.issuperset(inside):
                     return True
     return False
-
-
-def aleron_only(src: str) -> bool:
-    """Would Python do something else with this program?"""
-    return interpolates(src) or (tree := ast_of(src)) is None or own_returns(tree)
 
 
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-import datetime
 import symtable
 
 from . import trees
@@ -71,6 +70,7 @@ def missing(src: str, tree) -> list:
 
 def as_function(tree, name) -> bool:
     """Is `name` called, or is it the class `datetime`: `datetime.now()`?"""
+    import datetime
     ways = [n for n in trees.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == name]
     return not any(not hasattr(datetime.datetime, n.attr) for n in ways) if name == "datetime" else not ways
 
@@ -89,9 +89,17 @@ def torch_style(src: str) -> bool:
         return False
 
 
+def lone_main(tree) -> bool:
+    """`def main()` that nothing calls: Aleron runs it."""
+    return any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body) and not any(
+        isinstance(n, ast.Name) and n.id == "main" for n in trees.walk(tree))
+
+
 def program(src: str):
-    """The program's tree, with the imports it lacks."""
+    """The tree of a program saved as .ale, with the imports it lacks."""
     tree = ast.parse(src)
+    if lone_main(tree):
+        tree.body += ast.parse("\n" * src.count("\n") + "\nmain()").body
     new = [s for text in missing(src, tree) for s in ast.parse(text).body]
     if new:
         for s in new:

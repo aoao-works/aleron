@@ -119,16 +119,20 @@ def keep(file: str, r) -> None:
 def compile_file(file: str, fp: tuple, r=None):
     """(the compiled program, None) or (None, what the check found)."""
     from . import diagnostics, engine, jsgen
-    from .compiler import aleron_only, analyze, as_python
+    from .compiler import analyze, as_python
     from .codegen import generate
     if r is None:
         r = analyze(read(file), file)
     if not r.ok or r.checker is None or "main" not in r.checker.fns:
         return None, r
+    tensors = engine.uses_tensors(r.prog, r.checker)
+    if r.python and not tensors:
+        r.beyond = diagnostics.Diag("E0001", "", 1, 1)
+        return None, r
     files = list(diagnostics.FILES)
     files[0] = file
     c = {"fp": fp, "sources": {os.path.abspath(p): read(p) for p in files}, "files": files,
-         "tensors": engine.uses_tensors(r.prog, r.checker), "js": None, "js_file": slot(file) + ".js"}
+         "tensors": tensors, "js": None, "js_file": slot(file) + ".js"}
     if not c["tensors"]:
         try:
             c["js"] = jsgen.generate(r.prog, r.checker, files)
@@ -138,8 +142,6 @@ def compile_file(file: str, fp: tuple, r=None):
             if os.environ.get("ALERON_STRICT"):
                 raise
     c["heavy"] = engine.work(r.prog, r.checker) > engine.HEAVY
-    if c["js"] is None and not c["tensors"] and len(files) == 1 and not r.checker.pyfiles and not aleron_only(read(file)):
-        c["js"] = translate(read(file), c)
     c["has_js"] = c["js"] is not None
     c["effects"] = sorted(r.checker.fns["main"].effects)
     c["extern"] = sorted(p for p, tree in r.checker.pyfiles.items() if tree is not None)
@@ -171,23 +173,28 @@ def compile_python(file: str, fp: tuple) -> dict:
 def compile_plain(file: str, fp: tuple, sources: dict | None = None) -> dict:
     """A Python program that Aleron checks and Python runs. sources: of a .py file, with the files it imports."""
     import ast
-    from . import given
+    from . import given, pywork
     src = read(file)
     c = {"fp": fp, "sources": sources or {os.path.abspath(file): src}, "plain": True, "files": [], "js_file": slot(file) + ".js"}
-    c["js"] = translate(src, c)
-    c["has_js"] = c["js"] is not None
-    c["code"] = marshal.dumps(compile(given.program(src) if not sources and given.missing(src, ast.parse(src)) else src, os.path.abspath(file), "exec", dont_inherit=True))
+    tree = ast.parse(src) if sources else given.program(src)
+    c["heavy"] = pywork.heavy(tree)
+    c["later"] = not c["heavy"] and find_node() is not None
+    if not c["later"]:                       # (else: once a run has taken long)
+        c["js"] = translate(src, c, bool(sources))
+    c["has_js"] = c.get("js") is not None
+    c["code"] = marshal.dumps(compile(src if sources else tree, os.path.abspath(file), "exec", dont_inherit=True))
     return c
 
 
-def translate(src: str, c: dict) -> str | None:
+def translate(src: str, c: dict, python: bool = False) -> str | None:
     """A Python program as JavaScript, or None. Sets c's `pyjs`, `heavy`, `effects` and `writes`."""
-    from . import given, pyjs
+    import ast
+    from . import given, pyjs, pywork
     try:
-        tree = given.program(src)
+        tree = ast.parse(src) if python else given.program(src)
     except (SyntaxError, ValueError):
         return None
-    c["heavy"] = c.get("heavy") or pyjs.heavy(tree)
+    c["heavy"] = c.get("heavy") or pywork.heavy(tree)
     try:
         js, reads = pyjs.generate(tree)
     except pyjs.NoJs:
@@ -271,6 +278,10 @@ def run_plain(file: str, c: dict) -> int:
             took = float(took) if had == sign else None
     except (OSError, ValueError):
         took = None
+    if c.get("later") and (took or os.environ.get("ALERON_ENGINE") == "js"):
+        c["js"], c["later"] = translate(read(file), c, file.endswith(".py")), False
+        c["has_js"] = c["js"] is not None
+        store(file, c)
     node = on_js(c, c["heavy"] if took is None else took > 0)
     if node:
         start = time.perf_counter()
@@ -284,7 +295,7 @@ def run_plain(file: str, c: dict) -> int:
                     pass
             return code
     log = None
-    if c["has_js"] and took is None:
+    if (c["has_js"] or c.get("later")) and took is None:
         try:                                 # opened now: a program that is fenced in cannot open it
             log = os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
         except OSError:

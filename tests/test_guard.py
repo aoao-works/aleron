@@ -142,6 +142,7 @@ PY_ATTACKS = {
     "system": "import os\nos.system('echo hi')",
     "socket": "import socket\nsocket.create_connection(('evil.invalid', 80))",
     "overwrite": "open('app.py', 'w').write('x')",
+    "look around": "import os\nprint(os.listdir(os.path.abspath(os.sep)))",
     "delete": "import os\nos.remove('../out.txt')",
 }
 

@@ -264,7 +264,7 @@ class Scope:
                 if i.optional_vars is not None:
                     self.gives(i.optional_vars, st)
             end = self.block(s.body, dict(st))
-            if any("suppress" in ast.unparse(i.context_expr) for i in s.items):
+            if any("suppress" in trees.text(i.context_expr.func if isinstance(i.context_expr, ast.Call) else i.context_expr) for i in s.items):
                 return st
             return end
         elif isinstance(s, (ast.Try, getattr(ast, "TryStar", ast.Try))):
