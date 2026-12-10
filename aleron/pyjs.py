@@ -254,6 +254,7 @@ class Gen(pyjslib.Library):
     exact = False                    # see Exact
     def __init__(self, tree):
         self.tree = tree
+        self.facts: dict = {}        # what is known of each function's text
         self.memo: dict = {}         # (node, what) -> Site, Cls, Func
         self.changed = True
         self.classes: list = []
@@ -1221,7 +1222,9 @@ class Gen(pyjslib.Library):
         node = f.node
         sc = Scope("fn", self.scope, node)
         sc.func = f
-        names, outer, count = bound_names(node.body)
+        if id(node) not in self.facts:
+            self.facts[id(node)] = (*bound_names(node.body), any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own_nodes(node)))
+        names, outer, count, isgen = self.facts[id(node)]
         sc.outer = outer
         for n in f.types:
             sc.vars[n] = f.types[n]
@@ -1250,7 +1253,6 @@ class Gen(pyjslib.Library):
             st = self.site(node, "tuple", "rest")
             self.add(f.types[f.rest], {st})
             params.append(f"...{f.rest}_")
-        isgen = any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own_nodes(node))
         if isgen and f.gen is None:
             f.gen = self.site(node, "iter", "gen")
         saved = self.scope, self.lines, self.loops, self.caught

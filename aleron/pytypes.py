@@ -291,6 +291,7 @@ class Frame:
         self.cls = None
         self.me = None
         self.maybe: set = set()
+        self.alone = False            # of a call: no function inside it can read its variables
 
 
 BUILTIN_EXC = {n for n in dir(builtins) if isinstance(getattr(builtins, n), type) and issubclass(getattr(builtins, n), BaseException)}
@@ -766,6 +767,9 @@ class Walker:
         else:
             f.vars[name] = t
         old = f.all.get(name)
+        if f.alone:                             # nothing else sees it
+            f.all[name] = self.join(old, self.loosen(t)) if old is not None else t
+            return
         f.all[name] = self.wider(old, t) if old is not None else t
         if old is None:
             self.epoch += 1
@@ -2254,6 +2258,7 @@ class Walker:
             self.locals_of[id(node)] = self.names_in(node) if not isinstance(node, ast.Lambda) else frozenset()
         fr = Frame(f.scope, "function", self.locals_of[id(node)] | set(env))
         fr.vars, fr.all = dict(env), dict(env)
+        fr.alone = not has_inner(node)
         fr.cls = f.cls
         fr.me = f.me
         outer, self.f = self.f, fr
@@ -3093,6 +3098,12 @@ def signature(obj):
     if isinstance(s, ValueError):
         raise s
     return s
+
+
+@functools.cache
+def has_inner(node) -> bool:
+    """Does the function hold another one, which may read its variables?"""
+    return any(n is not node and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)) for n in trees.walk(node))
 
 
 @functools.cache
