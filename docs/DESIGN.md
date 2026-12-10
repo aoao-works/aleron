@@ -169,8 +169,11 @@ The goal is not "as short as possible". Symbol-heavy languages split into more t
 | `Tensor[dtype, d1, d2, ...]` | tensors; dtype is `f32` `f64` `i64` `i32` `bool`; `Tensor[f32]` is rank 0 |
 | `Result[T, E]` | success (`ok(v)`) or failure (`err(e)`) |
 | `List[T]` | values of one type. In `var h = []` the item type comes from the first `push`; `h = push(h, x)` returns a new list; `h[i]`, `h[a..b]`, `h[a:]`, `len(h)`, `max/min/sum/mean(h)`, `for x in h` |
+| `Dict[K, V]` | keys `Int`, `Str` or `Bool`, values of one type. `var d = dict_new()` takes its types from the first `dict_put`; `d = dict_put(d, k, v)` returns a new dict; `dict_get(d, k)` is a `Result`; `dict_has`, `dict_remove`, `dict_keys`, `dict_values`, `len(d)` |
 | `Optim[M]` | an optimizer of model `M` |
 | model names | defined with `model` |
+| struct names | records: `struct Point { x: Float, y: Float }`, created with `Point(x=1.0, y=2.0)` (every field, by name), read with `p.x` |
+| enum names | sum types: `enum Shape { Circle(Float), Rect(Float, Float), Empty }`, created with `Shape.Circle(1.0)` or `Shape.Empty`, read with an exhaustive `match` (`Circle(r) => ...`) |
 
 A dimension is an integer, a symbol (`B`, `N`), a constant (`SIDE` from `const SIDE = 12`), or an expression of
 them (`T*D`, `H+2`, `SIDE / 2`, where `/` must divide exactly). Symbols in a signature are **bound to concrete
@@ -218,9 +221,15 @@ fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float u
   last
 }
 ```
-- `let` is immutable, `var` is mutable.
+- `let` is immutable, `var` is mutable. This is the strict style, `fn`: a value has one owner, and a list or dict
+  given to another name is a copy. In a `def` and in top-level statements, the Python style, names are assigned
+  without `let`, and lists and dicts are shared and changed in place.
 - A block's last expression is its value; `if` and `match` are expressions.
 - `x |> f(a)` means `f(x, a)`. A line starting with `|>` continues the previous line.
+- `while cond { ... }` repeats while `cond` (a `Bool`) is true; `break` leaves it.
+- Text: `str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `str_contains`, `str_starts_with`,
+  `str_ends_with`, `str_replace`, `str_find`, `str_slice`, `str_lines`, `len(s)`; `parse_int` and `parse_float`
+  return a `Result`. Every function is listed by `aleron builtins`.
 
 ### 4.4 External APIs
 ```aleron
@@ -230,6 +239,25 @@ api Meteo at "https://api.open-meteo.com" {
 ```
 - A declared API is called as a typed function: `Meteo.forecast(latitude=35.68, ...)`.
 - Calling it adds the effect `net("api.open-meteo.com")`.
+
+### 4.5 Python's spelling
+Models have read far more Python than Aleron, so the language accepts Python's spelling wherever it means the same:
+`def f(x):` with indented blocks, statements at top level as the program, variables without `let`, `#` comments,
+comprehensions, conditional expressions, f-strings, method calls, `xs.append(x)`, `d[k] += 1`. Where the same words
+would mean something else, the checker stops instead of guessing: `/` of two Ints (a Float in Python, rounded down
+in Aleron), and a function that changes a list it was given (Python's caller sees that, Aleron's does not).
+
+### 4.6 What a running program may reach
+`aleron/guard.py` (and the same rules in `rt.js`): files in the working folder only, no files that hold secrets,
+no writing of hidden files, executables or over source code; only the hosts the **person running it** allows
+(`--allow-net`), because the hosts a program declares are its author's wish. Extern Python is checked by
+`pysafe.py` before it runs and runs behind an audit hook; `aleron run x.py` does the same for a Python program. The
+audit hook is a fence against careless or injected code, not a sandbox: native code can step over it.
+
+### 4.7 Two engines
+A program without tensors can run as Python or as JavaScript (`jsgen.py`, `rt.js`; Node.js with its permission model
+on and no environment variables). `engine.py` estimates the loop turns: long programs go to Node.js, short ones stay
+in Python, which starts faster. Both print the same; `tests/test_engines.py` compares them.
 
 ## 5. Checks (error codes)
 
@@ -252,7 +280,13 @@ api Meteo at "https://api.open-meteo.com" {
 | W0403 | an effect declared but not used |
 | E0404 | an `extern` function without `uses {...}` |
 | E0501 | non-exhaustive `match` |
-| E0502 | assignment to an immutable binding |
+| E0502 | in a `fn`: assignment to an immutable binding, or a change to a parameter |
+| W0108 | a value, or a loop's items, never used |
+| W0109 | a `while` loop that can never end |
+| W0110 | code that can never run |
+| W0111 | an index past the end of a list at the last turn of a `for i in range(...)` loop |
+| W0112 | a range that is always empty |
+| W0113 | two arguments in each other's place |
 | W0503 | a `Result` thrown away as a statement |
 | E0601 | training on test data (the loss passed to `step` depends on test data) |
 | E0602 | test data transformed with its own statistics |
@@ -295,7 +329,7 @@ shapes are right, the program runs, and only the result is wrong.
 | `aleron check FILE [--json]` | check an Aleron program (not run) |
 | `aleron sig FILE [--json]` | print the interface: models, functions, APIs, parameter counts |
 | `aleron build FILE [-o OUT]` | generate Python (PyTorch) |
-| `aleron run FILE` | check, generate, and run `main` |
+| `aleron run FILE [--allow-net HOST] [--allow-dir DIR]` | check and run a program: `.ale`, or a `.py` behind the safety checks |
 | `aleron explain CODE` | explain a diagnostic code |
 | `aleron builtins` | list builtin functions and layers |
 | `aleron guide [TOPIC]` | the one-page language reference for AI agents (shipped in the package) |
@@ -319,9 +353,16 @@ aleron/
   dims.py          symbolic dimensions (equality by polynomial normal form)
   types.py         types
   checker.py       types, shapes, dtypes, effects, exhaustiveness
+  scopes.py        variables without `let` / `var`
+  own.py           which lists, dicts and structs may be changed in place
+  lint.py          certain mistakes in programs that type-check (W0111-W0113)
   flow.py          data-flow checks (test leakage, row order, softmax twice, early stopping on training data)
   builtins.py      builtin functions and layers (the source of `aleron builtins`)
   codegen.py       compilation to Python
+  jsgen.py, rt.js  compilation to JavaScript, and its runtime
+  launch.py        `aleron run`: the cache of compiled programs, the choice of engine
+  engine.py        is a program long enough for Node.js?
+  guard.py         what a running program may reach
   runtime.py       the runtime of generated code (backend choice, Result, capability checks, printing)
   backend_torch.py PyTorch backend
   backend_numpy.py numpy backend (its own autograd)

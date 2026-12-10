@@ -86,6 +86,37 @@ class ListT(Ty):
 
 
 @dataclass(frozen=True)
+class DictT(Ty):
+    """A map from Int/Str/Bool keys to values of one type (`var d = dict_new()`, `d = dict_put(d, k, v)`).
+    key and val are UNKNOWN until the first dict_put says what the dict holds."""
+    key: Ty
+    val: Ty
+
+    def __str__(self):
+        k = "_" if self.key is UNKNOWN else str(self.key)
+        v = "_" if self.val is UNKNOWN else str(self.val)
+        return f"Dict[{k}, {v}]"
+
+
+@dataclass(frozen=True)
+class StructT(Ty):
+    """A record declared with `struct Name { field: Type, ... }`."""
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+@dataclass(frozen=True)
+class EnumT(Ty):
+    """A sum type declared with `enum Name { Variant(Type, ...), Other }`."""
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+@dataclass(frozen=True)
 class ModelT(Ty):
     name: str
     args: tuple = ()     # ((param, Dim), ...) for `model Bag(vocab: Int)`; () when the sizes are not known
@@ -156,6 +187,8 @@ def compatible(expected: Ty, got: Ty) -> bool:
         return isinstance(got, ResultT) and compatible(expected.ok, got.ok) and compatible(expected.err, got.err)
     if isinstance(expected, ListT):
         return isinstance(got, ListT) and compatible(expected.elem, got.elem)
+    if isinstance(expected, DictT):
+        return isinstance(got, DictT) and compatible(expected.key, got.key) and compatible(expected.val, got.val)
     if isinstance(expected, TupleT):
         return (isinstance(got, TupleT) and len(expected.items) == len(got.items)
                 and all(compatible(a, b) for a, b in zip(expected.items, got.items)))
@@ -180,6 +213,8 @@ def ty_syms(t: Ty) -> set:
         return set().union(*(ty_syms(i) for i in t.items))
     if isinstance(t, ListT):
         return ty_syms(t.elem)
+    if isinstance(t, DictT):
+        return ty_syms(t.key) | ty_syms(t.val)
     if isinstance(t, ModelT):
         return set().union(*(d.symbols() for _, d in t.args)) if t.args else set()
     return set()
@@ -194,6 +229,8 @@ def subst_ty(t: Ty, m: dict) -> Ty:
         return TupleT(tuple(subst_ty(i, m) for i in t.items))
     if isinstance(t, ListT):
         return ListT(subst_ty(t.elem, m))
+    if isinstance(t, DictT):
+        return DictT(subst_ty(t.key, m), subst_ty(t.val, m))
     if isinstance(t, ModelT) and t.args:
         return ModelT(t.name, tuple((k, d.subst(m)) for k, d in t.args))
     return t
@@ -209,4 +246,6 @@ def merge(a: Ty, b: Ty) -> Ty:
         return TupleT(tuple(merge(x, y) for x, y in zip(a.items, b.items)))
     if isinstance(a, ListT) and isinstance(b, ListT):
         return ListT(merge(a.elem, b.elem))
+    if isinstance(a, DictT) and isinstance(b, DictT):
+        return DictT(merge(a.key, b.key), merge(a.val, b.val))
     return a

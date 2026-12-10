@@ -14,3 +14,7 @@ examples/extern/*.py
 examples/**/*.npz
 # written next to a checked Python file by `aleron from-python`
 examples/python/*.ale
+# VS Code extension packages built by editors/vscode/build_vsix.py
+*.vsix
+# compiled programs cached by a bench run
+bench/general/aleron/cache/

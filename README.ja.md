@@ -1,4 +1,9 @@
-<h1 align="center">Aleron</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/aleron-wordmark-dark.svg">
+    <img src="docs/images/aleron-wordmark.svg" alt="Aleron" width="383" height="80">
+  </picture>
+</h1>
 
 <p align="center"><b>AI が書くコードのための言語。</b></p>
 
@@ -83,29 +88,37 @@ which is not allowed
 
 ## 言語
 
-`from-python` は、PyTorch のコードを Aleron に翻訳して検査します。Aleron で直接書くこともできます。Aleron は小さな言語で、上の保証を型として持っています。
+`from-python` は、PyTorch のコードを Aleron に翻訳して検査します。Aleron で直接書くこともできます。書き方は Python とほぼ同じで、shape・効果・失敗の扱いを実行前に検査します。
 
-```rust
-model MLP {
-  fc1: Linear(16 -> 64)
-  fc2: Linear(64 -> 3)
-}
+```python
+model Net = Linear(16 -> 64) |> relu |> Linear(64 -> 3)
 
-fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
-  x |> m.fc1 |> relu |> m.fc2
-}
+def load(path):
+    d = read_csv(path, cols=17, header=True)?      # `?`：失敗ならそこで終わる
+    ok((d[:, :16], cast(d[:, 16], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+m = Net(seed=0)                                    # 乱数を使うものには seed を渡す
+opt = adam(m, lr=0.01)
+for e in range(30):
+    for xb, yb in batches((x, y), size=32, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test={accuracy(m(xt), yt):.4f}")
 ```
 
-- テンソルの shape と dtype は型の一部です。
-- 効果（ファイル、学習、通信してよいホスト）はシグネチャの一部です。
-- 失敗は `Result` の値として返ります。
-- 乱数を使う関数は、すべて `seed` を引数に取ります。
+- テンソルの shape と dtype は型の一部です。型を書かない関数は、呼び出しごとに検査します。
+- 失敗は `Result` の値として返ります。変数の型は途中で変わりません。
+- `def` では、リストや辞書は Python と同じく共有され、その場で書き換わります。厳格な書き方の `fn name() { ... }` では、値の持ち主は 1 つで、Int と Float は混ざりません。
+- プログラムが触れるのは作業フォルダだけです。通信できるのは、実行する人が許可したホストだけです。
+- Node.js があれば、長いループは Node.js で実行します。
 
 | コマンド | すること |
 |---|---|
 | `aleron from-python FILE.py` | PyTorch のプログラムを検査する |
+| `aleron run FILE.py` | 検査してから、囲いの中で実行する（プロセスの起動、秘密の読み出し、フォルダの外のファイルを禁止） |
 | `aleron check FILE.ale` | Aleron のプログラムを検査する |
-| `aleron run FILE.ale` | 検査して実行する |
+| `aleron run FILE.ale` | 検査して実行する（`--allow-net HOST`、`--allow-dir DIR` で許可を増やす） |
 | `aleron build FILE.ale` | 変換後の Python を書き出す |
 | `aleron guide` | 言語全体を 1 ページで表示する（AI エージェント向け） |
 | `aleron explain CODE` | 診断のコードを説明する |
@@ -121,6 +134,19 @@ fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
 | 1 回目の提出の合格 | 40/40 | 37/40 |
 | 信頼できる合格（方法の誤りに支えられていない得点） | 32/40 | **36/40** |
 | エージェントのトークン | 1854.8k | 1905.5k（+2.7%） |
+
+同じ出力になるプログラムを両方の言語で書いて比べた結果です（Windows 11、Python 3.15、Node.js 26）。
+
+| | Python | Aleron |
+|---|---|---|
+| トークン数、機械学習 19 本 | 7327 | **4760（-35%）** |
+| トークン数、一般 13 本 | 2928 | **2713（-7%）** |
+| 実行時間、一般 13 本 | 3.6 秒 | **1.8 秒**（1 本ごとでは Python の 0.2〜1.2 倍。コンパイルする初回は 2.9 秒） |
+| 実行時間、機械学習 18 本（起動を含む） | 77 秒 | **24 秒** |
+| 実行前に見つけたバグ（一般 13 本に入れた無作為な誤り、213 個と 221 個） | 27%（pyflakes） | **68%** |
+| 成功した攻撃（Python の攻撃プログラム 41 本） | 41 | **0**（`aleron run x.py`。うち 29 本は実行前に拒否） |
+
+プログラムは短く書くことを狙ったもので、攻撃は検査の作者が書いたものです。エージェントがいつもこの値になるという意味ではなく、ここまでは可能だという値として読んでください。`bench/reference/compare.py`、`bench/general/run.py`、`bench/general/mutate.py`、`bench/security/run.py` で再現できます。
 
 詳しくは [bench/RESULTS.ja.md](bench/RESULTS.ja.md) を見てください。Aleron が役に立たない場面も書いています。
 

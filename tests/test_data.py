@@ -123,7 +123,8 @@ def test_backend_grads_for_rows_and_columns():
     check(lambda: B.b_sum(B.b_sqrt(x * x + 1.0)) + B.b_sum(B.b_col(x, 2) * B.b_col(x, 1)), x)
 
 
-def test_read_csv_runtime(tmp_path):
+def test_read_csv_runtime(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)          # a program reads its working folder only
     from aleron import runtime as rt
     p = tmp_path / "d.csv"
     p.write_text("a,b\n1,2\n3,4.5\n", encoding="utf-8")

@@ -21,6 +21,7 @@ are allowed.
 from __future__ import annotations
 
 import ast
+import os
 import re
 
 from .diagnostics import Diag
@@ -33,7 +34,8 @@ _HIDE_NAMES = {"globals", "vars", "locals", "__builtins__"}
 _DUNDER_OK = {"__init__", "__name__", "__len__", "__getitem__", "__call__", "__iter__", "__next__", "__enter__",
               "__exit__", "__repr__", "__str__", "__eq__", "__hash__", "__doc__", "__version__", "__file__",
               "__class__", "__module__", "__qualname__"}
-_PROC_MODULES = {"subprocess", "ctypes", "cffi", "pty", "pexpect", "winreg", "_winapi", "msvcrt"}
+_PROC_MODULES = {"subprocess", "ctypes", "cffi", "pty", "pexpect", "winreg", "_winapi", "msvcrt", "_ctypes", "_posixsubprocess",
+                 "nt", "posix", "webbrowser"}
 _OS_PROC = {"system", "popen", "fork", "forkpty", "kill", "killpg", "startfile", "execv", "execve", "execl",
             "execle", "execlp", "execlpe", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv",
             "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp"}
@@ -148,6 +150,38 @@ def _host(url: str) -> str | None:
     if m and m.group(1):
         return m.group(1).lower()
     return None
+
+
+def safety_tree(paths, allow_net=()) -> list:
+    """[(file, problem)] of these Python files and of the files next to them that they import."""
+    out, todo, seen = [], [os.path.abspath(p) for p in paths], set()
+    shown = {os.path.abspath(p): p for p in paths}
+    while todo:
+        p = todo.pop(0)
+        if p in seen:
+            continue
+        seen.add(p)
+        try:
+            with open(p, encoding="utf-8") as f:
+                src = f.read()
+            tree = ast.parse(src)
+        except (OSError, SyntaxError, ValueError):
+            continue
+        out += [(shown.get(p, p), d) for d in safety_checks(src, allow_net)]
+        folder = os.path.dirname(p)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                names = [a.name for a in n.names]
+            elif isinstance(n, ast.ImportFrom):
+                names = [n.module or ""] + [f"{n.module}.{a.name}" if n.module else a.name for a in n.names]
+            else:
+                continue
+            for name in names:
+                parts = [x for x in name.split(".") if x]
+                for k in range(1, len(parts) + 1):
+                    at = os.path.join(folder, *parts[:k])
+                    todo += [f for f in (at + ".py", os.path.join(at, "__init__.py")) if os.path.isfile(f)]
+    return out
 
 
 def safety_checks(src: str, allow_net=(), path: str = "") -> list:

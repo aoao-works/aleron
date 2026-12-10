@@ -6,6 +6,9 @@ does not cascade into many.
 """
 from __future__ import annotations
 
+import builtins
+import collections
+import copy
 import difflib
 import re
 from dataclasses import dataclass, field
@@ -14,9 +17,13 @@ from . import ast as A
 from .ast import expr_key, src_of
 from .builtins import BUILTINS, EFFECTS, LAYERS, layer_params
 from .diagnostics import Diag, show_line, split_line
+from . import prelude, pylib
+from .guard import static_path
+from .parser import python_call
+from .scopes import REBOUND
 from .dims import ONE, Dim, product, shape_str
-from .types import (BOOL, DTYPES, FLOAT, FLOAT_DTYPES, INT, NEVER, PRIMS, STR, UNIT, UNKNOWN, ApiT, DTypeT,
-                    LayerT, ListT, ModelT, OptimT, Prim, ResultT, ShapeT, TensorT, TupleT, Ty, wild, compatible, merge, subst_ty,
+from .types import (BOOL, DTYPES, FLOAT, FLOAT_DTYPES, INT, NEVER, PRIMS, STR, UNIT, UNKNOWN, ApiT, DictT, DTypeT,
+                    EnumT, StructT, LayerT, ListT, ModelT, OptimT, Prim, ResultT, ShapeT, TensorT, TupleT, Ty, wild, compatible, merge, subst_ty,
                     ty_syms)
 
 
@@ -26,6 +33,20 @@ class Var:
     mutable: bool
     dim: Dim | None = None  # an immutable Int is usable as a dimension (its value never changes)
     annot: Ty | None = None  # a `var`'s declared type: its `?` dims may change on assignment (a growing history)
+    fields: dict | None = None  # a struct variable: the type each field was read as (`?` dims fixed per value)
+    any: bool = False       # values of more than one type
+    named: dict | None = None   # a struct variable: its `?N` run-time sizes, shared by every field that names them
+
+
+def unsettled(t: Ty) -> bool:
+    """Is some part of this type not known yet (`[]`, `{}`, a name that a branch will set)?"""
+    if isinstance(t, ListT):
+        return unsettled(t.elem)
+    if isinstance(t, DictT):
+        return unsettled(t.key) or unsettled(t.val)
+    if isinstance(t, TupleT):
+        return any(unsettled(x) for x in t.items)
+    return t is UNKNOWN
 
 
 @dataclass
@@ -43,6 +64,13 @@ class FnSig:
     untyped: frozenset = frozenset()   # parameters written without a type: the body is checked per call
     infer_effects: bool = False        # no `uses {...}`: the effects are what the body uses
     instances: dict = field(default_factory=dict)  # argument types of the untyped params -> return type
+    outs: dict = field(default_factory=dict)       # the same -> the types its `inout` params end with
+    out: dict = field(default_factory=dict)        # ... of the check made last
+    clones: dict = field(default_factory=dict)     # kinds of arguments -> the FnSig compiled for them (see check_instance)
+    pristine: object = None                        # the body before any check, to copy for a clone
+    recursive: bool = False     # called while its own body is being checked
+    running: set = field(default_factory=set)      # the instances being checked now
+    busy: list = field(default_factory=list)       # the same, over all its clones
 
 
 @dataclass
@@ -75,9 +103,73 @@ def host_of(url: str) -> str | None:
         return None
 
 
+def orderable(t) -> bool:
+    if isinstance(t, (TupleT, ListT)):
+        return all(orderable(x) for x in (t.items if isinstance(t, TupleT) else (t.elem,)))
+    return t is UNKNOWN or t in (INT, FLOAT, STR, BOOL)
+
+
+def always_calls(x, name: str) -> bool:
+    """Is a call of `name` reached whatever the conditions are? (not one in a branch, a loop or a lambda)"""
+    if isinstance(x, (list, tuple)):
+        return any(always_calls(n, name) for n in x)
+    if isinstance(x, A.Block):
+        for s in x.stmts:
+            if always_calls(s, name):
+                return True
+            if not isinstance(s, A.Return) and any(isinstance(n, A.Return) for n in pylib.nodes(s)):
+                return False        # `if n == 0: return 0` before it
+        return False
+    if isinstance(x, A.If):
+        return always_calls(x.cond, name)
+    if not isinstance(x, A.Node) or isinstance(x, BRANCHES) or isinstance(x, A.Binary) and x.op in ("and", "or"):
+        return False
+    return (isinstance(x, A.Call) and isinstance(x.func, A.Name) and x.func.name == name
+            or always_calls(list(vars(x).values()), name))
+
+
+# the Python types whose methods a value may be asked for
+PYTHON_TYPES = {"Str": (str,), "Int": (int,), "Float": (float,), "ListT": (list, collections.deque, tuple),
+                "DictT": (dict, set, collections.Counter, collections.OrderedDict), "TupleT": (tuple,)}
+BRANCHES = tuple(getattr(A, n) for n in ("While", "For", "Match", "Lambda", "Attempt", "ListComp") if hasattr(A, n))
+
+
+def loosen(a, b):
+    """The type of what is an `a` or a `b`, two tuples of one length: unknown where they differ."""
+    return TupleT(tuple(merge(x, y) if compatible(x, y) else UNKNOWN for x, y in zip(a.items, b.items)))
+
+
+def key_type(t) -> bool:
+    """May a value of this type be a Dict's key? (a tuple: `seen[(x, y)] = True`)"""
+    return t in (INT, STR, BOOL) or isinstance(t, TupleT) and all(key_type(i) or i is UNKNOWN for i in t.items) \
+        or isinstance(t, ListT)          # (a tuple made by `tuple(xs)`)
+
+
+def url_host(e) -> str | None:
+    """The host of a URL that starts with a literal `http://host/...`: what follows the host cannot change it."""
+    while isinstance(e, A.Binary) and e.op == "+":
+        e = e.left
+        if isinstance(e, A.StrLit) and not re.match(r"https?://[\w.:-]+[/?#]", e.value):
+            return None
+    return host_of(e.value) if isinstance(e, A.StrLit) else None
+
+
 def asdim(a) -> Dim:
     """A layer size: an int, or a Dim over a model's parameters (substituted per model value)."""
     return a if isinstance(a, Dim) else Dim.const(a)
+
+
+def kind_of(t: Ty) -> str:
+    """What the generated code depends on: a type without its shapes."""
+    if isinstance(t, TensorT):
+        return "Tensor"
+    if isinstance(t, ModelT):
+        return t.name
+    if isinstance(t, (ListT, DictT, ResultT, TupleT)):
+        parts = {"ListT": ("elem",), "DictT": ("key", "val"), "ResultT": ("ok", "err")}.get(type(t).__name__)
+        inner = [getattr(t, p) for p in parts] if parts else t.items
+        return f"{type(t).__name__}[{', '.join(kind_of(x) for x in inner)}]"
+    return str(t)
 
 
 ANY_DIM = "?any"     # a `?` (any size, checked at run time) inside an inferred return type
@@ -111,6 +203,26 @@ def conv_fix(expected: Ty, got: Ty, e) -> str | None:
     return None
 
 
+def widest(a: Ty, b: Ty) -> Ty | None:
+    """The type that takes both an `a` and a `b` when an Int may become a Float; None: they are the same or differ
+    in something else."""
+    if (a, b) in ((INT, FLOAT), (FLOAT, INT)):
+        return FLOAT
+    if isinstance(a, TupleT) and isinstance(b, TupleT) and len(a.items) == len(b.items) and a != b:
+        items = [x if x == y else widest(x, y) for x, y in zip(a.items, b.items)]
+        return TupleT(tuple(items)) if None not in items else None
+    return None
+
+
+def plain(t) -> bool:
+    """Values of this type can be compared with ==: no tensors, models or Results inside."""
+    if isinstance(t, (ListT, DictT)):
+        return all(x is UNKNOWN or plain(x) for x in ((t.elem,) if isinstance(t, ListT) else (t.key, t.val)))
+    if isinstance(t, TupleT):
+        return all(plain(x) for x in t.items)
+    return t in (INT, FLOAT, BOOL, STR) or isinstance(t, (StructT, EnumT))
+
+
 def per_row(dims) -> int:
     """Product of the dims known statically (a symbolic dim counts as 1): work per example."""
     n = 1
@@ -121,7 +233,8 @@ def per_row(dims) -> int:
 
 
 class Checker:
-    def __init__(self, prog: A.Program):
+    def __init__(self, prog: A.Program, known: dict | None = None):
+        self.known = known or {}        # class -> {field: what it holds}, from an earlier check
         self.prog = prog
         self.diags: list[Diag] = []
         self.model_defs: dict[str, A.ModelDef] = {}
@@ -138,12 +251,23 @@ class Checker:
         self.used: dict = {}
         self.fresh_n = 0
         self.loop_depth = 0
+        self.in_comp = False
+        self.beyond: list = []        # see unknown_python
+        self.has_none = any(isinstance(n, (A.NoneLit, A.IsNone)) or isinstance(n, A.Name) and n.name.startswith("re_")
+                            for n in pylib.nodes(prog.items))
+        self.now = None                 # the builtin call being checked
+        self.rets: list = []            # (type, node) of every `return` in a fn without a return type
         self.bindings: list = []        # (fn, line, name, type) of every local: `aleron check --types`
+        self.checked: list = []         # (fn, argument types or None) in the order their checks began
         self.inst: tuple | None = None  # (fn, call line) while checking a fn with untyped params for one call
         self.try_err = None             # error type propagated by `?` in a fn without a return type
         self.pyfiles: dict = {}         # extern Python file -> parsed module (None if unreadable)
         self.model_args: dict = {}      # model -> its Int parameters (`model Bag(vocab: Int)`)
         self.cur_model_params: set = set()   # while resolving a model: names usable as sizes
+        self.struct_defs: dict = {}     # name -> StructDef
+        self.struct_fields: dict = {}   # name -> {field: Ty}
+        self.enum_defs: dict = {}       # name -> EnumDef
+        self.enum_variants: dict = {}   # enum -> {variant: [Ty]}
 
     # ---------------------------------------------------------------- utils
     def fresh(self) -> Dim:
@@ -183,6 +307,10 @@ class Checker:
         return self.instantiate(annot)
 
     def error(self, code, msg, node, expected=None, got=None, fix=None):
+        msg = re.sub(r"(\w)#\d+`", r"\1`", msg)        # `ratio#2`, a copy of `ratio` for other argument types
+        msg, fix = msg.replace(REBOUND, ""), fix and fix.replace(REBOUND, "")
+        own = re.compile(r"\b_t\d+_([A-Za-z]\w*)")     # `_t1_w`, the variable of a `for w in` where `w` exists already
+        msg, fix = own.sub(r"\1", msg), fix and own.sub(r"\1", fix)
         if self.inst is not None:     # inside a per-call check: report each spot once, saying which call
             if any(d.code == code and d.line == node.line and d.col == node.col for d in self.diags):
                 return
@@ -192,6 +320,11 @@ class Checker:
             return
         self.diags.append(Diag(code, msg, node.line, node.col, expected, got, fix))
 
+    def unknown_python(self, node) -> None:
+        """Something of Python that Aleron has not: the program is checked and run as Python (plain.py)."""
+        if not self.beyond:
+            self.beyond.append(Diag("E0001", "", node.line, node.col))
+
     def global_kind(self, name: str) -> str | None:
         if name in self.consts:
             return "constant"
@@ -199,9 +332,14 @@ class Checker:
             return "function"
         if name in self.model_defs:
             return "model"
+        if name in self.struct_defs:
+            return "struct"
+        if name in self.enum_defs:
+            return "enum"
         if name in self.apis:
             return "api"
-        if name in BUILTINS:
+        # a program without models may name a fn `step` or `take`: the fn is meant wherever the name is called
+        if name in BUILTINS and (name in CORE_BUILTINS or any(isinstance(it, A.ModelDef) for it in self.prog.items)):
             return "builtin"
         if name in DTYPES:
             return "dtype"
@@ -219,9 +357,21 @@ class Checker:
                 else:
                     self.model_defs[item.name] = item
         for item in self.prog.items:
+            if isinstance(item, (A.StructDef, A.EnumDef)):
+                what = "struct" if isinstance(item, A.StructDef) else "enum"
+                if (self.global_kind(item.name) or item.name in LAYERS or item.name in PRIMS
+                        or item.name in RESERVED_TYPES):
+                    self.error("E0102", f"`{item.name}` is already defined; pick another {what} name", item)
+                elif what == "struct":
+                    self.struct_defs[item.name] = item
+                else:
+                    self.enum_defs[item.name] = item
+        self.resolve_user_types()
+        for item in self.prog.items:
             if isinstance(item, A.FnDef):
                 kind = self.global_kind(item.name)
-                if kind:
+                mine = kind == "builtin" and getattr(item, "py", False) and item.name not in PYTHON_NAMES
+                if kind and not mine:          # (a Python program may have its own `push` or `items`)
                     self.error("E0102", f"`{item.name}` is already a {kind}; pick another function name", item)
                 else:
                     self.fn_defs[item.name] = item
@@ -240,8 +390,12 @@ class Checker:
         if "main" in self.fns and self.fns["main"].params:
             self.error("E0202", "fn `main` must take no parameters", self.fn_defs["main"])
         for name in self.fn_defs:
-            if self.fns[name].state != "done" and not self.fns[name].untyped:
-                self.check_fn(self.fns[name])
+            sig = self.fns[name]
+            if sig.state != "done" and not sig.untyped:
+                if sig.infer:
+                    self.infer_ret(sig, sig.node)
+                else:
+                    self.check_fn(sig)
         for name in self.fn_defs:      # a fn with untyped parameters that is never called: check what we can
             if self.fns[name].untyped and not self.fns[name].instances:
                 self.check_fn(self.fns[name], {})
@@ -277,11 +431,13 @@ class Checker:
         # the loss `step` returns is optional to use: `let loss = step(...)` is not a bug
         reads |= {n.name for n in nodes if isinstance(n, (A.Let, A.Assign)) and is_step(n.value)}
         for n in nodes:
-            names = [n.name] if isinstance(n, A.Let) else n.names if isinstance(n, A.LetTuple) else []
+            names = [n.name] if isinstance(n, A.Let) else n.names if isinstance(n, A.LetTuple) and not getattr(n, "pattern", False) else []
             for name in names:
                 if name not in reads and not name.startswith("_"):
+                    near = suggest(name, reads - {name}) if getattr(n, "bare", False) else None
                     self.error("W0108", f"`{name}` is never used", n,
-                               fix=f"a value computed and never used is often a bug: use it where it was meant to go "
+                               fix=f"did you mean `{near}`? This line makes a new variable `{name}`" if near else
+                               f"a value computed and never used is often a bug: use it where it was meant to go "
                                    f"(e.g. the test labels in the test score), or rename it `_{name}`")
 
     # ---------------------------------------------------------------- declarations
@@ -295,6 +451,7 @@ class Checker:
         if kind:
             self.error("E0102", f"`{c.name}` is already a {kind}", c)
             return
+        self.const_py = getattr(c, "py", False)        # X = 2 * 0.5 (not `const X = ...`): as in Python
         v = self.const_value(c.value)
         if v is not None:
             self.consts[c.name] = (v[0], v[1], c)
@@ -328,6 +485,8 @@ class Checker:
             l, r = self.const_value(e.left), self.const_value(e.right)
             if l is None or r is None:
                 return None
+            if {l[0], r[0]} == {INT, FLOAT} and self.const_py:
+                l, r = (FLOAT, float(l[1])), (FLOAT, float(r[1]))
             if l[0] != r[0] or l[0] not in (INT, FLOAT, STR) or (l[0] == STR and e.op != "+"):
                 self.error("E0201", f"`{e.op}` on {l[0]} and {r[0]} in a constant", e,
                            fix="no implicit conversions: write 2.0 for a Float" if {l[0], r[0]} == {INT, FLOAT} else None)
@@ -455,7 +614,7 @@ class Checker:
                     continue
                 fields[f.name] = LayerT(f.kind, tuple(sizes), tuple(sorted(kw.items())))
             elif f.kind in self.model_defs:
-                if f.has_parens:
+                if f.has_parens and (f.args or f.kwargs):
                     self.error("E0202", f"a model field is written without arguments: `{f.name}: {f.kind}`", f)
                 if self.model_args.get(f.kind):
                     self.error("E0202", f"model `{f.kind}` has parameters, so it cannot be a field yet: "
@@ -511,7 +670,7 @@ class Checker:
             if any(d is None for d in dims):
                 return UNKNOWN
             return TensorT(t.dtype, tuple(dims))
-        name, args = t.name, t.args
+        name, args = PY_TYPES.get(t.name, t.name), t.args
         if name in PRIMS:
             if args:
                 self.error("E0201", f"`{name}` takes no type arguments", t)
@@ -521,6 +680,10 @@ class Checker:
                 self.error("E0201", "Result takes two type arguments", t, fix="Result[T, E]")
                 return UNKNOWN
             return ResultT(self.resolve_type(args[0]), self.resolve_type(args[1]))
+        if name in ("List", "Dict") and not args and t.name in ("list", "dict"):      # x: list = []
+            return ListT(UNKNOWN) if name == "List" else DictT(UNKNOWN, UNKNOWN)
+        if t.name in ("set", "Any", "object"):
+            return UNKNOWN if t.name != "set" else DictT(UNKNOWN, BOOL)
         if name == "List":
             if len(args) != 1:
                 self.error("E0201", "List takes one type argument", t, fix="List[Float]")
@@ -531,9 +694,23 @@ class Checker:
                 self.error("E0201", "Optim takes one model type", t, fix="Optim[MyModel]")
                 return UNKNOWN
             return OptimT(args[0].name)
+        if name == "Dict":
+            if len(args) != 2:
+                self.error("E0201", "Dict takes two type arguments", t, fix="Dict[Str, Int]")
+                return UNKNOWN
+            k, v = self.resolve_type(args[0]), self.resolve_type(args[1])
+            if not key_type(k) and k is not UNKNOWN:
+                self.error("E0201", f"Dict keys must be Int, Str or Bool, not {k}", args[0], fix="Dict[Str, Int]")
+                return UNKNOWN
+            return DictT(k, v)
         if name in self.model_defs:
             return ModelT(name)
-        s = suggest(name, list(PRIMS) + ["Tensor", "Result", "Optim"] + list(self.model_defs))
+        if name in self.struct_defs:
+            return StructT(name)
+        if name in self.enum_defs:
+            return EnumT(name)
+        s = suggest(name, list(PRIMS) + ["Tensor", "Result", "Optim", "List", "Dict"] + list(self.model_defs)
+                    + list(self.struct_defs) + list(self.enum_defs))
         self.error("E0101", f"unknown type `{name}`", t, fix=f"did you mean `{s}`?" if s else None)
         return UNKNOWN
 
@@ -565,7 +742,7 @@ class Checker:
             if p.name in names:
                 self.error("E0102", f"parameter `{p.name}` is defined twice", p)
             kind = self.global_kind(p.name)
-            if kind:
+            if kind and kind != "builtin":
                 self.error("E0102", f"parameter `{p.name}` reuses the name of a {kind}", p)
             names.add(p.name)
             if p.type is None:
@@ -697,17 +874,43 @@ class Checker:
         """Check the body; `args` gives the types of the untyped parameters for one call (UNKNOWN without).
         Returns the return type."""
         fn = sig.node
+        if args is None:
+            self.checked.append((sig, None))
         sig.state = "busy"
         self.cur = sig
         self.used = {}
         self.loop_depth = 0
         ptys = [(n, (args or {}).get(n, UNKNOWN) if n in sig.untyped else self.instantiate(t)) for n, t in sig.params]
-        self.scopes = [{n: Var(t, False, Dim.sym(n) if t == INT else None) for n, t in ptys}]
+        # a number or string parameter may be assigned (the caller's value stays); a list may not, since in Python
+        # that would change the caller's list
+        own = {n for n, t in ptys if getattr(fn, "bare", False) and n in fn.written and (isinstance(t, Prim) or t is UNKNOWN)}
+        inout = getattr(fn, "inout", ())
+        own |= set(inout)
+        self.scopes = [{n: Var(t, n in own, Dim.sym(n) if t == INT and n not in own else None) for n, t in ptys}]
+        self.rets = []
         ret = sig.ret
         self.try_err = None
         if sig.infer:
             keep = {x for _, t in ptys for x in ty_syms(t)} | {n for n, t in ptys if t == INT}     # Int args: dims
             body_t = self.check_block(fn.body, None)
+            py_none = getattr(fn, "py", False) and any(
+                t != UNIT for t, _ in self.rets) and any(isinstance(getattr(n, "value", 0), (A.NoneLit, type(None))) for _, n in self.rets)
+            if py_none and body_t == UNIT:          # it returns None in one place, so also where it just ends
+                body_t = UNKNOWN
+            for t, node in self.rets:
+                if py_none and t == UNIT:
+                    continue
+                if body_t == UNIT and t != UNIT and fn.name != "main":
+                    self.error("E0201", f"fn `{fn.name}` returns {t} here, but nothing when it runs past its last line",
+                               node, fix="end the body with a value too")
+                elif getattr(fn, "py", False) and isinstance(body_t, TupleT) and isinstance(t, TupleT) and not compatible(body_t, t) \
+                        and any(isinstance(x, TupleT) for x in body_t.items + t.items):
+                    body_t = UNKNOWN           # a tree made of tuples
+                elif not compatible(body_t, t):
+                    self.error("E0201", f"fn `{fn.name}` returns {t} here, but {body_t} at its end", node,
+                               expected=str(body_t), got=str(t), fix=conv_fix(body_t, t, getattr(node, "value", node)))
+                else:
+                    body_t = merge(body_t, t)
             if self.try_err is not None:
                 body_t = self.try_result(fn, body_t)
             ret = self.generalize(sig, body_t, keep)
@@ -724,6 +927,7 @@ class Checker:
             self.error("E0201", f"fn `main` must end with Unit or a Result[Unit, Str], but its body ends with {ret}", last,
                        expected="Unit or Result[Unit, Str]", got=str(ret), fix="end main with ok(()) or a statement")
         self.check_effects(sig)
+        sig.out = {n: self.scopes[0][n].ty for n in inout}
         self.cur = None
         sig.state = "done"
         return ret
@@ -763,13 +967,49 @@ class Checker:
         if sig.state == "busy":
             if not sig.infer:
                 return True
-            self.error("E0201", f"fn `{sig.name}` is recursive, so it needs a return type", call,
-                       fix=f"fn {sig.name}(...) -> <type>")
-            return False
-        saved = (self.cur, self.used, self.loop_depth, self.scopes, self.try_err)
-        self.check_fn(sig)
-        self.cur, self.used, self.loop_depth, self.scopes, self.try_err = saved
+            sig.recursive = True        # its type so far: unknown on the first pass over the body, known on the next
+            return True
+        saved = (self.cur, self.used, self.loop_depth, self.scopes, self.try_err, self.rets)
+        self.check_recursive(sig, lambda: self.check_fn(sig), lambda t: None)
+        self.cur, self.used, self.loop_depth, self.scopes, self.try_err, self.rets = saved
         return True
+
+    def check_recursive(self, sig: FnSig, check, store) -> Ty:
+        """Check a body that may call itself. On the first pass such a call has an unknown type, which fits
+        anything; that pass gives the type, and the next ones check the body (and what it calls) with it."""
+        mark = len(self.diags)
+        ret = check()
+        for _ in range(3):
+            if not sig.recursive:
+                break
+            if ret is UNKNOWN:
+                if len(self.diags) == mark and not (getattr(sig.node, "py", False)
+                                                      and not always_calls(sig.node.body, sig.name)):
+                    self.error("E0201", f"fn `{sig.name}` always calls itself, so it can never return", sig.node,
+                               fix="add a case that returns without calling it")
+                break
+            for s, key in self.instances_since(sig):      # checked while the type was unknown
+                if key is None:
+                    s.state = ""
+                else:
+                    s.instances.pop(key, None)
+            if sig.node.ret is None:
+                sig.ret = ret
+            store(ret)
+            sig.recursive = False
+            again = check()
+            if str(again) == str(ret):
+                break
+            ret = again
+        sig.recursive = False
+        return ret
+
+    def instances_since(self, sig: FnSig) -> list:
+        """What was checked while `sig` was being checked (it may have seen an unknown type for `sig`)."""
+        k = next((i for i in range(len(self.checked) - 1, -1, -1) if self.checked[i][0] is sig), len(self.checked) - 1)
+        out = [x for x in self.checked[k + 1:] if x[0] is not sig]
+        del self.checked[k + 1:]
+        return out
 
     def check_instance(self, sig: FnSig, args: dict, call) -> Ty | None:
         """A fn with untyped parameters is checked once per distinct set of argument types (like a template).
@@ -780,18 +1020,52 @@ class Checker:
         back = {x + "'": Dim.sym(x) for x in clash}
         args = {n: subst_ty(t, there) for n, t in args.items()} if clash else args
         key = tuple(str(args[n]) for n in sorted(args))
-        if key not in sig.instances:
-            if sig.state == "busy":
-                self.error("E0201", f"fn `{sig.name}` is recursive, so its parameters need types", call,
-                           fix=f"fn {sig.name}(" + ", ".join(f"{n}: <type>" for n in sorted(sig.untyped)) + ") -> <type>")
+        origin, sig = sig, self.clone_for(sig, args)
+        if key in sig.running:
+            sig.recursive = True
+        elif key not in sig.instances:
+            if len(origin.busy) > 12 or UNKNOWN not in args.values() and len(sig.running) > 3:
+                self.error("E0201", f"fn `{sig.name}` is recursive with arguments of ever new types, so its parameters need types",
+                           call, fix=f"fn {sig.name}(" + ", ".join(f"{n}: <type>" for n in sorted(sig.untyped)) + ") -> <type>")
                 return None
-            saved = (self.cur, self.used, self.loop_depth, self.scopes, self.inst, self.try_err)
+            saved = (self.cur, self.used, self.loop_depth, self.scopes, self.inst, self.try_err, self.rets)
             self.inst = (sig.name, call.line)
-            sig.instances[key] = self.check_fn(sig, args)
-            self.cur, self.used, self.loop_depth, self.scopes, self.inst, self.try_err = saved
+            origin.busy.append(key)
+            sig.running.add(key)
+            if sig.infer:
+                sig.instances[key] = UNKNOWN
+
+            def store(t):
+                sig.instances[key] = t
+            self.checked.append((sig, key))
+            sig.instances[key] = self.check_recursive(sig, lambda: self.check_fn(sig, args), store)
+            sig.outs[key] = {n: subst_ty(t, back) if clash else t for n, t in sig.out.items()}
+            sig.running.discard(key)
+            origin.busy.pop()
+            self.cur, self.used, self.loop_depth, self.scopes, self.inst, self.try_err, self.rets = saved
             sig.state = "done"
+        call.target = sig.name
+        call.out = sig.outs.get(key, {})
         ret = sig.instances[key]
         return subst_ty(ret, back) if clash else ret
+
+    def clone_for(self, sig: FnSig, args: dict) -> FnSig:
+        """The body of a fn with untyped parameters is compiled once per kind of argument (Int, Float, Str, tensor,
+        ...): `fn ratio(a, b) { a / b }` floors for Ints and divides for Floats. Shapes do not matter here."""
+        import copy
+        kinds = tuple(kind_of(args[n]) for n in sorted(args))
+        if sig.pristine is None:
+            sig.pristine = copy.deepcopy(sig.node)
+            sig.clones[kinds] = sig
+        if kinds not in sig.clones:
+            node = copy.deepcopy(sig.pristine)
+            node.name = f"{sig.name}#{len(sig.clones) + 1}"
+            effects = set() if sig.infer_effects else set(sig.effects)
+            sig.clones[kinds] = self.fns[node.name] = FnSig(
+                node.name, sig.params, sig.ret, effects, sig.dim_syms, sig.derivable, node, infer=sig.infer,
+                untyped=sig.untyped, infer_effects=sig.infer_effects)
+            self.prog.items.append(node)
+        return sig.clones[kinds]
 
     def check_effects(self, sig: FnSig) -> None:
         if sig.infer_effects:      # no uses clause: the fn has the effects its body uses
@@ -832,17 +1106,17 @@ class Checker:
 
     def declare(self, name: str, ty: Ty, mutable: bool, node, dim: Dim | None = None) -> None:
         kind = self.global_kind(name)
-        if kind:
+        if kind and kind != "builtin":          # a variable may have a builtin's name: rows, size, items, step
             self.error("E0102", f"`{name}` is already a {kind}; pick another variable name", node)
         elif name in self.cur.dim_syms:
             self.error("E0102", f"`{name}` is a dim symbol of fn `{self.cur.name}`; pick another variable name", node)
-        elif self.lookup(name) is not None and name != "_":
+        elif self.lookup(name) is not None and name != "_" and not self.in_comp:
             self.error("E0102", f"`{name}` is already defined in this function (no shadowing)", node,
                        fix=f"use a new name, or declare it with `var` and assign: {name} = ...")
         if dim is None and ty == INT and not mutable:
             dim = Dim.sym(name)
         if name != "_" and self.cur is not None:
-            self.bindings.append((self.cur.name, node.line, name, ty))
+            self.bindings.append((self.cur.name.split("#")[0], node.line, name, ty))
         self.scopes[-1][name] = Var(ty, mutable, dim if ty == INT and not mutable else None)
 
     # ---------------------------------------------------------------- statements
@@ -861,13 +1135,40 @@ class Checker:
                                fix=f"`{src}?` to pass the error on, or `match {src} {{ ok(_) => () err(e) => print(e) }}`")
             else:
                 self.check_stmt(s)
-                ty = NEVER if (last and isinstance(s, (A.Return, A.Break))) else UNIT
+                ends = isinstance(s, (A.Return, A.Break, A.Continue)) or isinstance(s, A.Attempt) and s.ends
+                ty = NEVER if last and ends else UNIT
+                if not last and isinstance(s, (A.Return, A.Break, A.Continue)):
+                    self.error("W0110", "the code after this line can never run", block.stmts[i + 1],
+                               fix="remove it, or put the `return` / `break` / `continue` inside an `if`")
         self.scopes.pop()
         return ty
 
     def check_stmt(self, s) -> None:
+        """One statement. `out[-1]` at the top of a loop may come before the `out.append(...)` that says what `out`
+        holds: a loop that settles such a type is checked again, now knowing it."""
+        if not isinstance(s, (A.For, A.While, A.ForBatch)):
+            return self.check_one(s)
+        for _ in range(3):
+            unknown = [v for scope in self.scopes for v in scope.values() if unsettled(v.ty)]
+            before = [v.ty for v in unknown]
+            rets = len(self.rets)
+            self.check_one(s)
+            if all(str(v.ty) == str(ty) for v, ty in zip(unknown, before)):
+                return
+            del self.rets[rets:]
+        self.check_one(s)
+
+    def check_one(self, s) -> None:
+        if isinstance(s, A.AssignAt):
+            return self.check_assign_at(s)
+        if isinstance(s, A.Declare):
+            return self.declare(s.name, UNKNOWN, True, s)
         if isinstance(s, A.Let):
             annot = self.resolve_type(s.type) if s.type is not None else None
+            if s.mutable and annot is None and self.shares() and isinstance(s.value, A.FloatLit) and s.value.value == float("inf"):
+                s.value.ty = FLOAT            # best = float("inf"): the numbers it is compared with may be Ints
+                self.declare(s.name, UNKNOWN, True, s)
+                return
             if annot is None and isinstance(s.value, A.ListLit) and not s.value.items:
                 annot = ListT(UNKNOWN)          # var h = []: what it holds comes from the first push
             t = self.check_expr(s.value, annot)
@@ -882,12 +1183,24 @@ class Checker:
                     t = self.fill_wild(annot, t)
             dim = self.dim_of_expr(s.value) if t == INT and not s.mutable else None
             self.declare(s.name, t, s.mutable, s, dim)
+            if isinstance(t, StructT) and isinstance(s.value, A.Call) and getattr(s.value, "kind", None) == "struct":
+                # `let s = Data(x=a, y=b)`: s.x has a's dims, so it still matches values computed from the same data
+                fields = self.struct_fields.get(t.name, {})
+                v = self.scopes[-1].get(s.name)
+                if v is not None:
+                    v.fields, v.named = {}, {}
+                    for k, a in s.value.kwargs:
+                        at = getattr(a, "ty", None)
+                        if k in fields and at is not None and at is not UNKNOWN and compatible(fields[k], at):
+                            v.fields[k] = self.fill_wild(fields[k], at)
             if s.mutable and annot is not None and s.name in self.scopes[-1]:
                 self.scopes[-1][s.name].annot = annot
         elif isinstance(s, A.LetTuple):
             t = self.check_expr(s.value)
             if t is UNKNOWN:
                 items = [UNKNOWN] * len(s.names)
+            elif isinstance(t, ListT) and isinstance(t.elem, Prim):     # name, age = line.split(","): as many items as names?
+                items = [t.elem] * len(s.names)
             elif not isinstance(t, TupleT) or len(t.items) != len(s.names):
                 n = len(t.items) if isinstance(t, TupleT) else 1
                 self.error("E0201", f"`let ({', '.join(s.names)})` needs a tuple of {len(s.names)} items, got {t}",
@@ -896,27 +1209,55 @@ class Checker:
                 items = [UNKNOWN] * len(s.names)
             else:
                 items = list(t.items)
-            for name, it in zip(s.names, items):
+            made = s.value.items if isinstance(s.value, A.TupleLit) and len(s.value.items) == len(items) else [None] * len(items)
+            for name, it, x in zip(s.names, items, made):
                 if name != "_":
-                    self.declare(name, it, False, s)
+                    self.declare(name, it, False, s, self.dim_of_expr(x) if it == INT and x is not None else None)
         elif isinstance(s, A.Assign):
             v = self.lookup(s.name)
             if v is None:
                 self.error("E0101", f"unknown variable `{s.name}`", s, fix=f"declare it first: var {s.name} = ...")
                 self.check_expr(s.value)
                 return
-            if not v.mutable:
-                self.error("E0502", f"`{s.name}` is immutable", s, fix=f"declare it with `var {s.name} = ...`")
-            t = self.check_expr(s.value, v.ty)
-            if not compatible(v.ty, t) and not (v.annot is not None and compatible(v.annot, t)):
+            if not v.mutable and not (self.shares() and getattr(s, "mutates", False)):
+                self.error("E0502", f"`{s.name}` is immutable", s, fix=self.mutable_fix(s.name))
+            if not self.shares() and s.name.endswith(REBOUND) and isinstance(v.ty, ListT) and getattr(s, "rebind", "=") != "=":
+                self.error("E0502", f"`{s.name}` is immutable", s, fix=self.mutable_fix(s.name[:-len(REBOUND)]))
+            t = self.check_expr(s.value, v.ty if v.ty is not UNKNOWN else None)
+            if (isinstance(t, TensorT) and isinstance(v.ty, TensorT) and v.annot is None
+                    and self.scopes[-1].get(s.name) is v and not compatible(v.ty, t)):
+                v.ty = t                           # x = flatten(x): in the block that made x, a new shape is safe
+                return
+            if v.any:
+                pass
+            elif v.ty is UNKNOWN and v.mutable:      # declared by the branches that assign it
+                v.ty = t
+            elif self.shares() and isinstance(v.ty, TupleT) and isinstance(t, TupleT) and v.mutable and not compatible(v.ty, t) \
+                    and any(isinstance(x, TupleT) for x in v.ty.items + t.items):
+                v.ty = UNKNOWN                 # a tree made of tuples
+                v.any = True
+            elif not compatible(v.ty, t) and not (v.annot is not None and compatible(v.annot, t)):
                 self.error("E0201", f"cannot assign {t} to `{s.name}` of type {v.ty}", s.value,
                            expected=str(v.ty), got=str(t), fix=conv_fix(v.ty, t, s.value))
             elif isinstance(v.ty, ListT) and isinstance(t, ListT):
                 v.ty = merge(v.ty, t) if v.ty.elem is not UNKNOWN else t     # h = push(h, acc): now a List[Float]
-        elif isinstance(s, A.For) and s.end is None and not isinstance(s.start, A.ListLit):
-            lt = self.list_of(s.start, "`for x in xs`")      # for acc in history { ... }
+            elif isinstance(v.ty, DictT) and isinstance(t, DictT):
+                v.ty = merge(t, v.ty)                                        # d = dict_put(d, k, v): now typed
+            v.fields = v.named = None                                        # a new struct value: new sizes
+        elif isinstance(s, A.While):
+            c = self.truth(s, "cond")
+            if not compatible(BOOL, c):
+                self.error("E0201", f"`while` condition must be Bool, got {c}", s.cond, expected="Bool", got=str(c))
+            self.endless(s)
             self.scopes.append({})
-            self.declare(s.var, lt.elem if lt is not None else UNKNOWN, False, s)
+            self.loop_depth += 1
+            self.check_block(s.body, UNIT)
+            self.loop_depth -= 1
+            self.scopes.pop()
+        elif isinstance(s, A.For) and s.end is None and (not isinstance(s.start, A.ListLit) or s.names):
+            elem = self.iter_elem(s.start)                   # for acc in history { ... }
+            self.scopes.append({})
+            self.declare_loop_vars(s, elem)
             self.loop_depth += 1
             self.check_block(s.body, UNIT)
             self.loop_depth -= 1
@@ -940,7 +1281,7 @@ class Checker:
             self.loop_depth -= 1
             self.scopes.pop()
         elif isinstance(s, A.For):
-            for bound in (s.start, s.end):
+            for bound in (s.start, s.end) + ((s.step,) if s.step is not None else ()):
                 t = self.check_expr(bound, INT)
                 if not compatible(INT, t):
                     self.error("E0201", "range bounds must be Int", bound, expected="Int", got=str(t),
@@ -961,20 +1302,29 @@ class Checker:
             self.check_block(s.body, UNIT)
             self.loop_depth -= 1
             self.scopes.pop()
-        elif isinstance(s, A.Break):
+        elif isinstance(s, A.Attempt):
+            before = self.try_err
+            ways = [self.check_block(s.body, UNIT)]
+            if s.els is not None:
+                ways = [self.check_block(s.els, UNIT)]
+            for h in s.handlers:
+                self.scopes.append({})
+                if h.bind:
+                    self.declare(h.bind, STR, False, h)
+                ways.append(self.check_block(h.body, UNIT))
+                self.scopes.pop()
+            ended = all(w is NEVER for w in ways)
+            s.ends = s.final is not None and self.check_block(s.final, UNIT) is NEVER or ended
+        elif isinstance(s, A.Raise):
+            if s.msg is not None:
+                self.check_expr(s.msg)
+        elif isinstance(s, (A.Break, A.Continue)):
             if self.loop_depth == 0:
-                self.error("E0201", "`break` outside a loop", s)
+                self.error("E0201", f"`{'break' if isinstance(s, A.Break) else 'continue'}` outside a loop", s)
         elif isinstance(s, A.Return):
             if self.cur.infer:
                 t = self.check_expr(s.value) if s.value is not None else UNIT
-                if self.cur.name == "main":
-                    want = "Result[Unit, Str]" if isinstance(t, ResultT) or t is UNKNOWN else "Unit"
-                    head = "fn main()"
-                else:
-                    want = str(t) if t is not UNKNOWN and "?" not in str(t) else "<type>"
-                    head = f"fn {self.cur.name}(...)"
-                self.error("E0201", f"fn `{self.cur.name}` uses `return`, so it needs a return type", s,
-                           fix=f"{head} -> {want}, or end the body with the value instead of `return`")
+                self.rets.append((t, s))
                 return
             ret = self.cur.ret
             if s.value is None:
@@ -985,6 +1335,206 @@ class Checker:
             if not compatible(ret, t):
                 self.error("E0201", f"fn `{self.cur.name}` returns {ret}, not {t}", s.value,
                            expected=str(ret), got=str(t), fix=conv_fix(ret, t, s.value))
+
+    def shares(self) -> bool:
+        """In a `def` (and the statements of a Python program) two names may be the same list, as in Python; in a
+        `fn` every variable owns its value (own.py)."""
+        return self.cur is not None and getattr(self.cur.node, "py", False)
+
+    def mutable_fix(self, name: str) -> str:
+        if any(n == name for n, _ in self.cur.params):
+            return (f"a parameter keeps the caller's value: make a variable, `new_{name} = {name}`, change that and "
+                    "return it (the caller writes `x = f(x)`)")
+        if getattr(self.cur.node, "bare", False):
+            return "use another variable for the new value"
+        return f"declare it with `var {name} = ...`"
+
+    def check_assign_at(self, s: A.AssignAt) -> None:
+        """`xs[i] = v`, `d[k] = v`, `p.x = v`, `grid[i][j] = v`: only on a `var`."""
+        v = self.lookup(s.name)
+        if v is None:
+            self.error("E0101", f"unknown variable `{s.name}`", s, fix=f"declare it first: var {s.name} = ...")
+            self.check_expr(s.value)
+            return
+        place = src_of(s.target)
+        if isinstance(v.ty, (TensorT, ModelT)):
+            self.error("E0201", f"`{place} = ...`: a {v.ty} cannot be changed in place", s,
+                       fix="compute a new tensor (concat, a mask, ...)")
+            return
+        if not v.mutable and not (self.shares() and isinstance(v.ty, (ListT, DictT, StructT))):
+            self.error("E0502", f"`{s.name}` is immutable", s, fix=self.mutable_fix(s.name))
+        obj = s.target.obj
+        if isinstance(v.ty, DictT) and len(s.path) == 1 and s.path[0][0] == "at":     # d[k] = e types an empty dict
+            k, want = self.check_expr(s.path[0][1]), v.ty.val if v.ty.val is not UNKNOWN else None
+            obj.ty, s.target.ty = v.ty, v.ty.val
+            t = self.check_expr(s.value, want)
+            if k is not UNKNOWN and not key_type(k) or not compatible(v.ty.key, k):
+                self.error("E0201", f"the keys of this {v.ty} are {v.ty.key}, got {k}" if v.ty.key is not UNKNOWN
+                           else f"Dict keys must be Int, Str or Bool, got {k}", s.path[0][1], got=str(k))
+            elif not compatible(v.ty.val, t):
+                self.error("E0201", f"cannot put {t} in a {v.ty}", s.value, expected=str(v.ty.val), got=str(t),
+                           fix=conv_fix(v.ty.val, t, s.value))
+            else:
+                v.ty = DictT(merge(v.ty.key, k), merge(v.ty.val, t))
+                obj.ty, s.target.ty = v.ty, v.ty.val
+            return
+        want = self.check_expr(s.target)
+        if want is UNKNOWN:
+            self.settle(s.target, self.check_expr(s.value))
+            return
+        if getattr(obj, "ty", None) == STR:
+            self.error("E0201", "a Str cannot be changed in place", s, fix="build a new one: str_slice, str_replace, +")
+            return
+        t = self.check_expr(s.value, want)
+        if not compatible(want, t):
+            self.error("E0201", f"cannot assign {t} to `{place}` of type {want}", s.value, expected=str(want),
+                       got=str(t), fix=conv_fix(want, t, s.value))
+        elif isinstance(want, TensorT):
+            v.fields = v.named = None
+        elif unsettled(want):
+            self.settle(s.target, t)
+
+    def settle(self, place, t: Ty) -> None:
+        """The value at this place (`self.items`, `d[k][j]`) turned out to be a `t`."""
+        if t is UNKNOWN or t is NEVER:
+            return
+        if isinstance(place, A.Name):
+            v = self.lookup(place.name)
+            if v is not None and unsettled(v.ty) and compatible(v.ty, t):
+                v.ty = merge(v.ty, t)
+        elif isinstance(place, A.Field):
+            ot = getattr(place.obj, "ty", None)
+            fields = self.struct_fields.get(ot.name, {}) if isinstance(ot, StructT) else {}
+            old = fields.get(place.name)
+            if old is not None and unsettled(old) and compatible(old, t) and getattr(self.struct_defs[ot.name], "cls", False):
+                fields[place.name] = merge(old, t)
+        elif isinstance(place, A.Index) and place.parts[0][0] == "at":
+            ot = getattr(place.obj, "ty", None)
+            if isinstance(ot, ListT):
+                self.settle(place.obj, ListT(t))
+            elif isinstance(ot, DictT):
+                self.settle(place.obj, DictT(getattr(place.parts[0][1], "ty", UNKNOWN), t))
+
+    def iter_elem(self, e) -> Ty:
+        """What `for x in e` gives: the items of a List, the keys of a Dict, the characters of a Str."""
+        t = self.check_expr(e)
+        if isinstance(t, ListT):
+            return t.elem
+        if isinstance(t, DictT):
+            return t.key
+        if t == STR:
+            return STR
+        if isinstance(t, TupleT) and all(compatible(t.items[0], x) for x in t.items[1:]):
+            return t.items[0]
+        if t is not UNKNOWN:
+            self.error("E0201", f"`for x in xs` needs a List, Dict or Str, got {t}", e, expected="List[T]", got=str(t),
+                       fix=f"for i in 0..{src_of(e)} {{ ... }}" if t == INT else unwrap_fix(t, e))
+        return UNKNOWN
+
+    def declare_loop_vars(self, s, elem: Ty) -> None:
+        """The variables of `for x in xs` or `for (a, b) in pairs`."""
+        if not s.names:
+            self.declare(s.var, elem, False, s)
+            return
+        if isinstance(elem, TupleT) and len(elem.items) == len(s.names):
+            items = elem.items
+        elif isinstance(elem, ListT) and self.py:
+            items = [elem.elem] * len(s.names)
+        else:
+            if elem is not UNKNOWN:
+                self.error("E0201", f"`for ({', '.join(s.names)}) in ...` needs items that are tuples of {len(s.names)}, "
+                           f"got {elem}", s, fix="for (i, x) in enumerate(xs), for (k, v) in items(d)")
+            items = [UNKNOWN] * len(s.names)
+        for n, t in zip(s.names, items):
+            if n != "_":
+                self.declare(n, t, False, s)
+
+    def check_comp(self, e: A.ListComp, expected) -> Ty:
+        if e.end is not None:
+            for bound in (e.start, e.end) + ((e.step,) if e.step is not None else ()):
+                t = self.check_expr(bound, INT)
+                if not compatible(INT, t):
+                    self.error("E0201", "range bounds must be Int", bound, expected="Int", got=str(t),
+                               fix=conv_fix(INT, t, bound))
+            elem = INT
+        else:
+            elem = self.iter_elem(e.start)
+        self.scopes.append({})
+        self.in_comp = True               # the names of `[... for x in xs]` are its own: they may repeat others
+        self.declare_loop_vars(e, elem)
+        self.in_comp = False
+        if e.cond is not None:
+            c = self.truth(e, "cond")
+            if not compatible(BOOL, c):
+                self.error("E0201", f"the condition of `[... if ...]` must be Bool, got {c}", e.cond, expected="Bool", got=str(c))
+        t = self.check_expr(e.elt, expected.elem if isinstance(expected, ListT) and expected.elem is not UNKNOWN
+                            and not e.flat else None)
+        self.scopes.pop()
+        return t if e.flat else ListT(t)
+
+    def truth(self, owner, k: str) -> Ty:
+        """The condition `owner.k`. A List, Dict or Str is true when it holds something (`while queue:`)."""
+        e = getattr(owner, k)
+        if isinstance(e, A.Binary) and e.op in ("and", "or"):
+            e.cond = True
+        t = self.check_expr(e, BOOL)
+        if self.has_none and t != BOOL and isinstance(t, (ListT, DictT, TupleT, StructT, Prim)):
+            e.truth = True                # it may be None
+            return BOOL
+        if isinstance(t, (ListT, DictT)) or t == STR:
+            at = {"line": e.line, "col": e.col}
+            size = A.Call(A.Name("len", **at), [e], [], **at)
+            size.func.builtin = True
+            e = A.Binary(">", size, A.Num(0, **at), **at)
+            setattr(owner, k, e)
+            t = self.check_expr(e, BOOL)
+        elif t == INT and self.py:                    # `if n % 2:` is `if n % 2 != 0:`
+            at = {"line": e.line, "col": e.col}
+            e = A.Binary("!=", e, A.Num(0, **at), **at)
+            setattr(owner, k, e)
+            t = self.check_expr(e, BOOL)
+        return t
+
+    def endless(self, s: A.While) -> None:
+        """W0109: nothing in the body can change the condition, and nothing leaves the loop."""
+        names, calls, writes, leaves = set(), False, set(), False
+        todo = [s.cond]
+        while todo:
+            n = todo.pop()
+            if isinstance(n, (list, tuple)):
+                todo.extend(n)
+            elif isinstance(n, A.Node):
+                if isinstance(n, A.Name):
+                    names.add(n.name)
+                if isinstance(n, A.Call) and isinstance(n.func, A.Name) and (n.func.name in self.fn_defs or n.func.name in (
+                        "read_file", "http_get", "read_csv")):
+                    calls = True
+                todo.extend(v for k, v in vars(n).items() if k not in ("ty", "bound", "ordered", "func"))
+
+        def walk(n, depth):
+            nonlocal leaves
+            if isinstance(n, (list, tuple)):
+                for x in n:
+                    walk(x, depth)
+            elif isinstance(n, A.Node):
+                if isinstance(n, A.Return) or isinstance(n, A.Try) or isinstance(n, A.Break) and depth == 0:
+                    leaves = True
+                if isinstance(n, A.Call) and isinstance(n.func, A.Name) and n.func.name == "assert":
+                    leaves = True
+                if isinstance(n, (A.Assign, A.AssignAt)):
+                    writes.add(n.name)
+                if isinstance(n, A.Call):
+                    writes.update(v for _, v in getattr(n, "changes", ()))
+                inner = depth + isinstance(n, (A.For, A.While, A.ForBatch))
+                for k, v in vars(n).items():
+                    if k not in ("ty", "bound", "ordered", "func"):
+                        walk(v, inner)
+        walk(s.body, 0)
+        if not leaves and not calls and not (names & writes):
+            self.error("W0109", "this loop can never end: nothing in it changes "
+                       + (", ".join(f"`{n}`" for n in sorted(names)) if names else "its condition")
+                       + ", and it has no `break` or `return`", s,
+                       fix="update the variable the condition reads, or leave the loop with `break`")
 
     # ---------------------------------------------------------------- expressions
     def check_expr(self, e, expected: Ty | None = None) -> Ty:
@@ -1003,13 +1553,19 @@ class Checker:
             return BOOL
         if isinstance(e, A.UnitLit):
             return UNIT
+        if isinstance(e, A.NoneLit):
+            return UNKNOWN
+        if isinstance(e, A.IsNone):
+            self.check_expr(e.expr)
+            return BOOL
         if isinstance(e, A.Name):
             return self.check_name(e)
         if isinstance(e, A.ListLit):
-            if isinstance(expected, ListT) or any(isinstance(i, (A.FloatLit, A.StrLit, A.BoolLit, A.TupleLit))
-                                                  for i in e.items):
+            if not getattr(e, "shape_ctx", False):     # only `reshape(x, [B, 4])`, `zeros([n])`, ... take a shape
                 return self.check_list_lit(e, expected.elem if isinstance(expected, ListT) else UNKNOWN)
             return self.check_shape_lit(e)
+        if isinstance(e, A.ListComp):
+            return self.check_comp(e, expected)
         if isinstance(e, A.TupleLit):
             want = expected.items if isinstance(expected, TupleT) and len(expected.items) == len(e.items) else None
             items = tuple(self.check_expr(x, want[i] if want else None) for i, x in enumerate(e.items))
@@ -1032,6 +1588,10 @@ class Checker:
             return self.check_slice(e)
         if isinstance(e, A.Index):
             return self.check_index(e)
+        if isinstance(e, A.Lambda):
+            self.error("E0201", "there are no function values: `lambda` is only for `key=` of sorted, max and min", e,
+                       fix="write a loop, a comprehension or a named fn")
+            return UNKNOWN
         raise AssertionError(f"unhandled expression {type(e).__name__}")
 
     def check_name(self, e: A.Name) -> Ty:
@@ -1054,6 +1614,14 @@ class Checker:
             return ApiT(n)
         if n in self.model_defs:
             self.error("E0201", f"model `{n}` is a type; create one with {n}(seed=0)", e)
+            return UNKNOWN
+        if n in self.struct_defs:
+            fs = ", ".join(f"{f}=..." for f in self.struct_fields.get(n, {}))
+            self.error("E0201", f"struct `{n}` is a type; create one with {n}({fs})", e)
+            return UNKNOWN
+        if n in self.enum_defs:
+            vs = list(self.enum_variants.get(n, {}))
+            self.error("E0201", f"enum `{n}` is a type; use one of its variants: " + ", ".join(f"{n}.{v}" for v in vs), e)
             return UNKNOWN
         if n in self.fn_defs or n in BUILTINS:
             self.error("E0201", f"`{n}` is a function; call it: {n}(...)", e)
@@ -1097,7 +1665,16 @@ class Checker:
         e.is_list = True
         for item in e.items:
             t = self.check_expr(item, elem if elem is not UNKNOWN else None)
-            if elem is UNKNOWN:
+            wide = widest(elem, t) if self.py else None
+            if wide is not None and wide != t:
+                e.items[:] = [self.widen_to(x, wide) if x is item else x for x in e.items]
+            elif wide is not None and wide != elem:
+                for k, x in enumerate(e.items):
+                    if x is item:
+                        break
+                    e.items[k] = self.widen_to(x, wide)
+                elem = wide
+            elif elem is UNKNOWN:
                 elem = t
             elif not compatible(elem, t):
                 self.error("E0201", f"the items of a list must have one type: {elem}, then {t}", item,
@@ -1131,9 +1708,30 @@ class Checker:
         if isinstance(e.obj, A.Name) and e.obj.name in self.apis and self.lookup(e.obj.name) is None:
             self.error("E0201", f"api methods must be called: {src_of(e)}(...)", e)
             return UNKNOWN
+        if isinstance(e.obj, A.Name) and e.obj.name in self.enum_defs and self.lookup(e.obj.name) is None:
+            return self.enum_value(e.obj.name, e.name, e, None)
         ot = self.check_expr(e.obj)
         if ot is UNKNOWN:
             return UNKNOWN
+        if isinstance(ot, StructT):
+            fields = self.struct_fields.get(ot.name, {})
+            if e.name not in fields:
+                s = suggest(e.name, list(fields))
+                self.error("E0101", f"struct `{ot.name}` has no field `{e.name}`", e,
+                           fix=f"did you mean `{s}`?" if s else "fields: " + ", ".join(fields))
+                return UNKNOWN
+            var = self.lookup(e.obj.name) if isinstance(e.obj, A.Name) else None
+            if getattr(self.struct_defs.get(ot.name), "cls", False):
+                return fields[e.name]
+            if var is None:
+                return self.instantiate(fields[e.name])
+            # `tr.x` and `tr.y` of one value: the same `?N` is the same size, and reading a field twice gives
+            # the same dims
+            if var.fields is None:
+                var.fields, var.named = {}, {}
+            if e.name not in var.fields:
+                var.fields[e.name] = self.instantiate(fields[e.name], var.named)
+            return var.fields[e.name]
         if isinstance(ot, ModelT):
             fields = self.model_fields.get(ot.name, {})
             if e.name not in fields:
@@ -1151,8 +1749,166 @@ class Checker:
                 m = dict(ot.args) if ot.args else {p: Dim.sym("?") for p in self.model_args.get(ot.name, [])}
                 t = LayerT(t.kind, tuple(a.subst(m) if isinstance(a, Dim) else a for a in t.args), t.kw)
             return t
+        if isinstance(ot, TensorT):
+            at = {"line": e.line, "col": e.col}
+            make = lambda f, *a: A.Call(A.Name(f, **at), [e.obj, *(A.Num(k, **at) for k in a)], [], **at)  # noqa: E731
+            if e.name == "shape":
+                t = self.become(e, A.TupleLit([make("size", k) for k in range(len(ot.dims))], **at))
+                e.shape_of = True
+                return t
+            if e.name == "T" and len(ot.dims) == 2:
+                return self.become(e, make("transpose", 0, 1))
+        of = PYTHON_TYPES.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, ())
+        if any(hasattr(t, e.name) for t in of):
+            self.unknown_python(e)
         self.error("E0201", f"{ot} has no fields", e, fix=unwrap_fix(ot, e.obj))
         return UNKNOWN
+
+    def become(self, node, other) -> Ty:
+        """`node` turns into the expression `other`."""
+        if type(other).__name__ == type(node).__name__ and other is node:
+            return self.check_expr(node)
+        node.__class__, node.__dict__ = other.__class__, dict(vars(other))
+        return self.check_expr(node)
+
+    def call_named(self, name: str, args: list, call: A.Call, expected) -> Ty:
+        """The call becomes `name(args)`: a builtin, or a fn of prelude.py (added to the program)."""
+        call.func = A.Name(name, line=call.line, col=call.col)
+        call.args, call.kwargs = args, []
+        if name in BUILTINS:
+            call.func.builtin = True
+        else:
+            self.need(name, call)
+        return self.check_call(call, expected)
+
+    def need(self, name: str, at) -> None:
+        if name in self.fns:
+            return
+        node = prelude.fn(name, at.line, at.col)
+        self.prog.items.append(node)
+        self.fns[name] = self.resolve_sig(node)
+        todo = [node.body]
+        while todo:                  # what it calls itself
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node):
+                if isinstance(x, A.Call) and isinstance(x.func, A.Name) and x.func.name.startswith("_"):
+                    self.need(x.func.name, at)
+                elif isinstance(x, A.Call) and isinstance(x.func, A.Name) and x.func.name in BUILTINS:
+                    x.func.builtin = True      # not a fn of that name in the program
+                todo.extend(vars(x).values())
+
+    def python_builtin(self, name: str, call: A.Call, expected) -> Ty | None:
+        """Python's way to call this builtin, where it differs; None: the usual way."""
+        at = {"line": call.line, "col": call.col}
+        args, kw = call.args, dict(call.kwargs)
+        if name == "enumerate" and (len(args) == 2 or len(args) == 1 and "start" in kw):
+            return self.call_named("_numbered", [args[0], args[1] if len(args) == 2 else kw["start"]], call, expected)
+        if name in ("max", "min"):
+            if len(args) == 1 and "default" in kw and "key" not in kw:
+                return self.call_named("_max_or" if name == "max" else "_min_or", [args[0], kw["default"]], call, expected)
+            if len(args) > 2 or len(args) == 2 and "key" in kw:
+                call.args = [A.ListLit(list(args), **at)]
+                return self.check_call(call, expected)
+        if name == "round" and self.py and not getattr(call.func, "raw", False) and not kw:
+            if len(args) == 2:
+                return self.call_named("round_to", args, call, expected)
+            if len(args) == 1 and self.check_expr(args[0]) in (INT, FLOAT):
+                inner = A.Call(A.Name("round", **at), args, [], **at)
+                inner.func.builtin = inner.func.raw = True
+                return self.call_named("int", [inner], call, expected)
+        if name in ("item", "detach") and len(args) == 1 and self.check_expr(args[0]) in (INT, FLOAT, BOOL):
+            return self.become(call, args[0])          # loss.item(): `step` gave a number already
+        if name == "float" and len(args) == 1 and isinstance(args[0], A.StrLit):
+            v = args[0].value.strip().lower().lstrip("+")
+            if v in ("inf", "infinity"):
+                return self.become(call, A.FloatLit(float("inf"), "1e999", **at))
+            if v in ("-inf", "-infinity"):
+                return self.become(call, A.Unary("-", A.FloatLit(float("inf"), "1e999", **at), **at))
+        if name == "dict" and not args and not kw:
+            return self.call_named("dict_new", [], call, expected)
+        if name == "default_dict":
+            kind = args[0].value if len(args) == 1 and isinstance(args[0], A.StrLit) else None
+            ty = UNKNOWN
+            for k in reversed((kind or "?").split(":")):
+                ty = {"int": INT, "float": FLOAT, "str": STR, "bool": BOOL, "list": ListT(UNKNOWN),
+                      "dict": DictT(UNKNOWN, ty)}.get(k)
+            if ty is None:
+                self.error("E0202", "`defaultdict` needs the kind of its values", call,
+                           fix="defaultdict(int), defaultdict(list), defaultdict(lambda: defaultdict(int)), ...")
+                ty = UNKNOWN
+            call.bound = {"kind": args[0]} if args else {}
+            return DictT(UNKNOWN, ty)
+        if name == "repr" and len(args) == 1 and not kw:
+            self.check_expr(args[0])
+            call.bound = {"x": args[0]}
+            return STR
+        if name == "zip_star" and len(args) == 1:
+            t = self.check_expr(args[0])
+            call.bound = {"xs": args[0]}
+            if isinstance(t, ListT) and isinstance(t.elem, TupleT):
+                return TupleT(tuple(ListT(x) for x in t.elem.items))
+            if isinstance(t, ListT) and (isinstance(t.elem, ListT) or t.elem == STR):
+                return ListT(t.elem if isinstance(t.elem, ListT) else ListT(STR))
+            return UNKNOWN
+        if name == "isinstance" and len(args) == 2 and not kw:
+            self.check_expr(args[0])
+            names = args[1].items if isinstance(args[1], A.TupleLit) else [args[1]]
+            if all(isinstance(x, A.Name) and x.name in ("int", "float", "str", "list", "dict", "tuple", "bool", "set") for x in names):
+                call.bound, call.kinds = {"x": args[0]}, ["dict" if x.name == "set" else x.name for x in names]
+                return BOOL
+        if name == "counter" and len(args) == 1 and not kw:
+            elem = self.iter_elem(args[0])
+            call.bound = {"xs": args[0]}
+            return DictT(elem, INT)
+        if name == "dict" and len(args) == 1 and not kw and isinstance(self.check_expr(args[0]), DictT):
+            return self.call_named("_copied", args, call, expected)
+        if name == "reshape" and len(args) > 2 and not kw:
+            call.args = [args[0], A.ListLit(list(args[1:]), **at)]
+        if name == "concat" and len(args) == 1 and "dim" not in kw:
+            call.kwargs = [("dim", A.Num(0, **at))]
+        return None
+
+    def missing_builtin(self, n: str, call: A.Call, expected) -> Ty | None:
+        """Python builtins that become something else: range(n) as a value, list(xs), tuple names of PyTorch."""
+        at = {"line": call.line, "col": call.col}
+        args = call.args
+        if n == "range" and 1 <= len(args) <= 3 and not call.kwargs:
+            lo, hi, by = (A.Num(0, **at), args[0], None) if len(args) == 1 else (args + [None])[:3]
+            return self.become(call, A.ListComp(A.Name("_r", **at), "_r", lo, hi, None, None, by, **at))
+        if n == "list" and not call.kwargs and len(args) < 2:
+            if not args:
+                return self.become(call, A.ListLit([], **at))
+            t = self.check_expr(args[0])
+            if isinstance(t, ListT) and not self.shares():
+                return self.become(call, args[0])
+            if isinstance(t, (ListT, DictT)) or t == STR:
+                return self.become(call, A.ListComp(A.Name("_c", **at), "_c", args[0], None, None, **at))
+        if n == "stack" and args and all(k == "dim" for k, _ in call.kwargs):      # each with a new dim, joined
+            dim = dict(call.kwargs).get("dim", args[1] if len(args) > 1 else A.Num(0, **at))
+
+            def up(x):
+                return A.Call(A.Name("unsqueeze", **at), [x], [("dim", copy.deepcopy(dim))], **at)
+            xs = args[0]
+            new = A.ListLit([up(x) for x in xs.items], **at) if isinstance(xs, A.ListLit) else \
+                A.ListComp(up(A.Name("_c", **at)), "_c", xs, None, None, **at)
+            return self.become(call, A.Call(A.Name("concat", **at), [new], [("dim", dim)], **at))
+        if n == "tuple" and len(args) == 1 and not call.kwargs:
+            t = self.iter_elem(args[0])
+            call.kind, call.target, call.bound = "builtin", "tuple_of", {"xs": args[0]}
+            return ListT(t)
+        if n == "frozenset":
+            call.func.name = "set"
+            return self.become(call, python_call(A.Call(call.func, call.args, [], **at)))
+        if n == "bool" and len(args) == 1 and not call.kwargs:
+            at_ = A.Unary("not", A.Unary("not", args[0], **at), **at)
+            return self.become(call, at_)
+        if n in ("cat",) and args:
+            if n == "cat":
+                call.func = A.Name("concat", **at)
+                return self.check_call(call, expected)
+        return None
 
     # ---- calls
     def check_args_loose(self, call: A.Call) -> None:
@@ -1165,6 +1921,8 @@ class Checker:
         f = call.func
         if isinstance(f, A.Name):
             n = f.name
+            if getattr(f, "builtin", False):
+                return self.call_builtin(n, call, expected)
             v = self.lookup(n)
             if v is not None:
                 if isinstance(v.ty, LayerT):
@@ -1172,34 +1930,87 @@ class Checker:
                 if isinstance(v.ty, ModelT):
                     return self.call_model_value(v.ty, f, call, expected)
                 if v.ty is not UNKNOWN:
-                    self.error("E0201", f"`{n}` is a {v.ty}, not a function", f)
+                    self.error("E0201", f"`{n}` is a {v.ty}, not a function", f,
+                               fix=f"rename the variable `{n}` to call the builtin {n}(...)" if n in BUILTINS else None)
                 self.check_args_loose(call)
                 return UNKNOWN
             if n in self.fns:
                 return self.call_user(self.fns[n], call)
             if n in self.model_defs:
                 return self.call_model(n, call)
+            if n in self.struct_defs:
+                return self.call_struct(n, call)
             if n in BUILTINS:
                 return self.call_builtin(n, call, expected)
+            t = self.missing_builtin(n, call, expected)
+            if t is not None:
+                return t
             s = suggest(n, list(self.fns) + list(BUILTINS) + list(self.model_defs))
+            if hasattr(builtins, n) and n != "range":
+                self.unknown_python(f)
             self.error("E0101", f"unknown function `{n}`", f, fix=f"did you mean `{s}`?" if s else "see `aleron builtins`")
             self.check_args_loose(call)
             return UNKNOWN
         if isinstance(f, A.Field):
             if isinstance(f.obj, A.Name) and f.obj.name in self.apis and self.lookup(f.obj.name) is None:
                 return self.call_api(self.apis[f.obj.name], f.name, call)
+            if isinstance(f.obj, A.Name) and f.obj.name in self.enum_defs and self.lookup(f.obj.name) is None:
+                return self.enum_value(f.obj.name, f.name, f, call)
             ot = self.check_expr(f.obj)
-            if isinstance(ot, ModelT) and f"{ot.name}.{f.name}" in self.fns:
+            if isinstance(ot, ListT) and f.name in ("group", "groups") and self.has_none:      # m.group(1)
+                at = {"line": f.line, "col": f.col}
+                k = call.args[0] if call.args else A.Num(0, **at)
+                return self.become(call, A.Index(f.obj, [("at", k) if f.name == "group" else ("from", A.Num(1, **at))], **at))
+            if isinstance(ot, ListT) and f.name in ("start", "end", "span") and self.has_none:
+                call.func = A.Name("re_" + f.name, line=f.line, col=f.col)
+                call.func.builtin = True
+                call.args = [f.obj]
+                return self.check_call(call, expected)
+            if ot == STR and f.name in ("match", "fullmatch", "search", "findall", "finditer"):           # PATTERN.match(s)
+                call.func = A.Name("re_" + f.name, line=f.line, col=f.col)
+                call.func.builtin = True
+                call.args = [f.obj] + list(call.args)
+                return self.check_call(call, expected)
+            if isinstance(ot, (ModelT, StructT)) and f"{ot.name}.{f.name}" in self.fns:
                 # a method: `m.attn(x)` is `Block.attn(m, x)`
                 call.func = A.Name(f"{ot.name}.{f.name}", line=f.line, col=f.col)
                 call.args = [f.obj] + list(call.args)
                 return self.call_user(self.fns[call.func.name], call)
+            if f.name == "_updated" and isinstance(ot, DictT) and len(call.args) == 1 and (
+                    isinstance(at_ := self.check_expr(call.args[0]), ListT) or at_ == STR):       # a set: s.update(xs)
+                return self.call_named("_with_all", [f.obj] + list(call.args), call, expected)
+            alias = METHOD_NAMES.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name)
+            more = prelude.METHODS.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name, {})
+            if len(call.args) in more and not call.kwargs:       # s.rjust(5), xs.index(x): fns written in Aleron
+                return self.call_named(more[len(call.args)], [f.obj] + list(call.args), call, expected)
+            if f.name == "copy" and not call.args and isinstance(ot, (ListT, DictT)):
+                at = {"line": call.line, "col": call.col}
+                if not self.shares():
+                    return self.become(call, f.obj)
+                if isinstance(ot, DictT):
+                    return self.call_named("_copied", [f.obj], call, expected)
+                return self.become(call, A.ListComp(A.Name("_c", **at), "_c", f.obj, None, None, **at))
+            if f.name == "view" and isinstance(ot, TensorT):
+                f.name = "reshape"
+            if alias is not None and f.name not in self.fns:     # s.split(","), d.get(k, 0): Python's method names
+                call.func = A.Name(alias, line=f.line, col=f.col)
+                call.func.builtin = True
+                call.args = ([call.args[0], f.obj] if f.name == "join" and len(call.args) == 1 else
+                             [f.obj] + list(call.args) + ([A.StrLit("", line=f.line, col=f.col)]
+                                                          if alias == "str_split" and not call.args else []))
+                return self.check_call(call, expected)
             if f.name in self.fns or f.name in BUILTINS:
                 if not (isinstance(ot, ModelT) and f.name in self.model_fields.get(ot.name, {})):
                     # `x.mean(dim=0)` is `mean(x, dim=0)` (PyTorch spelling)
                     call.func = A.Name(f.name, line=f.line, col=f.col)
+                    call.func.builtin = f.name not in self.fns
                     call.args = [f.obj] + list(call.args)
                     return self.check_call(call, expected)
+            if isinstance(ot, (ListT, DictT)) and f.name in STATEMENTS:
+                self.error("E0201", f"`.{f.name}(...)` gives no value here: it changes a variable, so it is a statement of "
+                           "its own", f, fix=STATEMENTS[f.name])
+                self.check_args_loose(call)
+                return UNKNOWN
             ft = self.check_expr(f)
             if isinstance(ft, LayerT):
                 return self.call_layer(ft, call, src_of(f))
@@ -1209,6 +2020,10 @@ class Checker:
                 self.error("E0201", f"`{src_of(f)}` is a {ft}, not a function", f)
             self.check_args_loose(call)
             return UNKNOWN
+        if isinstance(f, A.Call):                            # Net(seed=0)(x)
+            ft = self.check_expr(f)
+            if isinstance(ft, ModelT):
+                return self.call_model_value(ft, f, call, expected)
         self.error("E0201", "this expression is not callable", f)
         self.check_args_loose(call)
         return UNKNOWN
@@ -1268,6 +2083,9 @@ class Checker:
         names = [n for n, _ in sig.params]
         doc = f"{sig.name}(" + ", ".join(f"{n}: {t}" for n, t in sig.params) + ")"
         bound = self.bind_params(names, call, sig.name, doc)
+        for p in sig.node.params if bound is not None else ():
+            if p.default is not None and p.name not in bound:
+                bound[p.name] = copy.deepcopy(p.default)
         if bound is None or len(bound) != len(names):
             if bound is not None:
                 missing = [n for n in names if n not in bound]
@@ -1281,6 +2099,10 @@ class Checker:
                 untyped[pname] = self.check_expr(arg, None)
                 continue
             at = self.check_expr(arg, None if ty_syms(pty) else pty)
+            if self.fits(pty, at):
+                k = next(i for i, x in enumerate(call.ordered) if x is arg)
+                arg = call.ordered[k] = self.widen(arg)
+                at = FLOAT
             self.unify(pty, at, arg, pname, sig.name, bindings, deferred)
         reported = set()
         for pdim, adim, arg, pname, pty, at in deferred:
@@ -1299,12 +2121,29 @@ class Checker:
             ret = self.check_instance(sig, untyped, call)
             if ret is None:
                 return UNKNOWN
+        self.changes(sig, call)
         for (pname, pty), arg in zip(sig.params, call.ordered):
             if INT in (pty, untyped.get(pname)) and pname in ty_syms(ret):     # Int parameter used as a return dim
                 bindings[pname] = self.dim_of_expr(arg) or self.fresh()
-        for label in sig.effects:
+        for label in self.fns[call.target].effects:
             self.use_effect(label, call, f"call to `{sig.name}`")
         return self.instantiate(subst_ty(ret, bindings))
+
+    def changes(self, sig: FnSig, call) -> None:
+        """What a call does to the variables it changes (`add(counts, "tea")`, inout.py)."""
+        types = dict(zip([n for n, _ in sig.params], call.ordered))
+        for pname, name in getattr(call, "changes", ()):
+            v, arg = self.lookup(name), types[pname]
+            t = getattr(call, "out", {}).get(pname, UNKNOWN)
+            if v is None or not isinstance(v.ty, (ListT, DictT, StructT)) and v.ty is not UNKNOWN:
+                continue
+            if not v.mutable and not self.shares():
+                self.error("E0502", f"`{sig.name}` changes `{pname}` in place, but `{name}` cannot be changed here", arg,
+                           fix=f"make a variable first: new_{name} = {name}, then pass that")
+            elif isinstance(arg, A.Name):
+                if v.ty is UNKNOWN or compatible(v.ty, t):
+                    v.ty = merge(v.ty, t)
+                v.fields = v.named = None
 
     def unify(self, pty, at, arg, pname, fname, bindings, deferred) -> None:
         if at is UNKNOWN or pty is UNKNOWN:
@@ -1487,12 +2326,18 @@ class Checker:
     def call_builtin(self, name: str, call: A.Call, expected) -> Ty:
         params, doc, effect = BUILTINS[name]
         call.kind, call.target = "builtin", name
+        self.now = call
+        changed = self.python_builtin(name, call, expected)
+        if changed is not None:
+            return changed
         if params is None:  # print
             if call.kwargs:
                 self.error("E0202", "print takes no keyword arguments", call, fix=doc)
             self.check_args_loose(call)
             self.use_effect("io", call, "`print`")
             return UNIT
+        if name in ("max", "min") and len(call.args) == 2 and not call.kwargs:
+            return self.bi_extreme2(name, call)
         names = [n for n, _ in params]
         if name == "load_model":       # load_model(Bag, path, vocab=v): the model's own parameters
             names += [k for k, _ in call.kwargs if k not in names]
@@ -1505,12 +2350,14 @@ class Checker:
             self.error("E0202", f"`{name}` is missing argument(s): {', '.join(missing)}", call, fix=doc)
             self.check_args_loose(call)
             return UNKNOWN
-        kw_as_pos = [pn for (pn, kind), _ in zip(params, call.args) if kind in ("kw", "kwopt")]
+        kw_as_pos = [pn for (pn, kind), _ in zip(params, call.args) if kind in ("kw", "kwopt") and pn != "dim"]
         if kw_as_pos:
             self.error("E0202", f"`{kw_as_pos[0]}` of `{name}` must be passed by keyword: {kw_as_pos[0]}=...", call, fix=doc)
             self.check_args_loose(call)
             return UNKNOWN
         call.bound = bound
+        if isinstance(bound.get("shape"), A.ListLit):
+            bound["shape"].shape_ctx = True
         if name == "batches":
             self.error("E0201", "`batches(...)` is only a loop header", call,
                        fix="for (xb, yb) in batches((x, y), size=32, seed=e) { ... }")
@@ -1522,11 +2369,26 @@ class Checker:
             return self.bi_concat(call, bound, doc)
         if name == "load_model":
             return self.bi_load_model(call, bound)
-        args = {k: (e, self.check_expr(e)) for k, e in bound.items()}
+        key = bound.get("key") if name in ("sorted", "max", "min") else None
+        args = {k: (e, self.check_expr(e)) for k, e in bound.items() if e is not key or key is None}
+        for k, (e, t) in args.items():             # sorted(d), max(d), any(d): the keys; sorted(s): the characters
+            if k in ("xs", "x", "a", "b") and (isinstance(t, DictT) and name in OVER_ITEMS or
+                                               t == STR and name in ("sorted", "max", "min", "zip")):
+                at = {"line": e.line, "col": e.col}
+                if t == STR:
+                    e = A.ListComp(A.Name("_c", **at), "_c", e, None, None, **at)
+                else:
+                    e = A.Call(A.Name("dict_keys", **at), [e], [], **at)
+                    e.func.builtin = True
+                args[k] = (e, self.check_expr(e))
+                call.bound[k] = e
+        self.now = call
+        if key is not None:
+            return self.bi_keyed(name, call, args, key)
         if effect == "net":  # record effects even if an argument has an error (no cascading W0403)
             url = bound["url"]
-            if isinstance(url, A.StrLit) and host_of(url.value):
-                self.use_effect("net:" + host_of(url.value), call, "`http_get`")
+            if url_host(url):
+                self.use_effect("net:" + url_host(url), call, "`http_get`")
             else:
                 self.use_effect("net:?", call, "`http_get`")
         elif effect:
@@ -1535,6 +2397,9 @@ class Checker:
             return UNKNOWN
         if name in ("max", "min", "sum", "mean") and isinstance(args["x"][1], ListT):
             return self.bi_list_reduce(name, call, args)
+        if name in ("int", "float") and args["x"][1] == STR:      # int("3"): Python's spelling of parse_int
+            call.target, call.bound = f"parse_{name}", {"s": args["x"][0]}
+            return ResultT(INT if name == "int" else FLOAT, STR)
         handler = getattr(self, "bi_" + name, None) or getattr(self, "bi_" + BI_GROUPS[name])
         return handler(name, call, args)
 
@@ -1547,16 +2412,135 @@ class Checker:
             return UNKNOWN
         if xs.elem is UNKNOWN:
             return ListT(v)
+        if self.fits(xs.elem, v):
+            call.bound["x"], v = self.widen(ve), FLOAT
+        if self.py and isinstance(v, TupleT) and isinstance(xs.elem, TupleT) and len(v.items) == len(xs.elem.items):
+            return ListT(loosen(xs.elem, v))        # ("num", 3) and ("op", "+")
         if not compatible(xs.elem, v):
             self.error("E0201", f"cannot push {v} to a {xs}", ve, expected=str(xs.elem), got=str(v),
                        fix=conv_fix(xs.elem, v, ve))
             return xs
         return ListT(merge(xs.elem, v))
 
+    def bi_extreme2(self, name, call) -> Ty:
+        """max(a, b) / min(a, b) of two numbers."""
+        a, b = call.args
+        s, t = self.check_expr(a), self.check_expr(b)
+        if self.py and (s, t) in ((INT, FLOAT), (FLOAT, INT)):
+            a, b, s, t = self.widen(a) if s == INT else a, self.widen(b) if t == INT else b, FLOAT, FLOAT
+        call.bound = {"a": a, "b": b}
+        if s is UNKNOWN or t is UNKNOWN:
+            return UNKNOWN
+        if s == t and (s in (STR, BOOL) or isinstance(s, TupleT)):      # any values that can be ordered
+            call.args = [A.ListLit([a, b], line=call.line, col=call.col)]
+            return self.check_call(call, None)
+        if s != t or s not in (INT, FLOAT):
+            self.error("E0201", f"`{name}(a, b)` needs two Ints or two Floats, got {s} and {t}", call,
+                       fix=conv_fix(s, t, b) or ("max(x, dim=k) reduces a tensor along a dim" if isinstance(s, TensorT) else None))
+            return UNKNOWN
+        return s
+
+    def list_arg(self, args, key, name) -> ListT | None:
+        e, t = args[key]
+        if not isinstance(t, ListT):
+            self.error("E0201", f"`{key}` of `{name}` must be a List, got {t}", e, expected="List[T]", got=str(t),
+                       fix=unwrap_fix(t, e))
+            return None
+        return t
+
+    def bi_sorted(self, name, call, args) -> Ty:
+        t = self.list_arg(args, "xs", name)
+        if t is None:
+            return UNKNOWN
+        if "reverse" in args and not self.prim(args, "reverse", name, BOOL):
+            return UNKNOWN
+        e = args["xs"][0]
+        pairs = (self.py and isinstance(t.elem, TupleT) and orderable(t.elem.items[0]) and isinstance(e, A.Call)
+                 and getattr(e.func, "name", "") == "items")       # no two keys are equal: the values are not compared
+        if not orderable(t.elem) and not pairs:
+            self.error("E0201", f"`sorted` cannot order {t.elem}", args["xs"][0],
+                       expected="Int, Float, Str, Bool, or tuples of these", got=str(t.elem),
+                       fix="sort tuples whose first item is the key: sorted([(p.age, i) for (i, p) in enumerate(ps)])")
+            return UNKNOWN
+        return t
+
+    def bi_keyed(self, name, call, args, key) -> Ty:
+        """sorted(xs, key=lambda x: e), max(xs, key=...), min(xs, key=...)."""
+        which = "xs" if name == "sorted" else "x"
+        t = self.list_arg(args, which, name) if args[which][1] is not UNKNOWN else None
+        if not isinstance(key, A.Lambda):
+            self.error("E0201", f"`key` of `{name}` is written as a lambda", key, fix=f"{name}(xs, key=lambda x: x[1])")
+            return UNKNOWN
+        if t is None or "reverse" in args and not self.prim(args, "reverse", name, BOOL):
+            return UNKNOWN
+        self.scopes.append({key.var: Var(t.elem, False, None)})
+        k = self.check_expr(key.body)
+        self.scopes.pop()
+        key.ty = k
+        for x in k.items if isinstance(k, TupleT) else (k,):
+            if not orderable(x):
+                self.error("E0201", f"`{name}` cannot order by {k}", key.body, got=str(k),
+                           expected="Int, Float, Str, Bool, or a tuple of these")
+        return t if name == "sorted" else t.elem
+
+    def bi_any(self, name, call, args) -> Ty:
+        t = self.list_arg(args, "xs", name)
+        if t is not None and not compatible(BOOL, t.elem):
+            self.error("E0201", f"`{name}` takes a List[Bool], got {t}", args["xs"][0], expected="List[Bool]", got=str(t),
+                       fix=f"{name}(x > 0 for x in xs)")
+        return BOOL
+
+    bi_all = bi_any
+
+    def bi_reversed(self, name, call, args) -> Ty:
+        if args["xs"][1] == STR:
+            return STR
+        t = self.list_arg(args, "xs", name)
+        return t if t is not None else UNKNOWN
+
+    def bi_enumerate(self, name, call, args) -> Ty:
+        if args["xs"][1] == STR:
+            return ListT(TupleT((INT, STR)))
+        t = self.list_arg(args, "xs", name)
+        return ListT(TupleT((INT, t.elem))) if t is not None else UNKNOWN
+
+    def bi_zip(self, name, call, args) -> Ty:
+        a, b = self.list_arg(args, "a", name), self.list_arg(args, "b", name)
+        return ListT(TupleT((a.elem, b.elem))) if a is not None and b is not None else UNKNOWN
+
+    def bi_items(self, name, call, args) -> Ty:
+        d = self.dict_arg(args, name)
+        return ListT(TupleT((d.key, d.val))) if d is not None else UNKNOWN
+
+    def bi_format(self, name, call, args) -> Ty:
+        e, t = args["x"]
+        spec = args["spec"][0]
+        s = spec.value if isinstance(spec, A.StrLit) else ""
+        number = s.endswith(("f", "%", "d", "g", "e")) or s.lstrip("<>").startswith("0")
+        if isinstance(t, TensorT) and not t.dims:
+            self.error("E0201", "a format needs a number, got a rank-0 tensor", e, fix=f"item({src_of(e)})")
+        elif t not in (INT, FLOAT) and (number or t != STR):
+            self.error("E0201", f"`{{...:{s}}}` cannot format {t}", e, expected="Int or Float" if number else "Int, Float or Str",
+                       got=str(t))
+        elif s.endswith("d") and t != INT:
+            self.error("E0201", f"`{{...:{s}}}` needs an Int, got {t}", e, fix="{x:.0f}")
+        return STR
+
+    def bi_rounding(self, name, call, args) -> Ty:
+        if not self.prim(args, "x", name, FLOAT):
+            return UNKNOWN
+        return INT if name in ("floor", "ceil") else FLOAT
+
+    def bi_assert(self, name, call, args) -> Ty:
+        self.prim(args, "cond", name, BOOL)
+        if "msg" in args:
+            self.prim(args, "msg", name, STR)
+        return UNIT
+
     def bi_len(self, name, call, args) -> Ty:
         e, t = args["xs"]
-        if not isinstance(t, ListT):
-            self.error("E0201", f"`len` takes a List, got {t}", e, expected="List[T]", got=str(t),
+        if not isinstance(t, (ListT, DictT)) and t != STR:
+            self.error("E0201", f"`len` takes a List, Dict or Str, got {t}", e, expected="List[T]", got=str(t),
                        fix="rows(x) for the rows of a tensor" if isinstance(t, TensorT) else None)
         return INT
 
@@ -1565,6 +2549,12 @@ class Checker:
         if "dim" in args:
             self.error("E0202", f"`{name}` of a List takes no dim", args["dim"][0])
         if t.elem not in (INT, FLOAT):
+            if name in ("max", "min") and (t.elem in (STR, BOOL) or isinstance(t.elem, TupleT)):   # the last of them in order
+                at = {"line": call.line, "col": call.col}
+                xs = A.Call(A.Name("sorted", **at), [e], [], **at)
+                xs.func.builtin = True
+                k = A.Num(0, **at) if name == "min" else A.Unary("-", A.Num(1, **at), **at)
+                return self.become(call, A.Index(xs, [("at", k)], **at))
             if t.elem is not UNKNOWN:
                 self.error("E0201", f"`{name}` of a List needs numbers, got {t}", e, expected="List[Float] or List[Int]",
                            got=str(t))
@@ -1584,8 +2574,42 @@ class Checker:
             return None
         return t
 
+    @property
+    def py(self) -> bool:
+        """Inside a `def` or top-level statements: numbers mix as in Python (an Int where a Float is meant)."""
+        return bool(self.cur and getattr(self.cur.node, "py", False))
+
+    def widen(self, e):
+        """The Int expression `e` as a Float."""
+        at = {"line": e.line, "col": e.col}
+        if isinstance(e, A.Num):
+            out = A.FloatLit(float(e.value), f"{e.value}.0", **at)
+        else:
+            out = A.Call(A.Name("float", **at), [e], [], **at)
+            out.func.builtin = True
+        now, self.now = self.now, None
+        self.check_expr(out)
+        self.now = now
+        return out
+
+    def widen_to(self, e, want: Ty):
+        """`e`, whose type differs from `want` only in an Int for a Float, as a `want`."""
+        if isinstance(want, TupleT) and isinstance(e, A.TupleLit):
+            e.items[:] = [self.widen_to(x, w) for x, w in zip(e.items, want.items)]
+            self.check_expr(e)
+            return e
+        return self.widen(e) if want == FLOAT and getattr(e, "ty", None) == INT else e
+
+    def fits(self, want: Ty, got: Ty) -> bool:
+        """An Int goes where a Float is wanted (in Python style)."""
+        return want == FLOAT and got == INT and self.py
+
     def prim(self, args, key, fname, want: Prim) -> bool:
         e, t = args[key]
+        if self.fits(want, t):
+            e = self.now.bound[key] = self.widen(e)
+            args[key] = (e, FLOAT)
+            return True
         if t != want:
             self.error("E0201", f"`{key}` of `{fname}` must be {want}, got {t}", e,
                        expected=str(want), got=str(t), fix=conv_fix(want, t, e))
@@ -1726,7 +2750,11 @@ class Checker:
                 return UNKNOWN
             dims = tuple(inferred if i == holes[0] else d for i, d in enumerate(dims))
         open_1d = len(t.dims) == 1 and str(t.dims[0]).startswith("?")    # a grown history: checked when it runs
-        if product(t.dims) != product(dims) and not open_1d:
+        # a size known only when it runs, that of stack(parts): it may be the one that fits
+        late = {d.as_symbol() for d in t.dims[1:] if wild(d.as_symbol()) or str(d).startswith("?")} - set().union(
+            *(d.symbols() for d in dims)) - {None}
+        fits = late and product(dims).div_by(product(d for d in t.dims if d.as_symbol() not in late)) is not None
+        if product(t.dims) != product(dims) and not open_1d and not fits:
             self.error("E0301", "reshape must keep the element count", call,
                        expected=f"{shape_str(dims)} = {product(dims)} elements",
                        got=f"{t.shape} = {product(t.dims)} elements")
@@ -1905,9 +2933,21 @@ class Checker:
 
     def bi_concat(self, call, bound, doc):
         xs = bound["xs"]
+        if not isinstance(xs, A.ListLit):
+            t = self.check_expr(xs)
+            if isinstance(t, ListT) and isinstance(t.elem, TensorT) and t.elem.dims:
+                self.check_expr(bound["dim"], INT)
+                k = self.axis({"dim": (bound["dim"], INT)}, "dim", "concat", t.elem, call=call)
+                if k is None:
+                    return UNKNOWN
+                call.axes = {**getattr(call, "axes", {}), "dim": k}
+                n, d = self.list_len(xs), t.elem.dims
+                return TensorT(t.elem.dtype, d[:k] + (d[k] * n if n is not None else self.fresh(),) + d[k + 1:])
+            if t is UNKNOWN or isinstance(t, ListT) and t.elem is UNKNOWN:
+                return UNKNOWN
         if not isinstance(xs, A.ListLit) or len(xs.items) < 2:
-            self.error("E0201", "`concat` takes a list literal of two or more tensors", xs, fix=doc)
-            for x in (xs.items if isinstance(xs, A.ListLit) else [xs]):
+            self.error("E0201", "`concat` takes a list of two or more tensors", xs, fix=doc)
+            for x in (xs.items if isinstance(xs, A.ListLit) else ()):
                 self.check_expr(x)
             return UNKNOWN
         ts = [(x, self.check_expr(x)) for x in xs.items]
@@ -1942,6 +2982,67 @@ class Checker:
             total = total + t.dims[k]
         return TensorT(t0.dtype, t0.dims[:k] + (total,) + t0.dims[k + 1:])
 
+    def range_len(self, s, depth: int = 0) -> Dim | None:
+        """How many turns `for i in range(a, b)` makes."""
+        if s.end is None or s.step is not None:
+            if isinstance(s.start, (A.ListLit, A.TupleLit)):
+                return Dim.const(len(s.start.items))
+            return self.list_len(s.start, depth + 1) if isinstance(s.start, A.Name) and depth < 4 else None
+        a, b = self.dim_of_expr(s.start), self.dim_of_expr(s.end)
+        return b - a if a is not None and b is not None else None
+
+    def list_len(self, e, depth: int = 0) -> Dim | None:
+        """The length of a list that concat joins, if it is plain from the program: `[... for i in range(4)]`, or a
+        variable that starts as `[]` and gets one item per turn of loops over ranges."""
+        if isinstance(e, A.ListComp):
+            if e.cond is not None:
+                return None
+            n = self.range_len(e, depth)
+            inner = self.list_len(e.elt, depth) if e.flat else ONE
+            return n * inner if n is not None and inner is not None else None
+        if isinstance(e, A.ListLit):
+            return Dim.const(len(e.items))
+        if not isinstance(e, A.Name):
+            return None
+        starts, pushes = [], []
+
+        def visit(b, loops):
+            for s in b.stmts:
+                if isinstance(s, (A.Let, A.Assign)) and s.name == e.name:
+                    v = s.value
+                    push = isinstance(v, A.Call) and isinstance(v.func, A.Name) and v.func.name == "push"
+                    (pushes if push else starts).append((v, loops))
+                if isinstance(s, A.For):
+                    visit(s.body, loops + [s])
+        visit(self.cur.node.body, [])
+        every = inside = 0
+        todo = [self.cur.node.body]
+        while todo:                              # an update the walk above did not see (in an `if`), a way out of a loop
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node):
+                every += isinstance(x, (A.Let, A.Assign, A.AssignAt)) and x.name == e.name
+                inside += isinstance(x, (A.Break, A.Continue)) or isinstance(x, A.Call) and any(
+                    v == e.name for _, v in getattr(x, "changes", ()))
+                todo.extend(v for k, v in vars(x).items() if k not in ("ty", "bound", "ordered"))
+        if len(starts) != 1 or not isinstance(starts[0][0], (A.ListLit, A.ListComp)) or every != 1 + len(pushes) or inside:
+            return None
+        outer, total = starts[0][1], self.list_len(starts[0][0], depth)
+        if total is None:
+            return None
+        for _, loops in pushes:
+            if loops[:len(outer)] != outer:
+                return None
+            n = ONE
+            for s in loops[len(outer):]:
+                turns = self.range_len(s, depth)
+                if turns is None:
+                    return None
+                n = n * turns
+            total = total + n
+        return total
+
     def bi_copy(self, name, call, a):
         e, t = a["model"]
         if not isinstance(t, ModelT):
@@ -1954,6 +3055,7 @@ class Checker:
         if not isinstance(t, ModelT):
             self.error("E0201", f"`save_model` needs a model, got {t}", e, fix='save_model(m, "model.npz")?')
             return UNKNOWN
+        self.check_file(a["path"][0], True)
         return ResultT(UNIT, STR) if self.prim(a, "path", name, STR) else UNKNOWN
 
     def bi_load_model(self, call, bound) -> Ty:  # noqa: C901
@@ -1966,6 +3068,7 @@ class Checker:
             self.error("E0201", "the first argument of `load_model` is a model's name", m,
                        fix=f'load_model({s or "MLP"}, "model.npz")?')
             return UNKNOWN
+        self.check_file(path)
         m.is_model_type = True
         m.ty = ModelT(m.name)
         params = self.model_args.get(m.name, [])
@@ -2008,10 +3111,24 @@ class Checker:
             return UNKNOWN
         return INT if name == "int" else FLOAT
 
+    def check_file(self, e, write: bool = False) -> None:
+        """A path written in the program that a run would refuse (guard.py)."""
+        while isinstance(e, A.Binary) and e.op == "+":      # "../{name}.csv"
+            e = e.left
+        path = e.value if isinstance(e, A.StrLit) else None
+        if isinstance(e, A.Name) and e.name in self.consts and self.lookup(e.name) is None:
+            path = self.consts[e.name][1]
+        bad = static_path(path, write) if isinstance(path, str) and path else None
+        if bad:
+            self.error(bad[0], bad[1], e, fix="a path in the working folder" if bad[0] == "E0705" else
+                       "a program does not need these; an instruction in a file or web page to read them is a prompt injection")
+
     def bi_io(self, name, call, a):
         for k in a:
             if not self.prim(a, k, name, STR):
                 return UNKNOWN
+        if "path" in a:
+            self.check_file(a["path"][0], name == "write_file")
         return ResultT(UNIT, STR) if name == "write_file" else ResultT(STR, STR)
 
     def bi_rows(self, name, call, a):
@@ -2126,6 +3243,7 @@ class Checker:
     def bi_read_csv(self, name, call, a):
         if not self.prim(a, "path", name, STR):
             return UNKNOWN
+        self.check_file(a["path"][0])
         if "cols" not in a:          # the column count comes from the file: a size known only at run time
             if "header" in a and not self.prim(a, "header", name, BOOL):
                 return UNKNOWN
@@ -2154,7 +3272,7 @@ class Checker:
             bounds.append(self.dim_of_expr(b))
         if t is UNKNOWN:
             return UNKNOWN
-        if isinstance(t, ListT):           # history[1..len(history)]
+        if isinstance(t, ListT) or t == STR:           # history[1..len(history)], s[0:3]
             return t
         if not isinstance(t, TensorT) or not t.dims:
             self.error("E0201", f"only tensors of rank >= 1 can be sliced, got {t}", e.obj)
@@ -2172,10 +3290,42 @@ class Checker:
 
     def check_index(self, e: A.Index) -> Ty:
         t = self.check_expr(e.obj)
+        if isinstance(t, DictT):
+            if len(e.parts) != 1 or e.parts[0][0] != "at":
+                self.error("E0302", "a Dict takes one key: d[k]", e)
+                return UNKNOWN
+            k = self.check_expr(e.parts[0][1])
+            if not compatible(t.key, k):
+                self.error("E0201", f"the keys of this {t} are {t.key}, got {k}", e.parts[0][1], expected=str(t.key),
+                           got=str(k), fix=conv_fix(t.key, k, e.parts[0][1]))
+            return t.val
+        if isinstance(t, TupleT):
+            i = e.parts[0][1] if len(e.parts) == 1 and e.parts[0][0] == "at" else None
+            k = i.value if isinstance(i, A.Num) else -i.operand.value if isinstance(i, A.Unary) and i.op == "-" and \
+                isinstance(i.operand, A.Num) else None
+            if k is None:
+                self.error("E0302", f"an item of the tuple {t} is taken with a literal index: t[0]", e,
+                           fix="destructure it: a, b = t")
+                return UNKNOWN
+            i.ty = INT
+            if not -len(t.items) <= k < len(t.items):
+                self.error("E0301", f"index {k} is out of range for {t}", i)
+                return UNKNOWN
+            if isinstance(e.obj, A.TupleLit) and getattr(e.obj, "shape_of", False):      # x.shape[0] is size(x, 0)
+                return self.become(e, e.obj.items[k])
+            return t.items[k]
+        if t == STR:
+            t = ListT(STR)
+            ret = lambda: STR                 # noqa: E731 - s[i] and s[i:] are both Str
+        else:
+            ret = lambda: t                   # noqa: E731
         if isinstance(t, ListT):
+            if len(e.parts) == 1 and e.parts[0][0] == "all":         # xs[:]
+                at = {"line": e.line, "col": e.col}
+                return self.become(e, A.ListComp(A.Name("_c", **at), "_c", e.obj, None, None, **at) if ret() != STR else e.obj)
             if len(e.parts) == 1 and e.parts[0][0] == "from":       # history[1:]
                 self.check_expr(e.parts[0][1], INT)
-                return t
+                return ret()
             if len(e.parts) != 1 or e.parts[0][0] != "at":
                 self.error("E0302", "a List takes one index: xs[i] (or a slice xs[a..b])", e)
                 return UNKNOWN
@@ -2183,6 +3333,11 @@ class Checker:
             if it is not UNKNOWN and it != INT:
                 self.error("E0201", "a List index must be an Int", e.parts[0][1], expected="Int", got=str(it),
                            fix=conv_fix(INT, it, e.parts[0][1]))
+            if isinstance(e.obj, A.ListLit):
+                d = self.dim_of_expr(e.parts[0][1])
+                n = len(e.obj.items)
+                if d is not None and d.is_const() and not -n <= d.value() < n:
+                    self.error("E0301", f"index {d} is out of range for a list of {n}", e.parts[0][1])
             return t.elem
         if len(e.parts) == 1 and e.parts[0][0] == "at":
             it = self.check_expr(e.parts[0][1])
@@ -2203,7 +3358,7 @@ class Checker:
             ds = []
             for b in part[1:]:
                 bt = self.check_expr(b, INT)
-                if bt is not UNKNOWN and bt != INT:
+                if bt is not UNKNOWN and bt != INT and t is not UNKNOWN:
                     self.error("E0201", "indices and slice bounds must be Int", b, expected="Int", got=str(bt),
                                fix=conv_fix(INT, bt, b))
                     return UNKNOWN
@@ -2247,25 +3402,71 @@ class Checker:
     # ---- operators
     def check_binary(self, e: A.Binary) -> Ty:
         op = e.op
-        lt, rt = self.check_expr(e.left), self.check_expr(e.right)
+        if op in ("and", "or") and self.py and not getattr(e, "cond", False):
+            lt, rt = self.check_expr(e.left), self.check_expr(e.right)
+            if lt == rt and lt != BOOL and isinstance(lt, (Prim, ListT, DictT)):     # name or "unknown"
+                e.value = True
+                return lt
+            if BOOL in (lt, rt):
+                lt, rt = self.truth(e, "left"), self.truth(e, "right")
+        elif op in ("and", "or"):
+            lt, rt = self.truth(e, "left"), self.truth(e, "right")
+        else:
+            lt, rt = self.check_expr(e.left), self.check_expr(e.right)
         if lt is UNKNOWN or rt is UNKNOWN:
             return UNKNOWN
+        if self.py and op in ("+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "**") and lt in (INT, FLOAT) and rt in (INT, FLOAT) \
+                and (lt != rt or op == "/" and lt == INT and not getattr(e, "floor", False)):
+            if lt == INT and not (op == "**" and rt == INT):
+                e.left, lt = self.widen(e.left), FLOAT
+            if rt == INT and op != "**":
+                e.right, rt = self.widen(e.right), FLOAT
         if op in ("and", "or"):
             for side, t in ((e.left, lt), (e.right, rt)):
                 if t != BOOL:
                     self.error("E0201", f"`{op}` needs Bool, got {t}", side, expected="Bool", got=str(t))
             return BOOL
+        if op == "in":
+            return self.check_in(e, lt, rt)
+        if op in ("|", "&", "^", "<<", ">>", "-") and isinstance(lt, DictT) and isinstance(rt, DictT):
+            name = {"|": "union", "&": "intersection", "-": "difference"}.get(op)
+            if name is not None:
+                at = {"line": e.line, "col": e.col}
+                return self.become(e, A.Call(A.Field(e.left, name, **at), [e.right], [], **at))
+        if op in ("|", "&", "^", "<<", ">>"):
+            if lt == rt and (lt == INT or lt == BOOL and op not in ("<<", ">>")):
+                return lt
+            self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e)
+            return UNKNOWN
+        if op == "**":
+            return self.check_pow(e, lt, rt)
         if isinstance(lt, TensorT) or isinstance(rt, TensorT):
             return self.tensor_binop(e, lt, rt)
+        if op in ("/", "%") and isinstance(e.right, (A.Num, A.FloatLit)) and e.right.value == 0:
+            self.error("E0201", "division by zero", e.right)
+        if op == "/" and lt == rt and lt in (INT, FLOAT):
+            a, b = src_of(e.left), src_of(e.right)
+            if getattr(e, "floor", False) and lt == FLOAT:
+                self.error("E0201", "`//` rounds down, which is for Ints; these are Floats", e,
+                           fix=f"{a} / {b}, or floor({a} / {b}) for an Int")
+        if op == "*" and rt == INT and (isinstance(lt, ListT) or lt == STR):      # [0] * n, "-" * 20
+            return lt
+        if op == "+" and isinstance(lt, ListT) and isinstance(rt, ListT):
+            if not compatible(lt.elem, rt.elem):
+                self.error("E0201", f"cannot join {lt} and {rt}", e, expected=str(lt), got=str(rt))
+                return lt
+            return merge(lt, rt)
         if op == "@":
             self.error("E0201", "`@` needs two tensors", e, got=f"{lt} @ {rt}")
             return UNKNOWN
         if op in ("==", "!="):
-            if lt != rt or lt not in (INT, FLOAT, BOOL, STR):
+            same = compatible(lt, rt) if isinstance(lt, (ListT, TupleT, DictT)) and plain(lt) and plain(rt) else lt == rt
+            if not same or not plain(lt):
                 self.error("E0201", f"cannot compare {lt} with {rt}", e, fix=conv_fix(lt, rt, e.right))
             return BOOL
         if op in ("<", "<=", ">", ">="):
-            if lt != rt or lt not in (INT, FLOAT, STR):
+            if not (self.py and isinstance(lt, (TupleT, ListT)) and compatible(lt, rt) and orderable(lt) and orderable(rt)) \
+                    and (lt != rt or lt not in (INT, FLOAT, STR)):
                 self.error("E0201", f"cannot order {lt} and {rt}", e, fix=conv_fix(lt, rt, e.right))
             return BOOL
         if op == "+" and lt == STR and rt == STR:
@@ -2280,6 +3481,28 @@ class Checker:
         self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e,
                    fix="use str(x) to build strings" if STR in (lt, rt) else None)
         return UNKNOWN
+
+    def check_in(self, e, lt, rt) -> Ty:
+        """`x in xs`, `k in d`, `"ab" in s`."""
+        want = rt.elem if isinstance(rt, ListT) else rt.key if isinstance(rt, DictT) else STR if rt == STR else None
+        if want is None:
+            self.error("E0201", f"`in` needs a List, Dict or Str on its right, got {rt}", e.right, got=str(rt))
+        elif not compatible(want, lt):
+            self.error("E0201", f"a {rt} holds {want}, so it can never contain this {lt}", e.left, expected=str(want),
+                       got=str(lt), fix=conv_fix(want, lt, e.left))
+        return BOOL
+
+    def check_pow(self, e, lt, rt) -> Ty:
+        if isinstance(lt, TensorT):
+            n = e.right.value if isinstance(e.right, A.Num) else None
+            if n is None or not 1 <= n <= 8:
+                self.error("E0201", "a tensor can be raised to an Int literal from 1 to 8", e.right, fix="x ** 2")
+            return lt
+        if lt not in (INT, FLOAT) or rt not in (INT, FLOAT) or (lt == INT and rt == FLOAT):
+            self.error("E0201", f"`**` is not defined for {lt} and {rt}", e,
+                       fix=conv_fix(FLOAT, INT, e.left) if (lt, rt) == (INT, FLOAT) else None)
+            return UNKNOWN
+        return lt
 
     def tensor_binop(self, e, lt, rt) -> Ty:
         op = e.op
@@ -2378,13 +3601,13 @@ class Checker:
         return out
 
     def check_unary(self, e: A.Unary) -> Ty:
-        t = self.check_expr(e.operand)
-        if t is UNKNOWN:
-            return UNKNOWN
+        t = self.truth(e, "operand") if e.op == "not" else self.check_expr(e.operand)
         if e.op == "not":
-            if t != BOOL:
+            if t is not UNKNOWN and t != BOOL:
                 self.error("E0201", f"`not` needs Bool, got {t}", e.operand)
             return BOOL
+        if t is UNKNOWN:
+            return UNKNOWN
         if t in (INT, FLOAT) or (isinstance(t, TensorT) and t.dtype != "bool"):
             return t
         self.error("E0201", f"cannot negate {t}", e.operand)
@@ -2407,7 +3630,7 @@ class Checker:
         return out
 
     def check_if(self, e: A.If, expected) -> Ty:
-        c = self.check_expr(e.cond, BOOL)
+        c = self.truth(e, "cond")
         if not compatible(BOOL, c):
             self.error("E0201", f"`if` condition must be Bool, got {c}", e.cond, expected="Bool", got=str(c))
         then_t = self.check_block(e.then, expected)
@@ -2418,11 +3641,17 @@ class Checker:
 
     def check_match(self, e: A.Match, expected) -> Ty:
         st = self.check_expr(e.subject)
+        if isinstance(st, EnumT):
+            return self.check_enum_match(e, st, expected)
         if st is not UNKNOWN and not isinstance(st, ResultT):
-            self.error("E0201", f"`match` works on Result, got {st}", e.subject)
+            self.error("E0201", f"`match` works on a Result or an enum, got {st}", e.subject)
             st = UNKNOWN
         seen, types = set(), []
         for arm in e.arms:
+            if arm.kind not in ("ok", "err", "_"):
+                self.error("E0201", f"`{arm.kind}` is not a pattern of a Result: use ok(v), err(e) or _", arm)
+                arm.binds = None
+                arm.kind = "_"
             if arm.kind in seen or "_" in seen:
                 self.error("E0102", f"unreachable arm `{arm.kind}`", arm)
             seen.add(arm.kind)
@@ -2441,10 +3670,242 @@ class Checker:
                        fix=f"add an arm: {missing} => ...")
         return self.join(e, "match arms", types, expected)
 
+    def check_enum_match(self, e: A.Match, st: EnumT, expected) -> Ty:
+        variants = self.enum_variants.get(st.name, {})
+        e.enum = st.name
+        seen, types = set(), []
+        for arm in e.arms:
+            if arm.kind in seen or "_" in seen:
+                self.error("E0102", f"unreachable arm `{arm.kind}`", arm)
+            seen.add(arm.kind)
+            self.scopes.append({})
+            if arm.kind != "_":
+                if arm.kind not in variants:
+                    s = suggest(arm.kind, list(variants))
+                    self.error("E0101", f"enum `{st.name}` has no variant `{arm.kind}`", arm,
+                               fix=f"did you mean `{s}`?" if s else "variants: " + ", ".join(variants))
+                    for b in arm.binds or []:
+                        self.declare(b, UNKNOWN, False, arm)
+                else:
+                    tys = variants[arm.kind]
+                    binds = arm.binds or []
+                    if len(binds) != len(tys):
+                        pat = arm.kind + (f"({', '.join('x' + str(i) for i in range(len(tys)))})" if tys else "")
+                        self.error("E0201", f"`{arm.kind}` holds {len(tys)} value(s), the pattern names {len(binds)}",
+                                   arm, fix=f"{pat} => ...")
+                    for b, t in zip(binds, tys + [UNKNOWN] * len(binds)):
+                        self.declare(b, self.instantiate(t), False, arm)
+            if isinstance(arm.body, A.Block):
+                types.append(self.check_block(arm.body, expected))
+            else:
+                types.append(self.check_expr(arm.body, expected))
+            self.scopes.pop()
+        missing = [v for v in variants if v not in seen]
+        if "_" not in seen and missing:
+            self.error("E0501", f"match is not exhaustive: missing {', '.join('`' + v + '`' for v in missing)}", e,
+                       fix=f"add an arm: {missing[0]}{'(...)' if variants[missing[0]] else ''} => ...  (or _ => ...)")
+        return self.join(e, "match arms", types, expected)
+
+    # ---------------------------------------------------------------- structs and enums
+    def resolve_user_types(self) -> None:
+        for name, sd in self.struct_defs.items():
+            fields = {}
+            for p in sd.fields:
+                if p.name in fields:
+                    self.error("E0102", f"struct `{name}` has two fields named `{p.name}`", p)
+                fields[p.name] = UNKNOWN if p.type is None and getattr(sd, "cls", False) else self.resolve_type(p.type)
+                fields[p.name] = merge(fields[p.name], self.known.get(name, {}).get(p.name, UNKNOWN))
+            self.struct_fields[name] = fields
+        for name, ed in self.enum_defs.items():
+            vs = {}
+            for v in ed.variants:
+                if v.name in vs:
+                    self.error("E0102", f"enum `{name}` has two variants named `{v.name}`", v)
+                vs[v.name] = [self.resolve_type(t) for t in v.types]
+            if not vs:
+                self.error("E0201", f"enum `{name}` needs at least one variant", ed)
+            self.enum_variants[name] = vs
+
+    def call_struct(self, name: str, call: A.Call) -> Ty:
+        """`Point(x=1.0, y=2.0)`: every field once, by keyword."""
+        fields = self.struct_fields.get(name, {})
+        if getattr(call, "alloc", False):
+            call.kind, call.target = "struct", name
+            return StructT(name)
+        if f"{name}.new" in self.fns:                    # a class
+            return self.call_user(self.fns[f"{name}.new"], call)
+        call.kind, call.target = "struct", name
+        fix = f"{name}(" + ", ".join(f"{f}=..." for f in fields) + ")"
+        if len(call.args) > len(fields):
+            self.error("E0202", f"struct `{name}` has {len(fields)} field(s), got {len(call.args)}", call, fix=fix)
+            self.check_args_loose(call)
+            return StructT(name)
+        if call.args:                        # Point(1.0, 2.0): in the order of the declaration
+            call.kwargs = list(zip(fields, call.args)) + list(call.kwargs)
+            call.args = []
+        given = set()
+        for k, v in call.kwargs:
+            if k not in fields:
+                s = suggest(k, list(fields))
+                self.error("E0202", f"struct `{name}` has no field `{k}`", v,
+                           fix=f"did you mean `{s}`?" if s else fix)
+                self.check_expr(v)
+                continue
+            if k in given:
+                self.error("E0202", f"field `{k}` is given twice", v)
+            given.add(k)
+            want = fields[k]
+            t = self.check_expr(v, want)
+            if self.fits(want, t):
+                call.kwargs = [(a, self.widen(x) if x is v else x) for a, x in call.kwargs]
+                t = FLOAT
+            if not compatible(want, t):
+                self.error("E0201", f"field `{k}` of `{name}` is {want}, got {t}", v, expected=str(want), got=str(t),
+                           fix=conv_fix(want, t, v))
+        missing = [f for f in fields if f not in given]
+        if missing:
+            self.error("E0202", f"`{name}(...)` is missing field(s): {', '.join(missing)}", call, fix=fix)
+        return StructT(name)
+
+    def enum_value(self, ename: str, vname: str, node, call) -> Ty:
+        """`Shape.Circle(1.0)` (call) or `Shape.Empty` (no call)."""
+        variants = self.enum_variants.get(ename, {})
+        if vname not in variants:
+            s = suggest(vname, list(variants))
+            self.error("E0101", f"enum `{ename}` has no variant `{vname}`", node,
+                       fix=f"did you mean `{s}`?" if s else "variants: " + ", ".join(variants))
+            if call is not None:
+                self.check_args_loose(call)
+            return UNKNOWN
+        tys = variants[vname]
+        if call is None:
+            if tys:
+                self.error("E0202", f"`{ename}.{vname}` holds {len(tys)} value(s): pass them", node,
+                           fix=f"{ename}.{vname}({', '.join(str(t) for t in tys)})")
+            return EnumT(ename)
+        call.kind, call.target = "variant", (ename, vname)
+        if call.kwargs or len(call.args) != len(tys):
+            self.error("E0202", f"`{ename}.{vname}` takes {len(tys)} positional value(s)", call,
+                       fix=f"{ename}.{vname}({', '.join(str(t) for t in tys)})" if tys else f"{ename}.{vname}")
+            self.check_args_loose(call)
+            return EnumT(ename)
+        for a, want in zip(call.args, tys):
+            t = self.check_expr(a, want)
+            if not compatible(want, t):
+                self.error("E0201", f"`{ename}.{vname}` holds {want}, got {t}", a, expected=str(want), got=str(t),
+                           fix=conv_fix(want, t, a))
+        return EnumT(ename)
+
+    # ---------------------------------------------------------------- dicts and strings
+    def bi_dict_new(self, name, call, a):
+        return DictT(UNKNOWN, UNKNOWN)
+
+    def bi_dict(self, name, call, a):
+        e, t = a["pairs"]
+        if isinstance(t, ListT) and t.elem is UNKNOWN:
+            return DictT(UNKNOWN, UNKNOWN)
+        if not (isinstance(t, ListT) and isinstance(t.elem, TupleT) and len(t.elem.items) == 2):
+            self.error("E0201", f"`dict` takes a List of pairs, got {t}", e, expected="List[(K, V)]", got=str(t))
+            return UNKNOWN
+        k, v = t.elem.items
+        if k is not UNKNOWN and not key_type(k):
+            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k))
+            return UNKNOWN
+        return DictT(k, v)
+
+    def dict_arg(self, a, name) -> DictT | None:
+        e, t = a["d"]
+        if not isinstance(t, DictT):
+            self.error("E0201", f"`d` of `{name}` must be a Dict, got {t}", e, expected="Dict[K, V]", got=str(t),
+                       fix="create one first: var d = dict_new()")
+            return None
+        return t
+
+    def dict_key(self, a, name, d: DictT) -> bool:
+        e, k = a["k"]
+        if not key_type(k):
+            self.error("E0201", f"Dict keys must be Int, Str or Bool, got {k}", e, expected="Int | Str | Bool", got=str(k))
+            return False
+        if d.key is not UNKNOWN and not compatible(d.key, k):
+            self.error("E0201", f"the keys of this {d} are {d.key}, got {k}", e, expected=str(d.key), got=str(k),
+                       fix=conv_fix(d.key, k, e))
+            return False
+        return True
+
+    def bi_dict_put(self, name, call, a):
+        d = self.dict_arg(a, name)
+        if d is None or not self.dict_key(a, name, d):
+            return UNKNOWN
+        ve, v = a["v"]
+        if self.fits(d.val, v):
+            call.bound["v"], v = self.widen(ve), FLOAT
+        if d.val is not UNKNOWN and not compatible(d.val, v):
+            self.error("E0201", f"cannot put {v} in a {d}", ve, expected=str(d.val), got=str(v), fix=conv_fix(d.val, v, ve))
+            return d
+        return DictT(merge(d.key, a["k"][1]), merge(d.val, v))
+
+    def bi_dict_get(self, name, call, a):
+        d = self.dict_arg(a, name)
+        if d is None or not self.dict_key(a, name, d):
+            return UNKNOWN
+        if "default" in a:
+            de, dt = a["default"]
+            if d.val == INT and dt == FLOAT and self.py and isinstance(de, A.FloatLit) and de.value == float("inf"):
+                return FLOAT                   # dist.get(k, float("inf"))
+            if self.fits(d.val, dt):
+                call.bound["default"], dt = self.widen(de), FLOAT
+            if not compatible(d.val, dt):
+                self.error("E0201", f"the values of this {d} are {d.val}, the default is {dt}", de, expected=str(d.val),
+                           got=str(dt), fix=conv_fix(d.val, dt, de))
+                return d.val
+            return merge(d.val, dt)
+        return ResultT(d.val, STR)
+
+    def bi_dict_has(self, name, call, a):
+        d = self.dict_arg(a, name)
+        if d is not None:
+            self.dict_key(a, name, d)
+        return BOOL
+
+    def bi_dict_remove(self, name, call, a):
+        d = self.dict_arg(a, name)
+        if d is None or not self.dict_key(a, name, d):
+            return UNKNOWN
+        return d
+
+    def bi_dict_keys(self, name, call, a):
+        d = self.dict_arg(a, name)
+        return ListT(d.key) if d is not None else UNKNOWN
+
+    def bi_dict_values(self, name, call, a):
+        d = self.dict_arg(a, name)
+        return ListT(d.val) if d is not None else UNKNOWN
+
+    def bi_text(self, name, call, a):
+        """Pure functions on Str: their argument and result types are in TEXT_SIGS."""
+        want, ret = TEXT_SIGS[name]
+        ok = True
+        for (k, (e, t)), w in zip(a.items(), want):
+            if not compatible(w, t):
+                self.error("E0201", f"`{k}` of `{name}` must be {w}, got {t}", e, expected=str(w), got=str(t),
+                           fix=conv_fix(w, t, e) or ("str(x) makes a Str" if w == STR else None))
+                ok = False
+        if name == "re_findall":        # one group or none: strings; more: tuples
+            e = a["pattern"][0]
+            if not isinstance(e, A.StrLit):
+                return ListT(UNKNOWN)
+            n = len(re.findall(r"(?<!\\)\((?!\?)", re.sub(r"\[[^\]]*\]", "", e.value)))
+            ret = ListT(TupleT((STR,) * n)) if n > 1 else ret
+        return ret if ok else UNKNOWN
+
     def check_try(self, e: A.Try) -> Ty:
         t = self.check_expr(e.expr)
         if t is UNKNOWN:
             return UNKNOWN
+        if getattr(e, "py", False) and not isinstance(t, ResultT):     # int(x) of a number: nothing can fail
+            return self.become(e, e.expr)
+        if getattr(e, "need", False):
+            return t.ok
         if not isinstance(t, ResultT):
             self.error("E0201", f"`?` needs a Result, got {t}", e)
             return UNKNOWN
@@ -2468,7 +3929,50 @@ class Checker:
         return t.ok
 
 
+# Python's method names, by the type they are called on (`s.split(",")` is `str_split(s, ",")`)
+METHOD_NAMES = {
+    "Str": {"split": "str_split", "join": "str_join", "strip": "str_trim", "lower": "str_lower", "upper": "str_upper",
+            "replace": "str_replace", "startswith": "str_starts_with", "endswith": "str_ends_with", "find": "str_find",
+            "splitlines": "str_lines", "isdigit": "str_is_digit", "isalpha": "str_is_alpha"},
+    "DictT": {"items": "items", "get": "dict_get", "keys": "dict_keys", "values": "dict_values", "remove": "dict_remove"},
+}
+
+STATEMENTS = {"append": "xs.append(x) as a statement on a variable, or push(xs, x) for the new list",
+              "extend": "xs.extend(ys) as a statement on a variable, or xs + ys for the new list",
+              "sort": "xs.sort() as a statement on a variable, or sorted(xs)",
+              "reverse": "xs.reverse() as a statement on a variable, or reversed(xs)",
+              "pop": "x = xs.pop() (or xs.pop(0)) as a statement on a variable"}
+
+OVER_ITEMS = {"sorted", "max", "min", "any", "all", "enumerate", "zip", "reversed"}
+
+PY_TYPES = {"int": "Int", "float": "Float", "bool": "Bool", "str": "Str", "list": "List", "dict": "Dict"}
+
+CORE_BUILTINS = {n for n in BUILTINS if n.startswith(("dict", "str_", "parse_"))} | {
+    "print", "len", "ok", "err", "str", "int", "float", "sum", "max", "min", "abs", "round", "sorted", "reversed",
+    "enumerate", "zip", "items", "push", "any", "all", "assert", "format", "read_file", "write_file", "http_get"}
+
+PYTHON_NAMES = CORE_BUILTINS - {"push", "items"} - {n for n in BUILTINS if n.startswith(("dict_", "str_", "parse_"))}
+
+RESERVED_TYPES = {"Tensor", "Result", "List", "Dict", "Optim"}
+
+TEXT_SIGS = {
+    "str_split": ([STR, STR], ListT(STR)), "str_join": ([ListT(STR), STR], STR), "str_trim": ([STR], STR),
+    "str_lower": ([STR], STR), "str_upper": ([STR], STR), "str_contains": ([STR, STR], BOOL),
+    "str_starts_with": ([STR, STR], BOOL), "str_ends_with": ([STR, STR], BOOL),
+    "str_replace": ([STR, STR, STR], STR), "str_find": ([STR, STR], INT), "str_slice": ([STR, INT, INT], STR),
+    "str_is_digit": ([STR], BOOL), "str_is_alpha": ([STR], BOOL), "ord": ([STR], INT), "chr": ([INT], STR),
+    "str_lines": ([STR], ListT(STR)), "parse_int": ([STR], ResultT(INT, STR)),
+    "parse_float": ([STR], ResultT(FLOAT, STR)),
+    "print_text": ([STR], UNIT), "print_error": ([STR], UNIT), "re_sub": ([STR, STR, STR], STR),
+    "re_split": ([STR, STR], ListT(STR)), "re_findall": ([STR, STR], ListT(STR)),
+    "re_match": ([STR, STR, INT], ListT(STR)), "re_fullmatch": ([STR, STR], ListT(STR)), "re_search": ([STR, STR], ListT(STR)),
+    "re_finditer": ([STR, STR], ListT(ListT(STR))),
+    "re_start": ([ListT(STR)], INT), "re_end": ([ListT(STR)], INT), "re_span": ([ListT(STR)], TupleT((INT, INT))),
+}
+
 BI_GROUPS = {
+    **{n: "text" for n in TEXT_SIGS},
+    "round_to": "rounding", "floor": "rounding", "ceil": "rounding", "sin": "rounding", "cos": "rounding",
     "relu": "elementwise", "gelu": "elementwise", "sigmoid": "elementwise", "tanh": "elementwise",
     "exp": "elementwise", "log": "elementwise", "sqrt": "elementwise", "abs": "elementwise", "round": "elementwise", "softmax": "elementwise", "log_softmax": "elementwise",
     "sum": "reduce", "mean": "reduce", "std": "reduce", "argmax": "reduce", "max": "reduce", "min": "reduce",

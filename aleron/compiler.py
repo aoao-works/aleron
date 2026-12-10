@@ -1,11 +1,15 @@
 """Pipeline: source -> tokens -> AST -> checked AST -> Python."""
 from __future__ import annotations
 
+import copy
 import os
 from dataclasses import dataclass, field
 
 from . import ast as A
 from . import flow
+from . import failures, inout, lift
+from . import lint
+from . import scopes
 from .checker import Checker
 from .codegen import generate
 from . import diagnostics
@@ -19,6 +23,7 @@ class Result:
     prog: A.Program | None
     checker: Checker | None
     diags: list[Diag] = field(default_factory=list)
+    beyond: Diag | None = None      # set for a Python program checked by plain.py: what Aleron does not know in it
 
     @property
     def ok(self) -> bool:
@@ -79,19 +84,67 @@ def place(diags: list[Diag]) -> list[Diag]:
 def analyze(src: str, path: str | None = None) -> Result:
     prog, diags = load(src, path)
     if prog is None or any(d.severity == "error" for d in diags):
-        return Result(None, None, place(diags))
-    chk = Checker(prog)
-    diags = chk.check()
+        return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, place(diags))
+    failures.mark(prog)
+    lift.lift(prog)
+    inout.mark(prog)
+    scopes.declare(prog)
+    chk, diags = check(prog)
+    if chk.beyond and (r := plain_python(src, path, chk.beyond)):
+        return r
     if not any(d.severity == "error" for d in diags):   # data-flow checks need a well-typed program
         diags = diags + flow.check(prog, chk)
         if not any(d.severity == "error" for d in diags):
-            diags += chk.check_unused()
+            diags += chk.check_unused() + lint.check(prog, chk)
         diags = sorted(diags, key=lambda d: (d.line, d.col))
-    return Result(prog, chk, place(diags))
+    return Result(chk.prog, chk, place(diags) + extern_safety(chk))
+
+
+def plain_python(src: str, path: str | None, beyond: list) -> Result | None:
+    """A Python program with something in it that Aleron does not know (`beyond`)."""
+    if not beyond or len(diagnostics.FILES) > 1:
+        return None
+    from . import plain
+    found = plain.check(src, path)
+    from .builtins import BUILTINS
+    mine = {f"unknown name `{n}`" for n in BUILTINS}
+    return None if found is None or any(d.msg in mine for d in found) else Result(None, None, found, place(beyond)[0])
+
+
+def check(prog: A.Program) -> tuple:
+    """What the fields of a class hold comes from the values they get: a program with classes is checked until that
+    is known."""
+    if not any(getattr(it, "cls", False) for it in prog.items):
+        chk = Checker(prog)
+        return chk, chk.check()
+    known: dict = {}
+    for _ in range(5):
+        chk = Checker(copy.deepcopy(prog), known)
+        diags = chk.check()
+        if {k: {f: str(t) for f, t in v.items()} for k, v in chk.struct_fields.items()} == \
+                {k: {f: str(t) for f, t in v.items()} for k, v in known.items()}:
+            break
+        known = {k: dict(v) for k, v in chk.struct_fields.items()}
+    return chk, diags
+
+
+def extern_safety(chk) -> list[Diag]:
+    """What the Python behind `extern` may not do (pysafe.py): found before any of it runs."""
+    if not chk.pyfiles or os.environ.get("ALERON_TRUST_EXTERN"):
+        return []
+    from .guard import allowed_hosts
+    from .pysafe import safety_tree
+    out = []
+    for path, d in safety_tree([p for p, tree in chk.pyfiles.items() if tree is not None], allowed_hosts()):
+        d.file = path
+        out.append(d)
+    return out
 
 
 def build(src: str, path: str | None = None) -> tuple[str | None, Result]:
     r = analyze(src, path)
     if not r.ok:
         return None, r
+    if r.beyond is not None:
+        return src, r
     return generate(r.prog, r.checker), r

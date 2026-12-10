@@ -52,6 +52,7 @@ class TypeName(Node):
 class Param(Node):
     name: str
     type: Any
+    default: Any = None     # a literal: the value when a call leaves the argument out
 
 
 @dataclass(eq=False)
@@ -76,6 +77,24 @@ class ModelDef(Node):
     fields: list
     params: Any = None  # `model Bag(vocab: Int) { ... }`: Int sizes given when the model is created
     methods: list = None  # `fn forward(self, x) { ... }` inside the model: FnDefs named `Model.forward`
+
+
+@dataclass(eq=False)
+class StructDef(Node):
+    name: str
+    fields: list        # [Param]: `struct Point { x: Float, y: Float }`
+
+
+@dataclass(eq=False)
+class Variant(Node):
+    name: str
+    types: list         # payload types; [] for a variant without data
+
+
+@dataclass(eq=False)
+class EnumDef(Node):
+    name: str
+    variants: list      # [Variant]: `enum Shape { Circle(Float), Rect(Float, Float), Empty }`
 
 
 @dataclass(eq=False)
@@ -125,6 +144,12 @@ class Block(Node):
 
 
 @dataclass(eq=False)
+class Declare(Node):
+    """A variable whose first assignments are in the branches of the `if` / `match` below (see scopes.py)."""
+    name: str
+
+
+@dataclass(eq=False)
 class Let(Node):
     name: str
     mutable: bool
@@ -145,10 +170,28 @@ class Assign(Node):
 
 
 @dataclass(eq=False)
+class AssignAt(Node):
+    """`xs[i] = e`, `d[k] = e`, `p.x = e`, `grid[i][j] = e`: the variable `name` gets a new value that differs at
+    one place. path: [("at", index expr) | ("field", field name)]."""
+    name: str
+    path: list
+    value: Any
+    target: Any = None  # the same place as an expression (`xs[i]`): its type is the type `value` must have
+
+
+@dataclass(eq=False)
 class For(Node):
     var: str
     start: Any
     end: Any
+    body: Any
+    names: list = None  # `for (a, b) in pairs`: the items of each tuple
+    step: Any = None    # `for i in range(a, b, step)`
+
+
+@dataclass(eq=False)
+class While(Node):
+    cond: Any
     body: Any
 
 
@@ -165,8 +208,61 @@ class Return(Node):
 
 
 @dataclass(eq=False)
+class Raise(Return):
+    """`raise ValueError("...")`; `raise` alone (kind None) raises the caught one again. `value` is always None."""
+    kind: str = None
+    msg: Any = None
+
+
+@dataclass(eq=False)
+class Handler(Node):
+    kinds: list         # exception names; [] catches every one
+    bind: str | None    # `as e`: the message
+    body: Any
+
+
+@dataclass(eq=False)
+class Attempt(Node):
+    """`try: ... except E as e: ... else: ... finally: ...`"""
+    body: Any
+    handlers: list
+    els: Any = None
+    final: Any = None
+
+
+@dataclass(eq=False)
+class Nonlocal(Node):
+    """`nonlocal n` / `global n` (lift.py)."""
+    names: list
+
+
+@dataclass(eq=False)
+class ExcDef(Node):
+    """`class NotFound(Exception): pass`"""
+    name: str
+    base: str
+
+
+@dataclass(eq=False)
 class Break(Node):
     pass
+
+
+@dataclass(eq=False)
+class Continue(Node):
+    pass
+
+
+@dataclass(eq=False)
+class NoneLit(Node):
+    """`None`. Its type fits any other."""
+
+
+@dataclass(eq=False)
+class IsNone(Node):
+    """`x is None` / `x is not None`."""
+    expr: Any
+    negated: bool
 
 
 @dataclass(eq=False)
@@ -217,6 +313,26 @@ class ListLit(Node):
 
 
 @dataclass(eq=False)
+class ListComp(Node):
+    """`[e for x in xs if c]`, `[e for i in a..b]`."""
+    elt: Any
+    var: str
+    start: Any
+    end: Any
+    cond: Any
+    names: list = None
+    step: Any = None
+    flat: bool = False  # `[e for r in g for x in r]`: elt is the inner list, whose items are this list's
+
+
+@dataclass(eq=False)
+class Lambda(Node):
+    """`key=lambda x: e` of sorted / max / min (there are no function values elsewhere)."""
+    var: str
+    body: Any
+
+
+@dataclass(eq=False)
 class Field(Node):
     obj: Any
     name: str
@@ -251,9 +367,10 @@ class If(Node):
 
 @dataclass(eq=False)
 class Arm(Node):
-    kind: str           # ok | err | _
+    kind: str           # ok | err | _ | an enum variant's name
     bind: str | None
     body: Any           # expression or Block
+    binds: list = None  # an enum variant's payload names: `Rect(w, h) => ...`
 
 
 @dataclass(eq=False)

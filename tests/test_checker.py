@@ -112,10 +112,10 @@ def test_no_implicit_numeric_conversion():
 
 def test_effects_must_be_declared_and_propagate():
     src = """
-fn log(x: Float) uses {io} { print(x) }
-fn main() { log(1.0) }
+fn str(x: Float) uses {io} { print(x) }
+fn main() { str(1.0) }
 """
-    assert codes(src)[0] == "E0102"  # `log` is a builtin name
+    assert codes(src)[0] == "E0102"  # `str` is a builtin name
     src = """
 fn show(x: Float) uses {io} { print(x) }
 fn main() uses {} { show(1.0) }
@@ -500,7 +500,8 @@ def test_string_interpolation():
     assert codes(src) == []
     d = first(src.replace("{e}", "{ee}"))
     assert d.code == "E0101" and (d.line, d.col) == (3, 11)
-    assert codes(src.replace("{e}", "{e:.3f}")) == ["E0001"]
+    assert codes(src.replace("{e}", "{e:.3f}")) == []           # a format spec
+    assert codes(src.replace("{e}", "{e:zz}")) == ["E0001"]
     assert codes(src.replace("{e}", "{}")) == ["E0001"]
     assert codes(src.replace("{{lit}}", "}")) == ["E0001"]
 
@@ -548,9 +549,9 @@ def test_check_output_names_the_guide_topic(capsys):
 
 def test_guide_example_checks_clean():
     from pathlib import Path
-    s = (Path(__file__).resolve().parent.parent / "aleron" / "GUIDE.md").read_text(encoding="utf-8")
-    a = s.index("```aleron") + len("```aleron")
-    assert codes(s[a:s.index("```", a)]) == []
+    ml = (Path(__file__).resolve().parent.parent / "aleron" / "guide" / "ml.md").read_text(encoding="utf-8")
+    for part in ml.split("```python")[1:]:
+        assert codes(part.split("```")[0]) == []
 
 
 def test_shuffle_types():
@@ -616,8 +617,8 @@ def test_return_type_is_inferred_when_omitted():
     # a dim of a local becomes a run-time size
     r = analyze("fn main() {\n  let a = local()\n}\nfn local() {\n  let n = int(2.5)\n  zeros([n, 2])\n}\n")
     assert r.ok and str(r.checker.fns["local"].ret).startswith("Tensor[f32, ?")
-    # return / ? / recursion need an explicit return type
-    assert codes("fn f(x: Int) {\n  return x\n}\n")[0] == "E0201"
+    # so is the type of a `return`; `?` needs a fn that returns a Result
+    assert codes("fn f(x: Int) {\n  return x\n}\n") == []
     assert codes('fn f() uses {fs} {\n  let d = read_csv("a.csv", cols=2)?\n  d\n}\n')[0] == "E0201"
     assert "E0201" in codes("fn f(x: Int) {\n  f(x)\n}\n")
     # a fn that only trains still works as a statement
@@ -651,9 +652,15 @@ def test_untyped_params_are_checked_per_call():
     assert [x.code for x in r.diags].count("E0305") + [x.code for x in r.diags].count("E0301") >= 1
 
 
-def test_untyped_recursion_needs_types():
+def test_untyped_recursion():
     d = first("fn g(n) { g(n) }\nfn main() { g(1) }\n")
-    assert d.code == "E0201" and "recursive" in d.msg and "g(n: <type>)" in d.fix
+    assert d.code == "E0201" and "can never return" in d.msg
+    src = "fn fib(n) {\n  if n < 2 { return n }\n  fib(n - 1) + fib(n - 2)\n}\nfn main() {\n  let x: Int = fib(20)\n  print(x)\n}\n"
+    assert codes(src) == []
+    assert "E0201" in codes(src.replace("x: Int", "x: Str"))
+    # arguments of ever new types would never end
+    d = first("fn g(x, n: Int) -> Int { if n < 1 { 0 } else { g([x], n - 1) } }\nfn main() { print(g(1, 3)) }\n")
+    assert d.code == "E0201" and "ever new types" in d.msg
 
 
 def test_try_in_fns_without_return_types():
@@ -766,4 +773,4 @@ def test_for_over_a_list_of_values():
 
 def test_slices_inside_interpolation_are_not_format_specs():
     assert codes('fn main() {\n  let x = randn([4, 3, 2], seed=0)\n  print("{sum(x[:, 1, :])} {x[1:].sum()}")\n}\n') == []
-    assert codes('fn main() {\n  let e = 1.5\n  print("{e:.3f}")\n}\n') == ["E0001"]
+    assert codes('fn main() {\n  let e = 1.5\n  print("{e:.3f}")\n}\n') == []

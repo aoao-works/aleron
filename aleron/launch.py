@@ -1,0 +1,317 @@
+"""`aleron run`: compile once, then start fast.
+
+Nothing here imports the compiler unless the program (or Aleron) changed since the last run: the compiled program
+is kept in the user's cache folder, with the source it came from. A program runs on one of two engines:
+
+    py   the Python code generator's program, in this process
+    js   the JavaScript code generator's program, on Node.js: much faster loops, but ~50 ms to start
+
+Programs with tensors, models, the network or Python functions always use py. ALERON_ENGINE=py|js chooses.
+Node.js runs the program with its permission model on: it can read and write the working folder only if the
+program's effects say so ({fs}), it cannot use the network or start processes, and it gets no environment variables.
+"""
+from __future__ import annotations
+
+import marshal
+import os
+import sys
+import time
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SLOW = 0.4          # a py run this long (seconds) is started on js the next time
+
+
+def cache_dir() -> str:
+    base = os.environ.get("ALERON_CACHE")
+    if base:
+        return base
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CACHE_HOME")
+    return os.path.join(base or os.path.join(os.path.expanduser("~"), ".cache"), "aleron")
+
+
+def fingerprint() -> tuple:
+    """Changes when any file of the compiler does."""
+    newest, total, n = 0, 0, 0
+    for e in os.scandir(HERE):
+        if e.name.endswith((".py", ".js")):
+            st = e.stat()
+            newest, total, n = max(newest, st.st_mtime_ns), total + st.st_size, n + 1
+    return (sys.hexversion, newest, total, n)
+
+
+def read(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def find_node() -> str | None:
+    exe = "node.exe" if os.name == "nt" else "node"
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if d and os.path.isabs(d):           # never a `node` of the working folder
+            p = os.path.join(d, exe)
+            if os.path.isfile(p):
+                return p
+    return None
+
+
+def load(file: str, fp: tuple):
+    """The compiled program, if it was compiled from just these sources."""
+    try:
+        with open(slot(file) + ".bin", "rb") as f:
+            c = marshal.load(f)
+        if c["fp"] == fp and all(read(p) == text for p, text in c["sources"].items()):
+            return c
+    except (OSError, ValueError, EOFError, TypeError, KeyError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def slot(file: str) -> str:
+    full = os.path.abspath(file)
+    return os.path.join(cache_dir(), f"{os.path.splitext(os.path.basename(full))[0]}-{zlib.crc32(full.encode()):08x}")
+
+
+def store(file: str, c: dict) -> None:
+    base = slot(file)
+    try:
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        if c.get("js") is not None:
+            write(base + ".js", c["js"].encode())
+        write(base + ".bin", marshal.dumps({k: v for k, v in c.items() if k != "js"}))
+        c["js_file"] = base + ".js"
+    except OSError:
+        pass                                 # no cache: every run compiles
+
+
+def write(path: str, data: bytes) -> None:
+    tmp = f"{path}.{os.getpid()}"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def keep(file: str, r) -> None:
+    """After `aleron check`: the program is compiled for the run that follows."""
+    try:
+        c, _ = compile_file(file, fp := fingerprint(), r)
+        if c is not None:
+            store(file, c)
+        elif r.ok and r.beyond is not None:
+            store(file, {"fp": fp, "sources": {os.path.abspath(file): read(file)}, "plain": True})
+    except Exception:                        # the check is done; a run reports what is wrong
+        if os.environ.get("ALERON_STRICT"):
+            raise
+
+
+def compile_file(file: str, fp: tuple, r=None):
+    """(the compiled program, None) or (None, what the check found)."""
+    from . import diagnostics, engine, jsgen
+    from .compiler import analyze
+    from .codegen import generate
+    if r is None:
+        r = analyze(read(file), file)
+    if not r.ok or r.checker is None or "main" not in r.checker.fns:
+        return None, r
+    files = list(diagnostics.FILES)
+    files[0] = file
+    c = {"fp": fp, "sources": {os.path.abspath(p): read(p) for p in files}, "files": files,
+         "tensors": engine.uses_tensors(r.prog, r.checker), "js": None, "js_file": slot(file) + ".js"}
+    if not c["tensors"]:
+        try:
+            c["js"] = jsgen.generate(r.prog, r.checker, files)
+        except jsgen.NoJs:
+            pass
+        except Exception:                    # a fault of the generator: the other one runs the program
+            if os.environ.get("ALERON_STRICT"):
+                raise
+    c["has_js"] = c["js"] is not None
+    c["heavy"] = engine.work(r.prog, r.checker) > engine.HEAVY
+    c["effects"] = sorted(r.checker.fns["main"].effects)
+    c["extern"] = sorted(p for p, tree in r.checker.pyfiles.items() if tree is not None)
+    c["writes"] = engine.calls(r.prog, "write_file")
+    c["py"] = generate(r.prog, r.checker)
+    c["code"] = marshal.dumps(compile(c["py"], file + ".py", "exec"))
+    if c["tensors"] and os.environ.get("ALERON_BACKEND", "auto") == "auto":
+        from . import plan
+        c["plan"] = plan.choose(r.prog, r.checker)
+    return c, None
+
+
+def refused(file: str, effects) -> str | None:
+    """The hosts a program names are its author's wish; whether it may connect is for the person who runs it."""
+    from .guard import allowed_hosts
+    allowed = allowed_hosts()
+    hosts = sorted(e[4:] for e in effects if e.startswith("net:") and e[4:].lower() not in allowed)
+    if not hosts:
+        return None
+    also = ", and reads files whose contents it could send there" if "fs" in effects else ""
+    flags = " ".join(f"--allow-net {h}" for h in hosts)
+    return (f"{file}:1:1 E0703 the program connects to {', '.join(hosts)}{also}\n"
+            f"  fix:      only the person running it can allow that: aleron run {flags} {file}")
+
+
+def run(file: str) -> int:
+    if file.endswith(".py"):
+        return run_python(file)
+    fp = fingerprint()
+    c = load(file, fp)
+    if c is not None and c.get("plain"):
+        return run_fenced(file)
+    if c is None or c.get("plan") or c.get("extern"):           # a tensor program: the choice of numpy or torch depends on its data
+        try:
+            c, r = compile_file(file, fp)
+        except OSError as ex:
+            print(f"cannot read {file}: {ex.strerror or ex}", file=sys.stderr)
+            return 1
+        if c is None and r.ok and r.beyond is not None:
+            store(file, {"fp": fp, "sources": {os.path.abspath(file): read(file)}, "plain": True})
+            return run_fenced(file)
+        if c is None:
+            from .cli import _report
+            _report(r, file, False)
+            if r.ok:
+                print(f"{file}:1:1 E0101 no `fn main()` to run")
+            return 1
+        store(file, c)
+    no = refused(file, c["effects"])
+    if no:
+        print(no)
+        return 1
+    want = os.environ.get("ALERON_ENGINE", "auto")
+    if "fs" in c["effects"] and os.environ.get("ALERON_ALLOW_DIR"):
+        want = "py"                          # the permission model of Node.js knows the working folder only
+    if c["has_js"] and (want == "js" or want == "auto" and c["heavy"]) and os.path.isfile(c["js_file"]):
+        node = find_node()
+        if node:
+            return run_js(node, c)
+    return run_py(file, c)
+
+
+def run_python(file: str) -> int:
+    """`aleron run x.py`: check it as `aleron from-python` does, then run it fenced in (guard.py)."""
+    import contextlib
+    import io
+    import tempfile
+    from types import SimpleNamespace
+    from . import cli, guard
+    allow = sorted(guard.allowed_hosts() - guard.LOOPBACK)
+    out = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
+        name = os.path.splitext(os.path.basename(file))[0] + ".ale"
+        bad = cli.cmd_from_python(SimpleNamespace(file=file, json=False, allow_net=allow, output=os.path.join(tmp, name)))
+    if bad and " X0001 " not in out.getvalue():
+        print(out.getvalue(), end="")
+        return 1
+    return run_fenced(file)
+
+
+def run_fenced(file: str) -> int:
+    """Run a file as Python, fenced in."""
+    import runpy
+    from . import guard
+    file = os.path.abspath(file)
+    guard.keep_env()
+    sys.argv, sys.path[0] = [file], os.path.dirname(file)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    guard.install([file])
+    try:
+        runpy.run_path(file, run_name="__main__")
+    except guard.Denied as ex:
+        sys.stdout.flush()
+        print(f"{file}: {ex}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def run_js(node: str, c: dict) -> int:
+    cwd = os.path.realpath(".")
+    args = [node, "--permission", f"--allow-fs-read={c['js_file']}"]
+    args += [f"--allow-fs-read={os.path.abspath(p)}" for p in c["files"]]
+    if "fs" in c["effects"]:
+        args.append(f"--allow-fs-read={os.path.join(cwd, '*')}")
+        if c["writes"]:
+            args.append(f"--allow-fs-write={os.path.join(cwd, '*')}")
+    args += ["--max-inlined-bytecode-size-cumulative=4000", "--stack-size=900", c["js_file"]]
+    env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "LANG", "LC_ALL")}
+    sys.stdout.flush()
+    if os.name != "nt":
+        os.execve(node, args, env)
+    # os.spawnve crashes the process on Windows when the environment lacks variables that the C runtime expects:
+    # make the environment of this process the small one (it has nothing left to do but wait)
+    saved = dict(os.environ)
+    try:
+        for k in saved:
+            if k not in env:
+                del os.environ[k]
+        job = end_together()  # noqa: F841 - its handle lives as long as this process
+        return os.spawnv(os.P_WAIT, node, [quote(a) for a in args])
+    finally:
+        os.environ.update(saved)
+
+
+def end_together():
+    """Windows: whoever stops this process (a time limit, say) stops the Node.js it started too."""
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        job = ctypes.c_void_p(k.CreateJobObjectW(None, None))
+        info = ctypes.create_string_buffer(144)                  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        info[16:20] = (0x2000).to_bytes(4, "little")             # its LimitFlags: KILL_ON_JOB_CLOSE
+        if k.SetInformationJobObject(job, 9, info, 144):
+            k.AssignProcessToJobObject(job, ctypes.c_void_p(-1))
+        return job
+    except (ImportError, OSError, AttributeError):
+        return None
+
+
+def quote(a: str) -> str:
+    """One argument for CreateProcess, which gets a single command line."""
+    if a and not any(ch in a for ch in ' \t"'):
+        return a
+    out, slashes = '"', 0
+    for ch in a:
+        if ch == "\\":
+            slashes += 1
+            continue
+        out += "\\" * (slashes * 2 + 1 if ch == '"' else slashes) + ch
+        slashes = 0
+    return out + "\\" * (slashes * 2) + '"'
+
+
+def run_py(file: str, c: dict) -> int:
+    why = ""
+    if not c["tensors"]:
+        os.environ["ALERON_BACKEND"] = "none"
+    elif c.get("plan") and "aleron.runtime" not in sys.modules:
+        choice, est = c["plan"]
+        os.environ["ALERON_BACKEND"] = choice
+        why = f" (auto: est. {est['numpy_seconds']:.2g} s of numpy compute; ALERON_BACKEND=torch|numpy to override)"
+    from . import runtime
+    if c["tensors"]:
+        print(f"// backend: {runtime.BACKEND}{why}", file=sys.stderr)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.setrecursionlimit(20000)
+    if c["extern"]:                          # Python code runs: fence it in
+        from . import guard
+        guard.keep_env()
+        guard.install([*c["files"], *c["extern"]])
+    start = time.perf_counter()
+    try:
+        exec(marshal.loads(c["code"]), {"__name__": "__main__"})
+    except Exception as ex:
+        if os.environ.get("ALERON_TRACEBACK"):
+            raise
+        sys.stdout.flush()
+        from .cli import _runtime_error
+        _runtime_error(ex, file, file + ".py", c["py"])
+        return 1
+    finally:
+        if c["has_js"] and not c["heavy"] and time.perf_counter() - start > SLOW and os.path.isfile(c["js_file"]):
+            c["heavy"] = True
+            c.pop("js", None)
+            store(file, c)
+    return 0

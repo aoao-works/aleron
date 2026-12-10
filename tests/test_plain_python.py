@@ -1,0 +1,824 @@
+"""Python as it is written elsewhere: Aleron takes it and prints what Python prints."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from aleron.compiler import analyze
+
+ROOT = Path(__file__).resolve().parent.parent
+PROGRAMS = [
+    r'''
+def rank(w): return (len(w), w)
+print(sorted(["bb", "a", "ccc"], key=rank), sorted(["bb", "a"], key=len), max(["x", "yyy"], key=len))
+''',
+    r'''
+LIMIT = 3
+class Box:
+    def __init__(self, n):
+        self.n = n
+    def big(self):
+        return self.n > LIMIT
+print(Box(5).big(), Box(2).big())
+''',
+    r'''
+a, *rest = [1, 2, 3]
+print(a, rest)
+first, *mid, last = "a b c d".split()
+print(first, mid, last)
+''',
+    r'''
+print("%s is %d years, %.2f" % ("Ann", 3, 2.5))
+print("{} and {:>5}".format("a", 3))
+''',
+    r'''
+def gen(n):
+    for i in range(n):
+        yield i * i
+print(list(gen(4)), sum(gen(5)))
+for x in gen(3): print(x)
+''',
+    r'''
+xs = list(range(10))
+print(xs[::2], xs[::-1], xs[1:8:3], "hello"[::-1])
+''',
+    r'''
+f = lambda x: x * 2
+ops = {"+": lambda a, b: a + b, "-": lambda a, b: a - b}
+print(f(4), ops["+"](1, 2), ops["-"](5, 2))
+''',
+    r'''
+class P:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+    def __repr__(self):
+        return f"P({self.x}, {self.y})"
+    def __eq__(self, o):
+        return self.x == o.x and self.y == o.y
+print(P(1, 2), P(1, 2) == P(1, 2))
+''',
+    r'''
+class A:
+    def name(self): return "a"
+    def hi(self): return "hi " + self.name()
+class B(A):
+    def name(self): return "b"
+print(A().hi(), B().hi())
+''',
+    r'''
+with open("out.txt", "w") as f:
+    f.write("a\n")
+with open("out.txt", "a") as f:
+    f.write("b\n")
+print(open("out.txt").read().split())
+''',
+    r'''
+from itertools import groupby, combinations, permutations, product, accumulate, chain
+print(list(combinations([1,2,3], 2)), len(list(permutations([1,2,3]))), list(product([1,2],[3,4])))
+print(list(accumulate([1,2,3])), list(chain([1],[2,3])))
+for k, g in groupby([1,1,2]): print(k, list(g))
+''',
+    r'''
+from functools import lru_cache, reduce
+@lru_cache(maxsize=None)
+def fib(n):
+    return n if n < 2 else fib(n-1) + fib(n-2)
+print(fib(50), reduce(lambda a, b: a * b, [1,2,3,4]))
+''',
+    r'''
+from collections import deque, Counter, OrderedDict, namedtuple
+q = deque([1,2,3], maxlen=2)
+print(list(q), Counter("abca").most_common(1))
+Pt = namedtuple("Pt", "x y")
+p = Pt(1, 2)
+print(p.x + p.y)
+''',
+    r'''
+import sys
+def main():
+    data = {}
+    for k, v in [("a", 1), ("b", 2), ("a", 3)]:
+        data.setdefault(k, []).append(v)
+    print(data)
+    if not data:
+        sys.exit(1)
+    return 0
+if __name__ == "__main__":
+    sys.exit(main())
+''',
+    r'''
+import datetime
+d = datetime.date(2024, 2, 28) + datetime.timedelta(days=2)
+print(d, d.weekday())
+''',
+    r'''
+from datetime import datetime
+t = datetime.strptime("2024-01-02 03:04", "%Y-%m-%d %H:%M")
+print(t.hour, t.strftime("%d/%m"))
+''',
+    r'''
+import json
+d = json.loads('{"a": [1, 2], "b": "x"}')
+print(d["a"][1], json.dumps({"k": 1}))
+''',
+    r'''
+x = 5
+while (n := x - 1) > 2:
+    x = n
+print(x)
+''',
+    r'''
+m = [[0] * 3 for _ in range(2)]
+m[1][2] = 5
+print(m, [list(r) for r in zip(*m)], sum(map(sum, m)))
+''',
+    r'''
+s = {1, 2} | {3}
+s.add(4); s.discard(1)
+print(sorted(s), s & {2, 9}, 2 in s, s - {2}, {1} <= {1, 2})
+''',
+    r'''
+d = {"a": 1}
+for k in list(d): del d[k]
+d.update(x=1) if False else d.update({"x": 1})
+print(d, d.pop("x", 0), {**d, "z": 2}, [*range(3), 9])
+''',
+    r'''
+from enum import Enum
+class Color(Enum):
+    RED = 1
+    BLUE = 2
+print(Color.RED.name, Color.BLUE.value, Color.RED == Color.RED)
+''',
+    r'''
+def f(a, b=2, *args, key=None):
+    return a + b + sum(args)
+print(f(1), f(1, 2, 3, 4), f(1, key="x"))
+''',
+    r'''
+match ("go", 3):
+    case ("go", n): print("go", n)
+    case _: print("other")
+''',
+    r'''
+from decimal import Decimal, ROUND_HALF_UP
+print((Decimal("1.005") * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP), Decimal("0.1") + Decimal("0.2"))
+''',
+    r'''
+from fractions import Fraction
+f = Fraction(1, 3) + Fraction(1, 6)
+print(f, f.numerator, float(f))
+''',
+    r'''
+print("a,b".partition(","), "x".center(5, "*"), "abc".translate(str.maketrans("ab", "xy")), ord("a"), chr(98), bin(5), hex(255), int("ff", 16), "Ab".swapcase(), "a b".title())
+print(round(2.5), round(3.14159, 2), abs(-3), pow(2, 10), 7 % -3, -7 // 2, 2 ** -1, 1e6, 10 / 4)
+print(any(x > 2 for x in [1, 3]), all([]), min(3, 1), max([1, 2], default=0), sum([0.1] * 3))
+''',
+    r'''
+nums = [3, 1, 2]
+nums.sort(reverse=True)
+nums.insert(0, 9); nums.extend([7]); nums.remove(1)
+print(nums, nums.index(3), nums.count(9), nums[-1], nums[:2], sorted(nums, key=lambda v: -v))
+print(*nums, sep=", ")
+print(f"{3.14159:8.3f}|{'a':^5}|{1234567:,}|{0.256:.1%}|{5:03d}|{nums!r}")
+''',
+    r'''
+def add(x: int, acc: list[int] | None = None) -> list[int]:
+    if acc is None:
+        acc = []
+    acc.append(x)
+    return acc
+print(add(1), add(2, [0]))
+''',
+    r'''
+class Stack:
+    size = 0
+    def __init__(self): self.items = []
+    def push(self, x): self.items.append(x)
+    def __len__(self): return len(self.items)
+    @property
+    def top(self): return self.items[-1]
+    @staticmethod
+    def make(): return Stack()
+s = Stack.make(); s.push(3); print(len(s), s.top)
+''',
+    r'''
+import sys
+for line in sys.stdin:
+    print(line.strip())
+print("no input", file=sys.stderr)
+''',
+    r'''
+x = 3
+assert x > 2, "small"
+del x
+print("ok" if not [] else "no", None or "dflt", 1 if True else 0)
+''',
+    r'''
+import string, math
+print(string.ascii_lowercase[:3], math.inf > 1, math.isqrt(17), math.gcd(12, 18), math.ceil(1.2), math.hypot(3, 4), math.log2(8))
+''',
+    r'''
+def outer():
+    total = 0
+    def add(n):
+        nonlocal total
+        total += n
+        return total
+    for i in range(3): add(i)
+    return total
+print(outer())
+''',
+    r'''
+from typing import NamedTuple
+class Emp(NamedTuple):
+    name: str
+    pay: float = 1.0
+e = Emp("a")
+print(e.name, e.pay)
+''',
+    r'''
+import heapq
+h = []
+for p, n in [(3, "c"), (1, "a"), (2, "b")]: heapq.heappush(h, (p, n))
+print([heapq.heappop(h)[1] for _ in range(3)], heapq.nsmallest(2, [5, 1, 4]))
+''',
+    r'''
+text = """line one
+line two
+"""
+for i, ln in enumerate(text.splitlines(), start=1): print(i, ln)
+print(text.strip().upper().replace("ONE", "1").find("1"), "a-b".rsplit("-", 1), "x".join(["1", "2"]), "abc".startswith(("a", "z")), "7".isdigit(), "7".zfill(3))
+''',
+    r'''
+class InsufficientFunds(Exception):
+    pass
+
+
+class Account:
+    def __init__(self, owner, balance=0):
+        self.owner = owner
+        self.balance = balance
+        self.history = []
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        self.balance += amount
+        self.history.append(("deposit", amount))
+
+    def withdraw(self, amount):
+        if amount > self.balance:
+            raise InsufficientFunds(f"{self.owner} has {self.balance}, needs {amount}")
+        self.balance -= amount
+        self.history.append(("withdraw", amount))
+
+
+def transfer(src, dst, amount):
+    src.withdraw(amount)
+    dst.deposit(amount)
+
+
+accounts = {}
+for line in ["open ann 100", "open bob 20", "move ann bob 30", "move bob ann 500", "put bob -5", "move cat ann 1", "bad"]:
+    parts = line.split()
+    try:
+        cmd = parts[0]
+        if cmd == "open":
+            accounts[parts[1]] = Account(parts[1], int(parts[2]))
+        elif cmd == "move":
+            transfer(accounts[parts[1]], accounts[parts[2]], int(parts[3]))
+        elif cmd == "put":
+            accounts[parts[1]].deposit(int(parts[2]))
+        else:
+            raise ValueError(f"unknown command {cmd!r}")
+    except InsufficientFunds as e:
+        print("refused:", e)
+    except (ValueError, IndexError) as e:
+        print("error:", e)
+    except KeyError as e:
+        print("no account", e)
+for name, acc in accounts.items():
+    print(name, acc.balance, acc.history)
+''',
+    r'''
+class ParseError(Exception):
+    pass
+
+
+class Parser:
+    def __init__(self, text):
+        self.text = text
+        self.pos = 0
+
+    def peek(self):
+        while self.pos < len(self.text) and self.text[self.pos] == " ":
+            self.pos += 1
+        return self.text[self.pos] if self.pos < len(self.text) else None
+
+    def number(self):
+        start = self.pos
+        while self.pos < len(self.text) and self.text[self.pos].isdigit():
+            self.pos += 1
+        if start == self.pos:
+            raise ParseError(f"number expected at {start}")
+        return int(self.text[start:self.pos])
+
+    def factor(self):
+        c = self.peek()
+        if c == "(":
+            self.pos += 1
+            v = self.expr()
+            if self.peek() != ")":
+                raise ParseError("missing )")
+            self.pos += 1
+            return v
+        if c == "-":
+            self.pos += 1
+            return -self.factor()
+        if c is None:
+            raise ParseError("unexpected end")
+        return self.number()
+
+    def term(self):
+        v = self.factor()
+        while self.peek() in ("*", "/"):
+            op = self.peek()
+            self.pos += 1
+            w = self.factor()
+            if op == "*":
+                v *= w
+            else:
+                v //= w
+        return v
+
+    def expr(self):
+        v = self.term()
+        while self.peek() in ("+", "-"):
+            op = self.text[self.pos]
+            self.pos += 1
+            w = self.term()
+            v = v + w if op == "+" else v - w
+        return v
+
+
+def evaluate(text):
+    p = Parser(text)
+    v = p.expr()
+    if p.peek() is not None:
+        raise ParseError(f"extra input at {p.pos}")
+    return v
+
+
+for t in ["1 + 2 * 3", "(1+2)*3", "-4 / 2", "2 +", "1 2", "7 / 0"]:
+    try:
+        print(t, "=", evaluate(t))
+    except ParseError as e:
+        print(t, "-> error:", e)
+    except ZeroDivisionError:
+        print(t, "-> division by zero")
+''',
+    r'''
+import heapq
+from collections import defaultdict, deque
+
+edges = [("a", "b", 4), ("a", "c", 1), ("c", "b", 2), ("b", "d", 5), ("c", "d", 8)]
+graph = defaultdict(list)
+for u, v, w in edges:
+    graph[u].append((v, w))
+    graph[v].append((u, w))
+
+
+def dijkstra(graph, start):
+    dist = {start: 0}
+    prev = {}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist.get(u, float("inf")):
+            continue
+        for v, w in graph[u]:
+            nd = d + w
+            if nd < dist.get(v, float("inf")):
+                dist[v] = nd
+                prev[v] = u
+                heapq.heappush(heap, (nd, v))
+    return dist, prev
+
+
+def path(prev, start, goal):
+    out = [goal]
+    while out[-1] != start:
+        if out[-1] not in prev:
+            return None
+        out.append(prev[out[-1]])
+    return out[::-1]
+
+
+def bfs(graph, start):
+    seen = {start}
+    queue = deque([start])
+    order = []
+    while queue:
+        u = queue.popleft()
+        order.append(u)
+        for v, _ in sorted(graph[u]):
+            if v not in seen:
+                seen.add(v)
+                queue.append(v)
+    return order
+
+
+dist, prev = dijkstra(graph, "a")
+for node in sorted(dist):
+    print(node, dist[node], "-".join(path(prev, "a", node)))
+print(path(prev, "a", "z"))
+print(bfs(graph, "a"))
+''',
+    r'''
+import json
+from collections import defaultdict, Counter, deque
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Item:
+    name: str
+    qty: int = 0
+    tags: list = field(default_factory=list)
+
+
+class Inventory:
+    """Holds items."""
+
+    def __init__(self):
+        self.items = {}
+        self.log = []
+
+    def add(self, name, qty):
+        if name not in self.items:
+            self.items[name] = Item(name)
+        self.items[name].qty += qty
+        self.log.append(f"add {name} {qty}")
+
+    def remove(self, name, qty):
+        if name not in self.items:
+            raise KeyError(name)
+        item = self.items[name]
+        if item.qty < qty:
+            raise ValueError(f"not enough {name}: {item.qty} < {qty}")
+        item.qty -= qty
+        self.log.append(f"remove {name} {qty}")
+
+    def total(self):
+        return sum(i.qty for i in self.items.values())
+
+
+def main():
+    inv = Inventory()
+    inv.add("bolt", 10)
+    inv.add("nut", 5)
+    inv.add("bolt", 3)
+    try:
+        inv.remove("nut", 7)
+    except ValueError as e:
+        print("error:", e)
+    try:
+        inv.remove("gear", 1)
+    except KeyError:
+        print("no gear")
+    for name, item in sorted(inv.items.items()):
+        print(f"{name:<6}{item.qty:>4}")
+    print(inv.total(), len(inv.log))
+
+
+if __name__ == "__main__":
+    main()
+''',
+    r'''
+def transpose(m):
+    return [list(row) for row in zip(*m)]
+
+
+def mul(a, b):
+    bt = transpose(b)
+    return [[sum(x * y for x, y in zip(r, c)) for c in bt] for r in a]
+
+
+def identity(n):
+    return [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+
+
+def power(m, k):
+    result = identity(len(m))
+    while k:
+        if k & 1:
+            result = mul(result, m)
+        m = mul(m, m)
+        k >>= 1
+    return result
+
+
+a = [[1, 1], [1, 0]]
+print(power(a, 10))
+print(transpose([[1, 2, 3], [4, 5, 6]]))
+grid = [[0] * 3 for _ in range(2)]
+grid[1][2] = 5
+for row in grid:
+    print(" ".join(map(str, row)))
+rot = [list(r) for r in zip(*grid[::-1])]
+print(rot)
+''',
+    r'''
+import math
+import sys
+
+
+def sieve(n):
+    flags = [True] * (n + 1)
+    flags[0] = flags[1] = False
+    for i in range(2, int(math.sqrt(n)) + 1):
+        if flags[i]:
+            for j in range(i * i, n + 1, i):
+                flags[j] = False
+    return [i for i, f in enumerate(flags) if f]
+
+
+def factors(n):
+    out = []
+    d = 2
+    while d * d <= n:
+        while n % d == 0:
+            out.append(d)
+            n //= d
+        d += 1
+    if n > 1:
+        out.append(n)
+    return out
+
+
+def main():
+    ps = sieve(100000)
+    print(len(ps), ps[:5], ps[-1])
+    for n in (360, 97, 1001):
+        f = factors(n)
+        print(n, "=", " x ".join(str(x) for x in f))
+    for n in range(20, 30):
+        for p in ps:
+            if p * p > n:
+                print(n, "prime")
+                break
+            if n % p == 0:
+                break
+    total = sum(ps)
+    print(total)
+    print(*ps[:4], sep=", ")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+''',
+    r'''
+class Robot:
+    DIRS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+
+    def __init__(self, x=0, y=0):
+        self.x = x
+        self.y = y
+        self.d = 0
+        self.seen = {(x, y)}
+
+    def step(self, cmd):
+        if cmd == "L":
+            self.d = (self.d - 1) % 4
+        elif cmd == "R":
+            self.d = (self.d + 1) % 4
+        else:
+            dx, dy = self.DIRS[self.d]
+            self.x += dx
+            self.y += dy
+            self.seen.add((self.x, self.y))
+
+    def run(self, program):
+        for c in program:
+            self.step(c)
+        return self
+
+
+class Node:
+    def __init__(self, value):
+        self.value = value
+        self.left = None
+        self.right = None
+
+    def insert(self, value):
+        if value < self.value:
+            if self.left is None:
+                self.left = Node(value)
+            else:
+                self.left.insert(value)
+        else:
+            if self.right is None:
+                self.right = Node(value)
+            else:
+                self.right.insert(value)
+
+
+def inorder(node):
+    if node is None:
+        return []
+    return inorder(node.left) + [node.value] + inorder(node.right)
+
+
+r = Robot()
+r.run("FFRFFLLF")
+print(r.x, r.y, len(r.seen))
+root = Node(5)
+for v in [3, 8, 1, 4, 9]:
+    root.insert(v)
+print(inorder(root))
+''',
+    r'''
+from typing import List, Optional, Tuple
+
+
+def merge(spans: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    out: List[Tuple[int, int]] = []
+    for s, e in sorted(spans):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
+def first_gap(spans: List[Tuple[int, int]], need: int) -> Optional[int]:
+    t = 0
+    for s, e in merge(spans):
+        if s - t >= need:
+            return t
+        t = e
+    return None
+
+
+def fmt(m: int) -> str:
+    h, mm = divmod(m, 60)
+    return f"{h:02d}:{mm:02d}"
+
+
+spans = [(60, 90), (0, 30), (80, 120), (200, 230)]
+print([f"{fmt(a)}-{fmt(b)}" for a, b in merge(spans)])
+gap = first_gap(spans, 40)
+print(fmt(gap) if gap is not None else "none")
+print(first_gap([(0, 10)], 5) is None)
+memo = {}
+
+
+def fib(n):
+    if n in memo:
+        return memo[n]
+    if n < 2:
+        return n
+    memo[n] = fib(n - 1) + fib(n - 2)
+    return memo[n]
+
+
+print(fib(50), len(memo))
+''',
+    r'''
+import string
+
+
+def caesar(s, k):
+    out = []
+    for ch in s:
+        if ch in string.ascii_lowercase:
+            out.append(chr((ord(ch) - ord("a") + k) % 26 + ord("a")))
+        elif ch.isupper():
+            out.append(chr((ord(ch) - 65 + k) % 26 + 65))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def rle(s):
+    if not s:
+        return ""
+    out, prev, n = "", s[0], 1
+    for ch in s[1:]:
+        if ch == prev:
+            n += 1
+        else:
+            out += f"{prev}{n}"
+            prev, n = ch, 1
+    return out + f"{prev}{n}"
+
+
+def is_palindrome(s):
+    t = [c.lower() for c in s if c.isalnum()]
+    return t == t[::-1]
+
+
+msg = "Hello, World"
+enc = caesar(msg, 3)
+print(enc, caesar(enc, -3) == msg)
+print(rle("aaabbc"), repr(rle("")))
+print(is_palindrome("A man, a plan, a canal: Panama"))
+for left, right in [("id", "name"), ("1", "x")]:
+    print(f"|{left:^6}|{right:>6}|")
+print("-" * 10)
+print("a,b,,c".split(","), "x=1".partition("="))
+vowels = {c: msg.lower().count(c) for c in "aeiou"}
+print({k: v for k, v in vowels.items() if v})
+print(sorted(vowels, key=lambda c: (-vowels[c], c)))
+''',
+    r'''
+from collections import Counter
+import re
+
+TEXT = """The quick brown fox jumps over the lazy dog.
+The dog barks; the fox runs away. Quick, quick!"""
+
+
+def words(text):
+    return re.findall(r"[a-z]+", text.lower())
+
+
+counts = Counter(words(TEXT))
+for word, n in counts.most_common(3):
+    print(word, n)
+longest = max(counts, key=len)
+print("longest:", longest)
+by_len = {}
+for w in counts:
+    by_len.setdefault(len(w), []).append(w)
+for n in sorted(by_len, reverse=True):
+    print(n, sorted(by_len[n]))
+''',
+]
+
+
+def run(args, cwd, text=""):
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT)}
+    p = subprocess.run([sys.executable, *args], cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
+                       input=text)
+    return p.returncode, p.stdout, p.stderr
+
+
+@pytest.mark.parametrize("k", range(len(PROGRAMS)))
+def test_program(k, tmp_path):
+    (tmp_path / "x.py").write_text(PROGRAMS[k], encoding="utf-8")
+    (tmp_path / "x.ale").write_text(PROGRAMS[k], encoding="utf-8")
+    rc, out, err = run(["x.py"], tmp_path)
+    got = run(["-m", "aleron", "run", "x.ale"], tmp_path)
+    assert got[:2] == (rc, out), got
+
+
+def errors(src):
+    r = analyze(src)
+    return [d.code for d in r.diags], r.beyond is not None
+
+
+BEYOND = "def gen():\n    yield 1\n"         # Python that Aleron does not know: plain.py checks the program
+
+
+@pytest.mark.parametrize("src, code", [
+    ("print(totl)", "E0101"),
+    ("total = 1\ndef f():\n    return totl\nprint(f())", "E0101"),
+    ("def f(a, b): return a\nprint(f(1))", "E0202"),
+    ("def f(a, b=1): return a\nprint(f(1, 2, 3))", "E0202"),
+    ("def f(a, *, k): return a\nprint(f(1, j=2))", "E0202"),
+    ("class C:\n    def __init__(self, n):\n        self.n = n\n    def get(self):\n        return self.m\nprint(C(1).get())", "E0101"),
+    ("class C:\n    def __init__(self, n):\n        self.n = n\nprint(C())", "E0202"),
+    ("def f():\n    x = 1\n    return 2\nprint(f())", "W0108"),
+    ("import subprocess", "E0702"),
+    ("import os\nprint(os.environ)", "E0704"),
+    ("print(open('../secret.txt').read())", "E0705"),
+    ("print(eval('1'))", "E0701"),
+])
+def test_what_is_checked_beyond(src, code):
+    assert errors(BEYOND + src) == ([code], True)
+
+
+@pytest.mark.parametrize("src", [
+    "def f(*a, **k): return g(*a)\ndef g(x): return x\nprint(f(1), [x for x in gen()])",
+    "def f(x):\n    def h(): return x + y\n    y = 2\n    return h()\nprint(f(1))",
+    "def f():\n    global n\n    n = 1\nf()\nprint(n)",
+    "try:\n    pass\nexcept ValueError as e:\n    print(e)",
+    "from math import *\nprint(sqrt(4))",
+    "class A:\n    x = 1\n    def f(self): return self.x + self.g()\n    def g(self, y=2): return y\nprint(A().f())",
+    "print((lambda q: q + 1)(2), {k: v for k, v in [(1, 2)]}, __name__)",
+])
+def test_right_programs_beyond(src):
+    assert errors(BEYOND + src) == ([], True)
+
+
+def test_python_errors_stay_errors():
+    assert errors("def f(:\n    yield 1\n")[0] == ["E0001"]
+    assert errors("x = read_csv('a.csv', cols=2)\nfor y in gen(): yield y\n")[1] is False       # an Aleron program
+    assert errors("x = 1 + 'a'\n") == (["E0201"], False)
+    codes, _ = errors("def f(n): f(n - 1)\nprint(f(1))")
+    assert codes == ["E0201"]

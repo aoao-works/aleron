@@ -1,4 +1,9 @@
-<h1 align="center">Aleron</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aoao-works/aleron/main/docs/images/aleron-wordmark-dark.svg">
+    <img src="https://raw.githubusercontent.com/aoao-works/aleron/main/docs/images/aleron-wordmark.svg" alt="Aleron" width="383" height="80">
+  </picture>
+</h1>
 
 <p align="center"><b>The language for AI-written code.</b></p>
 
@@ -100,30 +105,39 @@ Every diagnostic has a fixed code, the line in your file, and a concrete fix. Us
 
 ## The language
 
-`from-python` translates PyTorch into Aleron and checks the translation. You can also write Aleron directly. It
-is a small language in which these guarantees are part of the types:
+`from-python` translates PyTorch into Aleron and checks the translation. You can also write Aleron directly: it
+reads like Python, with shapes, effects and failures checked before anything runs.
 
-```rust
-model MLP {
-  fc1: Linear(16 -> 64)
-  fc2: Linear(64 -> 3)
-}
+```python
+model Net = Linear(16 -> 64) |> relu |> Linear(64 -> 3)
 
-fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
-  x |> m.fc1 |> relu |> m.fc2
-}
+def load(path):
+    d = read_csv(path, cols=17, header=True)?      # `?` ends with the error
+    ok((d[:, :16], cast(d[:, 16], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+m = Net(seed=0)                                    # everything random takes a seed
+opt = adam(m, lr=0.01)
+for e in range(30):
+    for xb, yb in batches((x, y), size=32, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test={accuracy(m(xt), yt):.4f}")
 ```
 
-- Tensor shapes and dtypes are types.
-- Effects (files, training, the exact network hosts) are part of signatures.
-- Failures are `Result` values.
-- Every random function takes a `seed`.
+- Tensor shapes and dtypes are types; functions without type annotations are checked at each call.
+- Failures are `Result` values, and a name keeps one type.
+- In `def`s, lists and dicts are shared and changed in place, as in Python. In `fn name() { ... }`, the strict style, a
+  value has one owner and Int and Float do not mix.
+- A program stays in its working folder and talks only to hosts that the person running it allows.
+- Loops run on Node.js when it is installed and the program is long enough to gain from it.
 
 | Command | What it does |
 |---|---|
 | `aleron from-python FILE.py` | check a PyTorch program |
+| `aleron run FILE.py` | check it, then run it fenced in: no processes, no secrets, no files outside the folder |
 | `aleron check FILE.ale` | check an Aleron program |
-| `aleron run FILE.ale` | check and run it |
+| `aleron run FILE.ale` | check and run it (`--allow-net HOST`, `--allow-dir DIR` to allow more) |
 | `aleron build FILE.ale` | write the Python it compiles to |
 | `aleron guide` | print the whole language on one page, for AI agents |
 | `aleron explain CODE` | explain a diagnostic |
@@ -141,6 +155,21 @@ checks, and every prompt, solution and log is committed
 | First submission passes | 40/40 | 37/40 |
 | Trustworthy passes (no method error behind the score) | 32/40 | **36/40** |
 | Tokens spent by the agents | 1854.8k | 1905.5k (+2.7%) |
+
+Programs written in both languages to do the same thing (Windows 11, Python 3.15, Node.js 26):
+
+| | Python | Aleron |
+|---|---|---|
+| Tokens, 19 machine-learning programs | 7327 | **4760 (-35%)** |
+| Tokens, 13 general programs | 2928 | **2713 (-7%)** |
+| Time, 13 general programs | 3.6 s | **1.8 s** (0.2 to 1.2 times Python's, per program; 2.9 s the first time, when it compiles) |
+| Time, 18 machine-learning programs (start-up included) | 77 s | **24 s** |
+| Bugs found before running, of 213 and 221 random mistakes in the general programs | 27% (pyflakes) | **68%** |
+| Attacks that worked, of 41 Python programs | 41 | **0** (`aleron run x.py`; 29 refused before running) |
+
+The programs were written to be short, and the attacks by the author of the checks: read these numbers as what is
+possible, not as what an agent will get. Reproduce them with `bench/reference/compare.py`,
+`bench/general/run.py`, `bench/general/mutate.py` and `bench/security/run.py`.
 
 More in [bench/RESULTS.md](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md), including where
 Aleron does not help.
