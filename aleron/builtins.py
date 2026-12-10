@@ -29,6 +29,7 @@ BUILTINS: dict[str, tuple] = {
     "concat": ([("xs", "pos"), ("dim", "kw")],
                "concat([a, b, ...], dim=k) -> Tensor (sizes add up along dim k; every other dim must be equal)", None),
     "cast": ([("x", "pos"), ("dtype", "pos")], "cast(x: Tensor[d, ...S], dtype) -> Tensor[dtype, ...S]", None),
+    "tensor": ([("x", "pos"), ("dtype", "opt")], "tensor(x: List[Int | Float], dtype?) -> Tensor   (a list of lists: one row each)", None),
     "item": ([("x", "pos")], "item(x: Tensor[d]) -> Float | Int | Bool   (rank 0 only)", None),
     "shape": ([("x", "pos")], "shape(x: Tensor) -> Str", None),
     # rows and datasets

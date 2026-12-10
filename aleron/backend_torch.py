@@ -160,7 +160,8 @@ class _Optim:
     about 1 s on every run of a small program."""
 
     def __init__(self, model, lr: float, adam: bool):
-        self.params = [p for p in model.parameters() if p.requires_grad]
+        ms = model if isinstance(model, tuple) else (model,)
+        self.params = [p for m in ms for p in m.parameters() if p.requires_grad]
         self.lr, self.adam, self.t = lr, adam, 0
         if adam:
             self.m = [torch.zeros_like(p) for p in self.params]

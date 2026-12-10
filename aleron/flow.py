@@ -405,7 +405,7 @@ class Flow:
             c = self.expr(e.cond, env)
             if isinstance(c, tuple):
                 c = taint(c)
-            if c.test and self.loops and decides(e):
+            if c.test and (c.models or c.mon) and self.loops and decides(e):      # (not: reading the test file)
                 self.error("E0603", "a decision inside a loop depends on test data "
                            f"({where(c.test)}): this selects the model on the test set, so the reported "
                            "test score is optimistic", e.cond,

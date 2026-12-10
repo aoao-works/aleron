@@ -1189,7 +1189,7 @@ class JsGen:
 
 def tuple_key(t) -> bool:
     if isinstance(t, DictT):
-        return isinstance(t.key, TupleT) or tuple_key(t.val)
+        return isinstance(t.key, TupleT) or t.key == FLOAT or tuple_key(t.val)
     if isinstance(t, ListT):
         return tuple_key(t.elem)
     return isinstance(t, TupleT) and any(tuple_key(x) for x in t.items)
@@ -1202,5 +1202,5 @@ def generate(prog: A.Program, chk: Checker, files: list) -> str:
     for fn in live_fns(prog, chk).values():
         for n in walk(fn.body):
             if tuple_key(getattr(n, "ty", None)):
-                raise NoJs("a Dict with tuples as keys")
+                raise NoJs("a Dict with tuples or Floats as keys")
     return JsGen(prog, chk).generate(files)

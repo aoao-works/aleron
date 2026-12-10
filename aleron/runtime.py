@@ -427,6 +427,18 @@ def b_read_csv(path: str, cols: int | None = None, header: bool = False):
     return Ok(from_numpy(np.asarray(data, dtype=np.float32)))  # noqa: F821 - re-exported from the backend
 
 
+def b_tensor(x, dtype=None):
+    """A list of numbers, or of rows of numbers: whole numbers become i64, others f32."""
+    import numpy as np
+    if not _b.is_tensor(x):
+        try:
+            a = np.asarray(x)
+        except ValueError:
+            raise ValueError("tensor: the rows of the list have different lengths") from None
+        x = _b.from_numpy(a.astype(bool if a.dtype.kind == "b" else np.int64 if a.dtype.kind == "i" else np.float32))
+    return x if dtype is None else _b.b_cast(x, dtype)
+
+
 def b_save_model(model, path: str):
     """Weights to an .npz file in PyTorch state_dict naming and layout (torch.load_state_dict can read it)."""
     import numpy as np
@@ -459,9 +471,9 @@ def b_load_model(model, path: str, **sizes):
         return Err(f"cannot read {path}: {ex.strerror or ex}")
     except (ValueError, zipfile.BadZipFile):
         return Err(f"{path}: not a weights file written by save_model")
-    m = _b.new_model(model, 0, **sizes)
+    m = _b.new_model(model, 0, **sizes) if isinstance(model, type) else model
     want = _b.state(m)
-    name = model.__name__
+    name = type(m).__name__
     missing, extra = [k for k in want if k not in got], [k for k in got if k not in want]
     if missing or extra:
         parts = ([f"missing {', '.join(missing)}"] if missing else []) + ([f"unexpected {', '.join(extra)}"] if extra else [])

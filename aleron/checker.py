@@ -131,6 +131,7 @@ def always_calls(x, name: str) -> bool:
 # the Python types whose methods a value may be asked for
 PYTHON_TYPES = {"Str": (str,), "Int": (int,), "Float": (float,), "ListT": (list, collections.deque, tuple),
                 "DictT": (dict, set, collections.Counter, collections.OrderedDict), "TupleT": (tuple,)}
+TENSOR_CASTS = {"float": "f32", "double": "f64", "long": "i64", "int": "i32", "bool": "bool"}
 BRANCHES = tuple(getattr(A, n) for n in ("While", "For", "Match", "Lambda", "Attempt", "ListComp") if hasattr(A, n))
 
 
@@ -141,7 +142,7 @@ def loosen(a, b):
 
 def key_type(t) -> bool:
     """May a value of this type be a Dict's key? (a tuple: `seen[(x, y)] = True`)"""
-    return t in (INT, STR, BOOL) or isinstance(t, TupleT) and all(key_type(i) or i is UNKNOWN for i in t.items) \
+    return t in (INT, STR, BOOL, FLOAT) or isinstance(t, TupleT) and all(key_type(i) or i is UNKNOWN for i in t.items) \
         or isinstance(t, ListT)          # (a tuple made by `tuple(xs)`)
 
 
@@ -1236,6 +1237,13 @@ class Checker:
                     and any(isinstance(x, TupleT) for x in v.ty.items + t.items):
                 v.ty = UNKNOWN                 # a tree made of tuples
                 v.any = True
+            elif not compatible(v.ty, t) and self.shares() and v.mutable and v.annot is None and t is not UNIT \
+                    and (getattr(s, "rebind", None) == "=" or not getattr(s, "rebind", None) and not getattr(s, "mutates", False)) \
+                    and (self.scopes[-1].get(s.name) is v or not (isinstance(t, TensorT) and isinstance(v.ty, TensorT))):
+                if self.scopes[-1].get(s.name) is v:
+                    v.ty = t                   # line = line.split(): in the block that made it, the name is simply new
+                else:
+                    v.ty, v.any = UNKNOWN, True     # if text.isdigit(): text = int(text)
             elif not compatible(v.ty, t) and not (v.annot is not None and compatible(v.annot, t)):
                 self.error("E0201", f"cannot assign {t} to `{s.name}` of type {v.ty}", s.value,
                            expected=str(v.ty), got=str(t), fix=conv_fix(v.ty, t, s.value))
@@ -1818,6 +1826,21 @@ class Checker:
                 inner = A.Call(A.Name("round", **at), args, [], **at)
                 inner.func.builtin = inner.func.raw = True
                 return self.call_named("int", [inner], call, expected)
+        if name in ("adam", "sgd") and len(args) == 1:      # adam([enc, dec]), adam(m.parameters()), list(a...) + list(b...)
+            def models(x) -> list:
+                if isinstance(x, (A.ListLit, A.TupleLit)):
+                    return [y for i in x.items for y in models(i)]
+                if isinstance(x, A.Binary) and x.op == "+":
+                    return models(x.left) + models(x.right)
+                if isinstance(x, A.Call) and not x.kwargs:
+                    if isinstance(x.func, A.Field) and x.func.name == "parameters" and not x.args:
+                        return [x.func.obj]
+                    if isinstance(x.func, A.Name) and x.func.name == "list" and len(x.args) == 1:
+                        return models(x.args[0])
+                return [x]
+            ms = models(args[0])
+            if ms != [args[0]] and ms:
+                call.args = [ms[0] if len(ms) == 1 else A.TupleLit(ms, **at)]
         if name in ("item", "detach") and len(args) == 1 and self.check_expr(args[0]) in (INT, FLOAT, BOOL):
             return self.become(call, args[0])          # loss.item(): `step` gave a number already
         if name == "float" and len(args) == 1 and isinstance(args[0], A.StrLit):
@@ -1990,8 +2013,13 @@ class Checker:
                 if isinstance(ot, DictT):
                     return self.call_named("_copied", [f.obj], call, expected)
                 return self.become(call, A.ListComp(A.Name("_c", **at), "_c", f.obj, None, None, **at))
-            if f.name == "view" and isinstance(ot, TensorT):
-                f.name = "reshape"
+            if isinstance(ot, TensorT):                          # PyTorch's spellings
+                at = {"line": call.line, "col": call.col}
+                f.name = "reshape" if f.name == "view" else f.name
+                if f.name in TENSOR_CASTS and not call.args and not call.kwargs:
+                    return self.become(call, A.Call(A.Name("cast", **at), [f.obj, A.Name(TENSOR_CASTS[f.name], **at)], [], **at))
+                if f.name in ("detach", "cpu", "clone", "contiguous") and not call.args and not call.kwargs:
+                    return self.become(call, f.obj)
             if alias is not None and f.name not in self.fns:     # s.split(","), d.get(k, 0): Python's method names
                 call.func = A.Name(alias, line=f.line, col=f.col)
                 call.func.builtin = True
@@ -2847,12 +2875,13 @@ class Checker:
 
     def bi_optim(self, name, call, a):
         e, t = a["model"]
-        if not isinstance(t, ModelT):
+        several = t.items if isinstance(t, TupleT) else ()
+        if not isinstance(t, ModelT) and not (several and all(isinstance(x, ModelT) for x in several)):
             self.error("E0201", f"`{name}` needs a model, got {t}", e)
             return UNKNOWN
         if not self.prim(a, "lr", name, FLOAT):
             return UNKNOWN
-        return OptimT(t.name)
+        return OptimT(t.name if not several else " + ".join(x.name for x in several))
 
     def check_batches(self, s: A.ForBatch) -> list:
         """`for (xb, yb) in batches((x, y), size=K, seed=e)`: one batch tensor per name, K rows each."""
@@ -3063,6 +3092,10 @@ class Checker:
         self.use_effect("fs", call, "`load_model`")
         m, path = bound["model"], bound["path"]
         pt = self.check_expr(path)
+        if isinstance(m, A.Name) and (v := self.lookup(m.name)) is not None and isinstance(v.ty, ModelT) and len(bound) == 2 \
+                and compatible(STR, pt):
+            self.check_file(path)                  # load_model(m2, path): the weights go into a model that exists
+            return ResultT(self.check_expr(m), STR)
         if not isinstance(m, A.Name) or m.name not in self.model_defs:
             s = suggest(m.name, self.model_defs) if isinstance(m, A.Name) else None
             self.error("E0201", "the first argument of `load_model` is a model's name", m,
@@ -3260,6 +3293,24 @@ class Checker:
         if "header" in a and not self.prim(a, "header", name, BOOL):
             return UNKNOWN
         return ResultT(TensorT("f32", (self.fresh(), k)), STR)
+
+    def bi_tensor(self, name, call, a):
+        """tensor([[1, 2], [3, 4]]): its rank and numbers come from the list, its sizes from the run."""
+        e, t = a["x"]
+        if isinstance(t, TensorT):
+            return t
+        rank, inner = 0, t
+        while isinstance(inner, ListT) or isinstance(inner, TupleT) and len(set(map(str, inner.items))) == 1:
+            rank += 1
+            inner = inner.elem if isinstance(inner, ListT) else inner.items[0]
+        if inner not in (INT, FLOAT, BOOL):
+            if inner is not UNKNOWN:
+                self.error("E0201", f"`tensor` needs numbers, or a list of numbers, got {t}", e)
+            return UNKNOWN
+        want = call.bound.get("dtype")
+        dtype = want.name if isinstance(want, A.Name) else {INT: "i64", FLOAT: "f32", BOOL: "bool"}[inner]
+        n = self.list_len(e) if rank else None
+        return TensorT(dtype, tuple(n if k == 0 and n is not None else Dim.sym("?") for k in range(rank)))
 
     def check_slice(self, e: A.Slice) -> Ty:
         t = self.check_expr(e.obj)

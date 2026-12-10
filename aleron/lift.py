@@ -168,7 +168,63 @@ def box(f: A.FnDef, names: set, owner: bool) -> None:
                 f.body.stmts.insert(0, s)
 
 
+def sizes(prog: A.Program) -> None:
+    """`model Net: emb: Embedding(V -> 32)` where the script computed V: the model gets a parameter `V`, and the calls
+    that make such a model pass the variable along."""
+    script = next((it for it in prog.items if isinstance(it, A.FnDef) and getattr(it, "script", False)), None)
+    if script is None:
+        return
+    here, need = assigned(script.body) - {it.name for it in prog.items if isinstance(it, A.ConstDef)}, {}
+    for md in prog.items:
+        if isinstance(md, A.ModelDef):
+            found = {n.name for f in md.fields for n in walk([f.args, list(f.kwargs.values())]) if isinstance(n, A.DSym)}
+            found &= here - {p.name for p in md.params or []}
+            if found:
+                need[md.name] = sorted(found)
+                md.params = list(md.params or []) + [A.Param(n, A.TypeName("Int", [], line=md.line, col=md.col),
+                                                             line=md.line, col=md.col) for n in sorted(found)]
+    for f in prog.items if need else ():
+        if not isinstance(f, A.FnDef) or f.body is None:
+            continue
+        for c in walk(f.body, True):
+            if isinstance(c, A.Call) and isinstance(c.func, A.Name):
+                name = c.args[0].name if c.func.name == "load_model" and c.args and isinstance(c.args[0], A.Name) else c.func.name
+                given = {k for k, _ in c.kwargs}
+                c.kwargs = list(c.kwargs) + [(v, A.Name(v, line=c.line, col=c.col)) for v in need.get(name, ()) if v not in given]
+
+
+def training(prog: A.Program) -> None:
+    """PyTorch's `opt.zero_grad()`, `loss.backward()`, `opt.step()` are Aleron's `step(opt, loss)`; `m.train()` and
+    `m.eval()` need no words here."""
+    def method(s, *names):
+        e = s.expr if isinstance(s, A.ExprStmt) else None
+        f = e.func if isinstance(e, A.Call) else None
+        return f.obj if isinstance(f, A.Field) and f.name in names and isinstance(f.obj, A.Name) and len(e.args) < 2 else None
+
+    mine = {it.name.split(".")[-1] for it in prog.items if isinstance(it, A.FnDef)}
+    if not any(isinstance(it, A.ModelDef) for it in prog.items) or mine & {"step", "backward"}:
+        return
+    for f in prog.items:
+        for b in walk(f.body, True) if isinstance(f, A.FnDef) and f.body is not None else ():
+            if not isinstance(b, A.Block):
+                continue
+            loss, out = None, []
+            for s in b.stmts:
+                if method(s, "zero_grad", "train", "eval") is not None:
+                    continue
+                if (x := method(s, "backward")) is not None:
+                    loss = x
+                    continue
+                if loss is not None and (x := method(s, "step")) is not None:
+                    at = {"line": s.line, "col": s.col}
+                    s = A.ExprStmt(A.Call(A.Name("step", **at), [x, loss], [], **at), **at)
+                out.append(s)
+            b.stmts[:] = out or b.stmts[:1]
+
+
 def lift(prog: A.Program) -> None:
+    training(prog)
+    sizes(prog)
     boxes(prog)
     fns = {it.name: it for it in prog.items if isinstance(it, A.FnDef) and it.body is not None}
     for f in list(fns.values()):

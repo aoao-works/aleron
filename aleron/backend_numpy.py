@@ -477,6 +477,10 @@ def b_accuracy(logits, target):
     return float((logits.data.argmax(-1) == target.data).mean())
 
 
+def _params(model) -> list:
+    return [p for m in (model if isinstance(model, tuple) else (model,)) for p in m.parameters()]
+
+
 class SGD:
     def __init__(self, params, lr):
         self.params, self.lr = list(params), lr
@@ -506,11 +510,11 @@ class Adam:
 
 
 def b_sgd(model, lr):
-    return SGD(model.parameters(), lr)
+    return SGD(_params(model), lr)
 
 
 def b_adam(model, lr):
-    return Adam(model.parameters(), lr)
+    return Adam(_params(model), lr)
 
 
 def b_step(opt, loss):

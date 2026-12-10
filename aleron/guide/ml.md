@@ -32,5 +32,6 @@ model Block:
         a = softmax(self.q(h) @ transpose(self.k(h), 1, 2) / sqrt(32.0), dim=-1)
         return h + self.ln(a @ self.v(h))
 ```
+`adam([enc, dec], lr=0.01)` trains two models at once; a model the optimizer does not hold stays as it is. A layer size may be a variable (`Embedding(V -> 32)`). `tensor(rows)` makes a tensor of a Python list. `save_model(m, "m.pt")`, then `load_model(m2, "m.pt")`.
 The choice of epoch or settings never uses test data, nor the accuracy on rows the model trains on.
-Layers: Linear(i -> o) Conv2d(i -> o, k=3, stride=1, pad=0) MaxPool2d(k) Embedding(v -> d) LayerNorm(d) Dropout(p). Optimizers: adam sgd. Losses: cross_entropy mse (`item(mse(a, b))` is a float). Tensors, as in PyTorch: randn([2, 3], seed=0) randint([n], lo, hi, seed=0) concat(list, dim=1) stack reshape transpose flatten argmax sum mean gelu relu cast(x, f32) item x.shape take(x, idx) save_model load_model. Text: read_file(path).
+Layers: Linear(i -> o) Conv2d(i -> o, k=3, stride=1, pad=0) MaxPool2d(k) Embedding(v -> d) LayerNorm(d) Dropout(p). Optimizers: adam sgd. Losses: cross_entropy mse (`item(mse(a, b))` is a float). Tensors, as in PyTorch: randn([2, 3], seed=0) randint([n], lo, hi, seed=0) concat(list, dim=1) stack reshape transpose flatten argmax sum mean gelu relu cast(x, f32) item x.shape take(x, idx). Text: read_file(path).
