@@ -366,6 +366,8 @@ class Gen(pyjslib.Library):
     # ---- how a value is shown
     def desc(self, ty) -> str:
         ty = frozenset(t for t in ty if t not in ("s", "b", "n"))
+        if any(isinstance(t, Site) and t.loose for t in ty):
+            raise NoJs("the order of a set")
         if ty not in self.descs:
             self.descs[ty] = f"$D{len(self.descs)}"
             parts = []
