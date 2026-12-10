@@ -56,11 +56,20 @@ def check(src: str, path: str | None, imports_all=False) -> list | None:
 
 def lost(tree) -> list:
     """A function whose value is used, and whose last line works something out that nobody gets: no `return`."""
+    empty = {n.name for n in trees.walk(tree) if isinstance(n, ast.FunctionDef) and not n.decorator_list and isinstance(n.body[0], ast.Pass)}
     alone = {id(n.value.func) for n in trees.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)}
     used = {n.id if isinstance(n, ast.Name) else n.attr for n in trees.walk(tree) if isinstance(n, (ast.Name, ast.Attribute)) and id(
         n) not in alone}
     out = []
+    names = [n.name for n in trees.walk(tree) if isinstance(n, ast.FunctionDef)]
+    if any(isinstance(n, ast.ClassDef) and n.name not in used for n in trees.walk(tree)):
+        empty = set()                    # a class for others to build on
     for n in trees.walk(tree):
+        if isinstance(n, ast.Call) and id(n.func) not in alone and isinstance(n.func, (ast.Name, ast.Attribute)):
+            name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func.value, ast.Name) and n.func.value.id == "self" else ""
+            if name in empty and names.count(name) == 1:
+                empty.discard(name)
+                out.append(Diag("E0201", f"`{name}` gives nothing back: there is nothing in it but `pass`", n.lineno, n.col_offset + 1))
         if isinstance(n, ast.FunctionDef) and n.name in used and isinstance(s := n.body[-1], ast.Expr) and isinstance(s.value, (
                 ast.Compare, ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.IfExp, ast.JoinedStr, ast.List, ast.Tuple, ast.Dict, ast.Name)):
             out.append(Diag("E0201", f"`{n.name}` gives nothing back: its last line has no `return`", s.lineno, s.col_offset + 1,
@@ -148,6 +157,9 @@ def names(tree, table, given=frozenset()) -> list:
         for s in t.get_symbols():
             if s.is_referenced() and s.get_name() not in known and (s.get_name() not in only if t is table else s.is_global()):
                 unknown.add(s.get_name())
+    if any(isinstance(n, ast.Name) and n.id in ("globals", "exec", "vars") or isinstance(n, ast.Attribute) and n.attr == "_convert_" or
+           isinstance(n, ast.FunctionDef) and n.name == "__getattr__" for n in trees.walk(tree)):
+        unknown, loose = set(), []              # a program that makes names
     out, told = [], set()
     uses = sorted((n for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)),
                   key=lambda n: (n.lineno, n.col_offset))
@@ -346,14 +358,28 @@ def mismatch(a: ast.arguments, skip: int, call: ast.Call) -> str | None:
 def attributes(tree) -> list:
     """`self.x` in a class without a base, when nothing in the file gives an object an `x`."""
     out = []
+    asked = {n.args[1].value for n in trees.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "hasattr" and len(
+        n.args) > 1 and isinstance(n.args[1], ast.Constant)}
+    below = {b.id for c in trees.walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases if isinstance(b, ast.Name)}
     added = {id(n.target) for n in trees.walk(tree) if isinstance(n, ast.AugAssign)}        # `self.n += 1` needs one
     stored = {n.attr for n in trees.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load) and id(n) not in added}
     if any(isinstance(n, ast.Name) and n.id in ("setattr", "getattr") or
            isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__") for n in trees.walk(tree)):
         return out
+    made = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - {
+        b.id for c in trees.walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases if isinstance(b, ast.Name)}
     for c in (n for n in trees.walk(tree) if isinstance(n, ast.ClassDef) and not n.bases and not n.keywords):
-        own = stored | {m.name for m in trees.walk(c) if isinstance(m, (ast.FunctionDef, ast.ClassDef))} | {
-            x.id for x in trees.walk(c) if isinstance(x, ast.Name) and not isinstance(x.ctx, ast.Load)}
+        if c.name not in made:           # (a part of other classes, which have the rest)
+            continue
+        if any(trees.text(d.func if isinstance(d, ast.Call) else d).split(".")[-1] not in ("dataclass", "total_ordering") for d in c.decorator_list):
+            continue
+        where = tree if c.name in below else c          # (another class may have what its base reads)
+        own = stored | asked | {m.name for m in trees.walk(where) if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))} | {
+            x.id for x in trees.walk(where) if isinstance(x, ast.Name) and not isinstance(x.ctx, ast.Load)} | {
+            (a.asname or a.name).split(".")[0] for x in c.body if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
+        for s in c.body:
+            if isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Name) and s.targets[0].id == "__slots__":
+                own |= {x.value for x in trees.walk(s.value) if isinstance(x, ast.Constant)}
         for n in trees.walk(c):
             if isinstance(n, ast.Attribute) and (isinstance(n.ctx, ast.Load) or id(n) in added) and isinstance(n.value, ast.Name) \
                     and n.value.id == "self" and n.attr not in own and not n.attr.startswith("__"):

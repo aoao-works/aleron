@@ -966,3 +966,119 @@ print("year {year}", re.sub("a{2,3}", "b", "aaaab"), r"{year}")
     r = subprocess.run([sys.executable, "-m", "aleron", "run", "q.ale"], capture_output=True, text=True, cwd=tmp_path,
                        env={**os.environ, "PYTHONPATH": str(ROOT), "ALERON_ENGINE": engine, "ALERON_CACHE": str(tmp_path / "c")})
     assert r.stdout == "year 2026 bab {year}\n", r.stderr
+
+
+KINDS = r'''import datetime, re
+for line in open("a.txt"):
+    parts = line.split()
+    if parts == 3:
+        print("x")
+    if parts[0] == 3:
+        print("y")
+    if len(parts) == "3":
+        print("z")
+    m = re.match(r"(\d+)-(\d+)", line)
+    a, b = m.groups()
+    print(datetime.datetime(2020, 1, 1, int(a), b))
+    print(datetime.date(2020, 1, b))
+
+class T:
+    def accept(self, kind):
+        pass
+    def go(self):
+        if self.accept("x"):
+            return 1
+def f(e):
+    if e[0] == "num":
+        return e["1"]
+    return e[2]
+print(f((1, 2)), T().go())
+d = {"hits": 0, 0: 0}
+print(d)
+'''
+TEXTS = r'''import datetime, re
+P = re.compile(r"(\d+)-(\d+)")
+for line in open("a.txt"):
+    m = P.match(line)
+    if not m:
+        continue
+    x = m.group(1)
+    print(x + 1)
+    a, b = m.groups()
+    print(a + 1)
+    print(datetime.date(2020, 1, b))
+for k, v in re.findall(r"(a)(b)", "ab"):
+    print(k + 1)
+print(re.findall(r"(a)", "ab")[0] + 1)
+for m in P.finditer("1-2"):
+    print(m.group(2) * 2 - 1, m["x"] - 1)
+'''
+
+
+@pytest.mark.parametrize("src, want", [(KINDS, [4, 6, 8, 12, 13, 19, 22, 23, 24]), (TEXTS, [8, 10, 11, 13, 14, 16])])
+def test_kinds_that_do_not_go_together(src, want):
+    test_more_mistakes(src, want)
+
+
+@pytest.mark.parametrize("src", [r'''def h(c):
+    if c is None:
+        return 1
+    return len(c)
+def h2(c):
+    if not isinstance(c, str):
+        raise TypeError("no")
+    return len(c)
+def h3(c):
+    if not isinstance(c, str):
+        raise TypeError("no")
+    if not (len(c) == 1 and c.isascii()):
+        raise ValueError(c)
+    return 1
+print(h(None), h(""), h2(None), h3(None))
+''', r'''q = ("a",) * 2
+print("%s%s" % q, q[1])
+r = range(5, 9)
+print(r.stop - 1, r.start)
+from pathlib import Path
+def f(p):
+    return Path(p).parts[1], Path(p).suffixes[0], Path(p).parents[2]
+print(f("a/b"))
+def g(x, n=None):
+    has = n is not None
+    if has:
+        return n.foo()
+    if x > 3:
+        return n.bar()
+    if n is None:
+        return 0
+    return 1
+print(g(1), g(9))
+
+import argparse
+def h(kind):
+    if kind == "a":
+        w = 1
+    elif kind == "b":
+        w = 2
+    else:
+        argparse.ArgumentParser().error(kind)
+    return w
+def k(xs):
+    for x in xs:
+        if x:
+            v = x
+            break
+    else:
+        raise ValueError(xs)
+    return v
+print(h("a"), k([1]))
+class Mixin:
+    def show(self):
+        return self.name
+class Made(Mixin):
+    def __init__(self):
+        self.name = "n"
+print(Made().show())
+'''])
+def test_nothing_is_wrong_here(src):
+    test_no_mistakes(src)

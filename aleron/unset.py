@@ -7,11 +7,14 @@ Python has no such rule, and a program may know more than its text says (`if cmd
 from __future__ import annotations
 
 import ast
+import builtins
+import collections
+import io
 
 from . import trees
 from .diagnostics import Diag
 
-YES, MAYBE = "yes", "maybe"
+YES, MAYBE, FREE = "yes", "maybe", "who knows"
 ENDS = {"exit", "quit", "_exit", "abort"}
 FAILS = {"error", "fail", "die", "fatal", "skip", "raise_error", "unimplemented"}        # methods that seldom come back
 LEAVES = (ast.Return, ast.Raise, ast.Break, ast.Continue)
@@ -23,16 +26,18 @@ def find(tree) -> list:
     funcs = [n for n in trees.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     for f in funcs:                     # a function that never comes back
         last = f.body[-1]
-        if isinstance(last, ast.Raise) or isinstance(last, ast.Expr) and called(last.value) in ENDS:
+        if isinstance(last, ast.Raise) or f.returns is not None and trees.text(f.returns).split(".")[-1] in ("NoReturn", "Never") or isinstance(last, ast.Expr) and called(last.value) in ENDS:
             ends.add(f.name)
     out = []
     dynamic = any(isinstance(n, ast.Name) and n.id in ("exec", "globals", "locals", "vars", "NameError", "UnboundLocalError") or
                   isinstance(n, ast.ImportFrom) and n.names[0].name == "*" for n in trees.walk(tree))
     shared = {x for n in trees.walk(tree) if isinstance(n, ast.Global) for x in n.names}
+    if any(isinstance(n, ast.ImportFrom) and n.names[0].name == "*" for n in trees.walk(tree)):
+        return out
     for scope in [tree, *funcs]:
-        mine = Scope(scope, ends).out
+        mine = Scope(scope, ends, {f.name for f in funcs}).out
         if not dynamic:
-            mine += [d for d in early(scope, shared if scope is tree else set()) if d.line not in {m.line for m in mine}]
+            mine += [d for d in early(scope, shared | set(dir(builtins)) if scope is tree else set()) if d.line not in {m.line for m in mine}]
         out += mine
     return out
 
@@ -64,6 +69,8 @@ def early(scope, skip) -> list:
                 if isinstance(x, ast.NamedExpr):
                     skip.add(x.target.id)
             continue
+        if isinstance(n, ast.NamedExpr):
+            skip.add(n.target.id)
         if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
             bind(n.id, n)
         elif isinstance(n, (ast.Import, ast.ImportFrom)):
@@ -99,6 +106,8 @@ def early(scope, skip) -> list:
                 yield from reads(x)
 
     def block(stmts):
+        if not stmts:
+            return
         end = (stmts[-1].end_lineno or 0, stmts[-1].end_col_offset or 0)
         for s in stmts:
             if isinstance(s, (*DEFS, ast.Try, getattr(ast, "TryStar", ast.Try), ast.Match)):
@@ -119,6 +128,8 @@ def early(scope, skip) -> list:
                 got = [s.value, *([ast.copy_location(ast.Name(s.target.id, ast.Load()), s.target)] if isinstance(s.target, ast.Name) else [s.target])]
             elif isinstance(s, (ast.Delete, ast.Global, ast.Nonlocal)):
                 got = []
+            elif isinstance(s, ast.AnnAssign):          # (nobody reads the type)
+                got = [s.value] if s.value is not None else []
             else:
                 got = [s]
             for e in got:
@@ -135,6 +146,10 @@ def early(scope, skip) -> list:
     return out
 
 
+def args_of(scope):
+    return getattr(scope, "args", None)
+
+
 def called(e) -> str | None:
     if isinstance(e, ast.Call):
         return e.func.id if isinstance(e.func, ast.Name) else e.func.attr if isinstance(e.func, ast.Attribute) else None
@@ -142,9 +157,13 @@ def called(e) -> str | None:
 
 
 class Scope:
-    def __init__(self, scope, ends):
+    def __init__(self, scope, ends, mine):
+        self.mine = mine                        # the functions of the file
         self.ends, self.out, self.told, self.loops, self.why, self.open = ends, [], set(), 0, {}, set()
-        self.free = {x for n in trees.walk(scope) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
+        self.free = {x for n in trees.walk(scope) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names} | {
+            n.target.id for n in trees.walk(scope) if isinstance(n, ast.NamedExpr)}
+        if not args_of(scope):                  # (a builtin has a value already)
+            self.free |= set(dir(builtins))
         st = {}
         args = getattr(scope, "args", None)
         for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if args else ():
@@ -152,7 +171,18 @@ class Scope:
                 st[a.arg] = YES
         self.block(scope.body, st)
 
-    # `st`: name -> YES or MAYBE; a name that is not in it says nothing. A block gives its end's `st`, None if it has none
+    def strange(self, e) -> bool:
+        """A call of something that is written elsewhere, and may not come back: usage()"""
+        if not isinstance(e, ast.Call):
+            return False
+        name = called(e)
+        if name is None or name in self.mine:
+            return False
+        if isinstance(e.func, ast.Name):
+            return not hasattr(builtins, name)
+        return not any(hasattr(t, name) for t in (list, dict, set, str, io.TextIOWrapper, collections.deque))
+
+    # `st`: name -> YES, MAYBE or FREE (nobody can say); a name that is not in it says nothing. A block gives its end's `st`, None if it has none
     def block(self, stmts, st):
         for s in stmts:
             st = self.stmt(s, st)
@@ -161,7 +191,7 @@ class Scope:
         return st
 
     def sure(self, st) -> dict:
-        return {k: v for k, v in st.items() if v == YES}
+        return {k: v for k, v in st.items() if v != MAYBE}
 
     def gives(self, target, st) -> None:
         for n in trees.walk(target):
@@ -209,12 +239,13 @@ class Scope:
             got = [w.get(k) for w in live]
             if all(g == YES for g in got):
                 out[k] = YES
-            elif before.get(k) == MAYBE:
-                if not any(g == YES for g in got):       # (another branch that gives a value: the two belong together)
-                    out[k] = MAYBE
-            elif before.get(k) is None and len(live) == len(ways) and (whole or not self.loops):
+            elif before.get(k) == MAYBE:        # (another branch that gives a value: the two belong together)
+                out[k] = FREE if YES in got else MAYBE
+            elif before.get(k) is None and FREE not in got and len(live) == len(ways) and (whole or not self.loops):
                 out[k] = MAYBE
                 self.why.setdefault(k, (node.lineno, what))
+            else:
+                out[k] = FREE
         return out
 
     def stmt(self, s, st):
@@ -239,11 +270,15 @@ class Scope:
             if s in self.open:
                 return self.block(s.body, self.sure(st)) or self.sure(st)
             ways = [self.block(b, self.sure(st)) for b in (s.body, s.orelse)]
+            for w, b in zip(ways, (s.body, s.orelse)):
+                if w is not None and b and isinstance(b[-1], ast.Expr) and self.strange(b[-1].value):
+                    for k in {k for x in ways if x for k in x}:
+                        w.setdefault(k, FREE)
             ways = [w if w is None else {**{k: v for k, v in st.items() if v == MAYBE and k not in w}, **w} for w in ways]
             return self.join(st, ways, s, "if", bool(last.orelse))
         elif isinstance(s, (ast.For, ast.AsyncFor, ast.While)):
             self.read(s.test if isinstance(s, ast.While) else s.iter, st)
-            kept, inner = dict(st), dict(st)
+            kept, inner = dict(st), dict(st) if isinstance(s, ast.While) and isinstance(s.test, ast.Constant) else self.sure(st)
             if not isinstance(s, ast.While):
                 self.gives(s.target, inner)
             changed = {n.id for b in s.body for n in trees.walk(b) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
@@ -257,6 +292,11 @@ class Scope:
             forever = isinstance(s, ast.While) and isinstance(s.test, ast.Constant) and s.test.value
             if forever and not any(isinstance(n, ast.Break) for b in s.body for n in trees.walk(b)):
                 return None
+            if not isinstance(s, ast.While):
+                changed |= {n.id for n in trees.walk(s.target) if isinstance(n, ast.Name)}
+            for k in changed:                   # the loop may have given it a value
+                if st.get(k) != MAYBE:
+                    kept.setdefault(k, FREE)
             return self.block(s.orelse, kept)
         elif isinstance(s, (ast.With, ast.AsyncWith)):
             for i in s.items:
@@ -299,7 +339,7 @@ class Scope:
                 return self.join(st, ways, s, "match")
             return self.sure(st)
         elif isinstance(s, ast.Assert):
-            return self.sure(st)
+            return None if isinstance(s.test, ast.Constant) and not s.test.value else self.sure(st)
         elif isinstance(s, ast.Delete):
             for t in s.targets:
                 if isinstance(t, ast.Name):

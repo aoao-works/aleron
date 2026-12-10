@@ -291,6 +291,7 @@ class Frame:
         self.cls = None
         self.me = None
         self.maybe: set = set()
+        self.node = None              # of a call: the function
         self.alone = False            # of a call: no function inside it can read its variables
 
 
@@ -418,6 +419,7 @@ TORCH = {"torch", "torch.nn", "torch.nn.functional", "torch.optim", "torch.utils
 
 class Walker:
     implicit = False
+    plain_texts = None                # see texts()
     torch = None                      # see pytensors.py
 
     def __init__(self, tree, files=()):
@@ -442,6 +444,9 @@ class Walker:
         self.seen: set = set()        # functions that were followed and reported on
         self.funcs: list = []
         self.classes: list = []
+        # what the program asks for before it uses it: hasattr(x, "name")
+        self.asked = {n.args[1].value for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in (
+            "hasattr", "getattr", "setattr") and len(n.args) > 1 and isinstance(n.args[1], ast.Constant)}
         self.stored = {n.attr for n in nodes if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
         self.dynamic = any(isinstance(n, ast.Name) and n.id in ("setattr", "exec", "eval", "globals", "locals", "vars", "__import__")
                            or isinstance(n, ast.Attribute) and n.attr == "__dict__"
@@ -529,7 +534,7 @@ class Walker:
             self.sure = kept
 
     def report(self, code, msg, node, fix=None) -> None:
-        if not self.can():
+        if not self.can() or any(msg.endswith(f"has no `{n}`") for n in self.asked):
             return
         key = (node.lineno, node.col_offset, code)
         if key not in self.told:
@@ -911,15 +916,33 @@ class Walker:
         self.ev(s.test)
         env = self.f.vars
         yes, no = self.narrow(s.test, True), self.narrow(s.test, False)
-        ends = []
+        one, two = [], []
+        kept = self.perhaps(s.test)
         with self.unsure():
             if truth(s.test) is not False:
-                ends += self.untaken(env, yes, s.body, self.way(env, s.body, lambda: self.f.vars.update(yes)))
+                one = self.way(env, s.body, lambda: self.f.vars.update({**kept, **yes}))
             if truth(s.test) is not True:
-                ends += self.untaken(env, no, s.orelse, self.way(env, s.orelse, lambda: self.f.vars.update(no)))
+                two = self.way(env, s.orelse, lambda: self.f.vars.update({**kept, **no}))
+        self.untaken(env, kept, s.body, one)
+        self.untaken(env, kept, s.orelse, two)
+        if one and two:                  # (if one way does not come back, nothing is known about a value that only it can take)
+            self.untaken(env, yes, s.body, one)
+            self.untaken(env, no, s.orelse, two)
+        ends = one + two
         if len(ends) < 2:
             self.sure = None
         self.settle(ends)
+
+    def perhaps(self, test) -> dict:
+        """Variables that are None so far, in a function that asks elsewhere whether they are: `test` may say it in other
+        words (has_x = x is not None)."""
+        if self.f.node is None:
+            return {}
+        none = [n for n, t in self.f.vars.items() if isinstance(t, P) and t.name == "None"]
+        if not none:
+            return {}
+        here = {n.id for n in trees.walk(test) if isinstance(n, ast.Name)}
+        return {n: ANY for n in none if n not in here and n in asked(self.f.node)}
 
     def untaken(self, env, narrowed, body, ends):
         """A way through the program that nothing has taken so far says nothing about a variable."""
@@ -1223,6 +1246,8 @@ class Walker:
             if isinstance(m, Mod):
                 if hasattr(m.mod, a.name):
                     t = wrap(getattr(m.mod, a.name))
+                elif self.trying:
+                    pass
                 elif importlib.util.find_spec(f"{m.mod.__name__}.{a.name}") is None if hasattr(m.mod, "__path__") else True:
                     self.report("E0101", f"module `{s.module}` has no `{a.name}`", s, near(a.name, dir(m.mod)))
             self.store(a.asname or a.name, t)
@@ -1613,10 +1638,11 @@ class Walker:
         self.ev(e.test)
         env = dict(self.f.vars)
         with self.unsure():
-            self.f.vars.update(self.narrow(e.test, True))
+            kept = self.perhaps(e.test)
+            self.f.vars.update({**kept, **self.narrow(e.test, True)})
             a = self.ev(e.body)
             self.f.vars = {**env, **{k: v for k, v in self.f.vars.items() if k not in env}}
-            self.f.vars.update(self.narrow(e.test, False))
+            self.f.vars.update({**kept, **self.narrow(e.test, False)})
             b = self.ev(e.orelse)
         self.f.vars = {**env, **{k: v for k, v in self.f.vars.items() if k not in env}}
         return self.join(a, b)
@@ -1671,7 +1697,7 @@ class Walker:
             return P("int", of=(s, v, k + r.val if sign == "+" else k - r.val))
         if l is ANY or r is ANY:
             x = r if l is ANY else l
-            if sign in ("-", "/", "//", "**") and self.plain_add and (
+            if sign in ("-", "/", "//", "**") and self.plain_add and not (sign == "/" and x is r and isinstance(x, P)) and (      # Path / "x"
                     isinstance(x, Seq) and x.kind == "list" or isinstance(x, Tup) or isinstance(x, P) and x.name == "str"):
                 return self.wrong(Wrong("E0201", f"`{sign}` is not defined for {show(x)}"), e)
             if sign == "+" and self.plain_add:
@@ -1714,6 +1740,8 @@ class Walker:
             if all(isinstance(x, (Inst, P, Seq, Map, Tup)) for x in (a, b)):
                 raise no()
             return ANY
+        if sign == "*" and isinstance(a, Tup) and isinstance(b, P) and b.name == "int":
+            return Tup(a.items * b.val) if isinstance(b.val, int) and 0 < b.val < 9 else ANY
         if sign == "%" and isinstance(a, P) and a.name == "str":
             if a.val is not ... and not LONG.search(a.val):
                 try:
@@ -1818,6 +1846,14 @@ class Walker:
                         raise Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}") from None
             except TypeError:
                 raise Wrong("E0201", f"`{sign}` is not defined for {show(a)} and {show(b)}") from None
+        elif isinstance(op, (ast.Eq, ast.NotEq)):
+            def sort(x):
+                if isinstance(x, P):
+                    return "number" if x.name in ("int", "float", "bool", "complex") else x.name
+                return x.kind if isinstance(x, (Seq, Map)) and x.kind in ("list", "dict", "set", "deque") else "?"
+            x, y = sort(a), sort(b)
+            if x != y and not {"?", "None"} & {x, y} and not (isinstance(a, Map) and isinstance(b, Map)):
+                raise Wrong("E0201", f"{article(a)} is never equal to {article(b)}")
         elif isinstance(op, (ast.In, ast.NotIn)):
             if isinstance(b, P):
                 if b.name not in ("str", "bytes"):
@@ -2010,6 +2046,8 @@ class Walker:
             return self.torch.attr(t, name, node)
         if isinstance(t, (P, Seq, Map, Tup)):
             py = type(SAMPLES[t.name]) if isinstance(t, P) else tuple if isinstance(t, Tup) else PY[t.kind]
+            if py is range and name in ("start", "stop", "step"):
+                return INT
             if not hasattr(py, name) and not (isinstance(t, Seq) and t.kind == "iter" and hasattr(GENERATOR, name)):
                 raise Wrong("E0101", f"{article(t)} has no `{name}`", near(name, dir(py)))
             return Bound(t, name)
@@ -2033,6 +2071,8 @@ class Walker:
                 if t.mod is sys and name == "argv":
                     return Seq("list", STR)
                 if t.mod is sys and name in ("stdout", "stderr", "stdin"):
+                    if name in self.stored:
+                        return ANY
                     import io
                     return XI(io.TextIOWrapper)
                 return wrap(getattr(t.mod, name))
@@ -2057,7 +2097,13 @@ class Walker:
             if t.cls in XSAMPLE:
                 v = getattr(XSAMPLE[t.cls], name)
                 if not callable(v):
-                    return self.type_of(v, node)
+                    got = self.type_of(v, node)
+                    if isinstance(got, Tup):            # (as many items as the sample has)
+                        kind = None
+                        for x in got.items:
+                            kind = self.join(kind, x)
+                        return self.make(node, Seq, "tuple", kind)
+                    return ANY if isinstance(v, (list, tuple)) and not v else got
             return Bound(t, name) if t.cls in CHECKED and callable(getattr(t.cls, name, None)) else ANY
         if isinstance(t, Sup):
             for c in t.cls.mro()[1:]:
@@ -2278,6 +2324,7 @@ class Walker:
         if id(node) not in self.locals_of:
             self.locals_of[id(node)] = self.names_in(node) if not isinstance(node, ast.Lambda) else frozenset()
         fr = Frame(f.scope, "function", self.locals_of[id(node)] | set(env))
+        fr.node = node
         fr.vars, fr.all = dict(env), dict(env)
         fr.alone = not has_inner(node)
         fr.cls = f.cls
@@ -2391,6 +2438,10 @@ class Walker:
             got = {"sub": STR, "match": self.maybe_match(), "search": self.maybe_match(), "fullmatch": self.maybe_match()}.get(name)
             return got or (self.make(e, Seq, "iter", XI(re.Match)) if name == "finditer" else ANY)
         if isinstance(t, XI) and t.cls is re.Match:
+            if name == "group" and len(args) < 2 and self.texts():
+                return STR               # (or None: then nobody knows)
+            if name == "groups" and not args and self.texts():
+                return self.make(e, Seq, "tuple", STR)
             return INT if name in ("start", "end") else ANY
         if isinstance(t, XI) and t.cls in XSAMPLE:
             if isinstance(XSAMPLE[t.cls], XSAMPLE_PATH):
@@ -2400,6 +2451,13 @@ class Walker:
         for x in args:
             self.escape(x)
         return ANY
+
+    def texts(self) -> bool:
+        """Is every text of the program a str, and no group of a pattern one that may be missing?"""
+        if self.plain_texts is None:
+            self.plain_texts = not any(isinstance(n, ast.Constant) and (isinstance(n.value, bytes) or isinstance(n.value, str) and (
+                ")?" in n.value or ")*" in n.value or "){0" in n.value or ")|" in n.value or "|(" in n.value)) for n in trees.walk(self.tree))
+        return self.plain_texts
 
     def maybe_match(self):
         return Un((NONE, XI(re.Match)))
@@ -2599,6 +2657,10 @@ class Walker:
                 raise Wrong("E0301", f"`{name}(...)`: {ex}") from None
             except Exception:
                 pass
+        if getattr(obj, "__module__", "") == "datetime" and name in ("date", "datetime", "time"):
+            for t in args:
+                if t is not ANY and all(isinstance(x, P) and x.name in ("str", "float", "None") for x in members(t)):
+                    raise Wrong("E0201", f"`{name}(...)` takes whole numbers, got {show(t)}", "int(x)")
         try:
             if not fits(obj, args, kw):
                 signature(obj).bind(*args, **kw)
@@ -3150,6 +3212,20 @@ def signature(obj):
     if isinstance(s, ValueError):
         raise s
     return s
+
+
+@functools.cache
+def asked(node) -> frozenset:
+    """The variables that a function tests: whether they are None, or anything at all."""
+    out = set()
+    for n in trees.walk(node):
+        for x in ([n.left] if isinstance(n, ast.Compare) and any(isinstance(c, ast.Constant) and c.value is None for c in n.comparators)
+                  else [n.test] if isinstance(n, (ast.If, ast.IfExp, ast.While, ast.Assert)) else n.values if isinstance(n, ast.BoolOp)
+                  else [n.operand] if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) else n.args if isinstance(n, ast.Call) and
+                  isinstance(n.func, ast.Name) and n.func.id in ("bool", "isinstance", "all", "any") else ()):
+            if isinstance(x, ast.Name):
+                out.add(x.id)
+    return frozenset(out)
 
 
 @functools.cache
