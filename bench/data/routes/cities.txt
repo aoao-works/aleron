@@ -1,0 +1,13 @@
+Oslo 798 265
+Bern 8 302
+Cork 315 680
+Dax 442 490
+Evora 307 227
+Faro 537 15
+Gent 417 693
+Hull 106 90
+Ivry 467 317
+Jena 328 185
+Kiel 568 700
+Lund 792 412
+Metz 558 534

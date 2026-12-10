@@ -1,0 +1,62 @@
+name,id,shelf,stock,price,maker
+Pen,21,s0,2,5.71,Brio
+Box,19,s5,21,2.89,Acme
+Ink,54,s5,25,1.75,Acme
+New,7001,s0,1,1,
+Pen,18,s4,33,4.33,Brio
+Box,26,s5,34,5.76,Acme
+Pen,55,s6,8,3.07,Brio
+"The ""best"" bag",117,s5,21,2.63,
+Pen,52,s3,28,1.66,Acme
+Box,73,s3,,6.6,Brio
+Pen,58,s2,7,3.76,
+"Cup, large",51,s2,36,1.6,Brio
+Box,75,s5,50,6.12,Brio
+"The ""best"" bag",15,s1,18,1.09,Brio
+Box,84,s0,6,2.38,Acme
+New,141,s0,1,1,
+"The ""best"" bag",16,s2,30,2.5,"Cora, Inc."
+Pen,68,s5,25,6.64,
+Ink,89,s5,11,5.88,
+Ink,123,s4,22,1.92,Acme
+Ink,90,s6,37,8.27,Acme
+Ink,60,s4,52,n/a,Acme
+Box,59,s3,36,8.14,Brio
+Box,86,s2,17,n/a,
+Box,104,s6, 45,1.64,
+Box,74,s4,46,8.33,Brio
+"Cup, large",109,s4,19,3.43,
+Ink,99,s1,47,5.79,
+"Cup, large",8,s1, 24,n/a,Brio
+"The ""best"" bag",34,s6,,4.58,
+Box,101,s3,32,5.89,Brio
+"Cup, large",31,s3,15,2.76,
+Ink,113,s1,32,8.29,
+"The ""best"" bag",64,s1,012,6.63,
+Box,12,s5,35,2.55,Acme
+"The ""best"" bag",10,s3,45,5.39,
+"Cup, large",119,s0,42,6.52,Acme
+Pen,47,s5,17,1.300,
+"Cup, large",1,s1,23,2.1,
+Box,127,s1,5,n/a,Acme
+"The ""best"" bag",105,s0,23,2.2,Brio
+Pen,53,s4,24,2.670,Brio
+New,150,s0,1,1,
+Box,114,s2,,n/a,Brio
+"The ""best"" bag",30,s2,39,8.75,Acme
+"The ""best"" bag",37,s2,30,8.71,Brio
+Pen,121,s2,18,6.35,Brio
+"The ""best"" bag",111,s6,41,6.47,
+"The ""best"" bag",81,s4,38,8.97,Brio
+"The ""best"" bag",83,s6,16,7.93,Brio
+Box,98,s0,4,n/a,
+Box,4,s4,0,2.850,Acme
+Ink,91,s0,048,n/a,
+"The ""best"" bag",133,s0,2,7.86,Brio
+Ink,132,s6,9,5.28,Acme
+Ink,36,s1,13,8.3,Brio
+Pen,25,s4,30,4.04,Brio
+"Cup, large",137,s4,2,4.69,
+"The ""best"" bag",115,s3,040,4.87,Brio
+"Cup, large",50,s1,4,5.45,Acme
+Pen,14,s0,15,n/a,Brio

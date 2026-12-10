@@ -31,7 +31,8 @@ TASKS = ["mlp", "regression", "cnn", "textcls", "api", "edit", "attn", "ae", "re
          "dropout", "tabular_inj", "reviews_inj", "holdout_inj"]
 GENERAL = {"logs", "ledger", "deps", "maze", "spans", "grades",
            "stock", "vote", "calc", "life", "queue", "wrap",
-           "sheet", "poker", "changes", "trains"}   # no ML: the output of bench/reference/general/<task>.py
+           "sheet", "poker", "changes", "trains",
+           "invoice", "weblog", "cache", "markdown", "sudoku", "routes", "interp", "schema", "diffcsv", "agenda"}   # no ML: the output of bench/reference/general/<task>.py
 TASKS += sorted(GENERAL)
 DATA_TASKS = GENERAL | {"tabular", "digits", "seqcls", "full", "fusion", "vit", "semi", "holdout", "fusion_mf", "reviews", "tune",
               "dropout", "tabular_inj", "reviews_inj", "holdout_inj"}

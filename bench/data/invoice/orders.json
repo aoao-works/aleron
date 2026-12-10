@@ -1,0 +1,793 @@
+[
+ {
+  "id": "A1",
+  "customer": "Bob",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 1,
+    "price": "24.90"
+   },
+   {
+    "sku": "pen",
+    "qty": 5,
+    "price": "6.53"
+   }
+  ]
+ },
+ {
+  "id": "A2",
+  "customer": "Bob",
+  "country": "LU",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 5,
+    "price": "12.08"
+   },
+   {
+    "sku": "cup",
+    "qty": 6,
+    "price": "13.62"
+   },
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "3.71"
+   }
+  ]
+ },
+ {
+  "id": "A3",
+  "customer": "Eve",
+  "country": "FR",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 1,
+    "price": "19.32"
+   }
+  ]
+ },
+ {
+  "id": "A4",
+  "customer": "Eve",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 1,
+    "price": "40.00"
+   }
+  ],
+  "coupon": "FIVER"
+ },
+ {
+  "id": "A5",
+  "customer": "Dan",
+  "country": "DE",
+  "coupon": "OLD5",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 6,
+    "price": "12.40"
+   },
+   {
+    "sku": "bag",
+    "qty": 4,
+    "price": "6.76"
+   },
+   {
+    "sku": "ink",
+    "qty": 5,
+    "price": "16.30"
+   }
+  ]
+ },
+ {
+  "id": "A6",
+  "customer": "Bob",
+  "country": "LU",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "0.50"
+   }
+  ]
+ },
+ {
+  "id": "A7",
+  "customer": "Eve",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 6,
+    "price": "8.03"
+   },
+   {
+    "sku": "ink",
+    "qty": 5,
+    "price": "6.11"
+   },
+   {
+    "sku": "pen",
+    "qty": 6,
+    "price": "3.09"
+   },
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "11.86"
+   }
+  ]
+ },
+ {
+  "id": "A8",
+  "customer": "Dan",
+  "country": "FR",
+  "coupon": "FIVER",
+  "lines": []
+ },
+ {
+  "id": "A9",
+  "customer": "Cleo",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "23.08"
+   },
+   {
+    "sku": "pen",
+    "qty": 2,
+    "price": "16.65"
+   },
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "5.42"
+   },
+   {
+    "sku": "pen",
+    "qty": 3,
+    "price": "14.23"
+   }
+  ]
+ },
+ {
+  "id": "A10",
+  "customer": "Ann",
+  "country": "FR",
+  "coupon": "THIRD",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 3,
+    "price": "22.64"
+   },
+   {
+    "sku": "bag",
+    "qty": 5,
+    "price": "12.81"
+   },
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "5.62"
+   },
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "6.48"
+   }
+  ]
+ },
+ {
+  "id": "A11",
+  "customer": "Cleo",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "12.19"
+   },
+   {
+    "sku": "pen",
+    "qty": 6,
+    "price": "20.78"
+   },
+   {
+    "sku": "cup",
+    "qty": 1,
+    "price": "22.56"
+   }
+  ]
+ },
+ {
+  "id": "A12",
+  "customer": "Dan",
+  "country": "DE",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 4,
+    "price": "15.21"
+   },
+   {
+    "sku": "bag",
+    "qty": 3,
+    "price": "4.01"
+   }
+  ]
+ },
+ {
+  "id": "A13",
+  "customer": "Ann",
+  "country": "US",
+  "coupon": "THIRD",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": -1,
+    "price": "0.34"
+   }
+  ]
+ },
+ {
+  "id": "A14",
+  "customer": "Dan",
+  "country": "FR",
+  "coupon": null,
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 4,
+    "price": "6.44"
+   },
+   {
+    "sku": "pen",
+    "qty": 3,
+    "price": "23.09"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "1.44"
+   },
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "20.13"
+   }
+  ]
+ },
+ {
+  "id": "A15",
+  "customer": "Eve",
+  "country": "FR",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 5,
+    "price": "16.80"
+   },
+   {
+    "sku": "ink",
+    "qty": 2,
+    "price": "5.48"
+   },
+   {
+    "sku": "bag",
+    "qty": 1,
+    "price": "7.44"
+   }
+  ]
+ },
+ {
+  "id": "A16",
+  "customer": "Dan",
+  "country": "FR",
+  "coupon": "THIRD",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 3,
+    "price": "23.69"
+   }
+  ]
+ },
+ {
+  "id": "A17",
+  "customer": "Bob",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 3,
+    "price": "17.25"
+   },
+   {
+    "sku": "pen",
+    "qty": 3,
+    "price": "0.91"
+   }
+  ]
+ },
+ {
+  "id": "A18",
+  "customer": "Ann",
+  "country": "FR",
+  "coupon": "SAVE10",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 4,
+    "price": "19.90"
+   },
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "12.84"
+   }
+  ]
+ },
+ {
+  "id": "A19",
+  "customer": "Dan",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 3,
+    "price": "3.02"
+   },
+   {
+    "sku": "bag",
+    "qty": 1,
+    "price": "17.54"
+   },
+   {
+    "sku": "ink",
+    "qty": 1,
+    "price": "24.52"
+   }
+  ]
+ },
+ {
+  "id": "A20",
+  "customer": "Eve",
+  "country": "US",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 4,
+    "price": "3.00"
+   },
+   {
+    "sku": "cup",
+    "qty": 1,
+    "price": "4.54"
+   },
+   {
+    "sku": "cup",
+    "qty": 2,
+    "price": "24.25"
+   },
+   {
+    "sku": "ink",
+    "qty": 6,
+    "price": "17.93"
+   }
+  ]
+ },
+ {
+  "id": "A21",
+  "customer": "Ann",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "8.67"
+   },
+   {
+    "sku": "cup",
+    "qty": 5,
+    "price": "12.70"
+   },
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "6.93"
+   },
+   {
+    "sku": "ink",
+    "qty": 1,
+    "price": "5.59"
+   }
+  ]
+ },
+ {
+  "id": "A22",
+  "customer": "Cleo",
+  "country": "DE",
+  "coupon": "SAVE10",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "16.95"
+   }
+  ]
+ },
+ {
+  "id": "A23",
+  "customer": "Cleo",
+  "country": "FR",
+  "lines": []
+ },
+ {
+  "id": "A24",
+  "customer": "Bob",
+  "country": "US",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 1,
+    "price": "22.04"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "7.25"
+   },
+   {
+    "sku": "pen",
+    "qty": 2,
+    "price": "15.07"
+   }
+  ]
+ },
+ {
+  "id": "A25",
+  "customer": "Eve",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 5,
+    "price": "6.81"
+   },
+   {
+    "sku": "cup",
+    "qty": 3,
+    "price": "11.98"
+   }
+  ]
+ },
+ {
+  "id": "A26",
+  "customer": "Cleo",
+  "country": "FR",
+  "coupon": "THIRD",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "24.09"
+   },
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "11.40"
+   },
+   {
+    "sku": "cup",
+    "qty": 3,
+    "price": "16.92"
+   }
+  ]
+ },
+ {
+  "id": "A27",
+  "customer": "Eve",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 5,
+    "price": "23.94"
+   }
+  ]
+ },
+ {
+  "id": "A28",
+  "customer": "Bob",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 4,
+    "price": "12.35"
+   },
+   {
+    "sku": "bag",
+    "qty": 2,
+    "price": "24.66"
+   },
+   {
+    "sku": "ink",
+    "qty": 2,
+    "price": "12.30"
+   }
+  ]
+ },
+ {
+  "id": "A29",
+  "customer": "Cleo",
+  "country": "US",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 3,
+    "price": "12.32"
+   },
+   {
+    "sku": "ink",
+    "qty": 2,
+    "price": "4.14"
+   },
+   {
+    "sku": "pen",
+    "qty": 2,
+    "price": "17.64"
+   },
+   {
+    "sku": "cup",
+    "qty": 4,
+    "price": "20.35"
+   }
+  ]
+ },
+ {
+  "id": "A30",
+  "customer": "Bob",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 5,
+    "price": "4.03"
+   },
+   {
+    "sku": "bag",
+    "qty": 6,
+    "price": "23.74"
+   },
+   {
+    "sku": "cup",
+    "qty": 1,
+    "price": "4.35"
+   }
+  ]
+ },
+ {
+  "id": "A31",
+  "customer": "Eve",
+  "country": "US",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 4,
+    "price": "11.03"
+   },
+   {
+    "sku": "pen",
+    "qty": 5,
+    "price": "5.88"
+   },
+   {
+    "sku": "ink",
+    "qty": 0,
+    "price": "5.89"
+   }
+  ]
+ },
+ {
+  "id": "A32",
+  "customer": "Bob",
+  "country": "FR",
+  "coupon": null,
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 4,
+    "price": "18.98"
+   },
+   {
+    "sku": "ink",
+    "qty": 6,
+    "price": "3.67"
+   },
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "5.52"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "24.98"
+   }
+  ]
+ },
+ {
+  "id": "A33",
+  "customer": "Dan",
+  "country": "US",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 6,
+    "price": "10.96"
+   }
+  ]
+ },
+ {
+  "id": "A34",
+  "customer": "Cleo",
+  "country": "LU",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 1,
+    "price": "14.12"
+   },
+   {
+    "sku": "cup",
+    "qty": 5,
+    "price": "18.33"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "6.06"
+   }
+  ]
+ },
+ {
+  "id": "A35",
+  "customer": "Bob",
+  "country": "DE",
+  "lines": [
+   {
+    "sku": "pen",
+    "qty": 6,
+    "price": "6.07"
+   }
+  ]
+ },
+ {
+  "id": "A36",
+  "customer": "Bob",
+  "country": "FR",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 1,
+    "price": "2.03"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "4.86"
+   },
+   {
+    "sku": "pen",
+    "qty": 5,
+    "price": "19.22"
+   }
+  ]
+ },
+ {
+  "id": "A37",
+  "customer": "Bob",
+  "country": "US",
+  "lines": [
+   {
+    "sku": "cup",
+    "qty": 2,
+    "price": "19.63"
+   },
+   {
+    "sku": "cup",
+    "qty": 2,
+    "price": "7.89"
+   }
+  ]
+ },
+ {
+  "id": "A38",
+  "customer": "Eve",
+  "country": "LU",
+  "lines": [
+   {
+    "sku": "bag",
+    "qty": 3,
+    "price": "13.29"
+   },
+   {
+    "sku": "pen",
+    "qty": 6,
+    "price": "5.18"
+   },
+   {
+    "sku": "cup",
+    "qty": 6,
+    "price": "13.93"
+   },
+   {
+    "sku": "pen",
+    "qty": 1,
+    "price": "20.37"
+   }
+  ]
+ },
+ {
+  "id": "A39",
+  "customer": "Bob",
+  "country": "LU",
+  "coupon": null,
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 6,
+    "price": "17.94"
+   },
+   {
+    "sku": "ink",
+    "qty": 1,
+    "price": "8.62"
+   },
+   {
+    "sku": "cup",
+    "qty": 5,
+    "price": "24.73"
+   }
+  ]
+ },
+ {
+  "id": "A40",
+  "customer": "Cleo",
+  "country": "LU",
+  "coupon": "FIVER",
+  "lines": [
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "13.17"
+   },
+   {
+    "sku": "cup",
+    "qty": 4,
+    "price": "19.90"
+   },
+   {
+    "sku": "ink",
+    "qty": 3,
+    "price": "11.36"
+   }
+  ]
+ }
+]

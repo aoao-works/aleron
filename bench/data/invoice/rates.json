@@ -1,0 +1,19 @@
+{
+ "vat": {
+  "FR": 20,
+  "DE": 19,
+  "LU": 17
+ },
+ "coupons": {
+  "SAVE10": {
+   "percent": 10
+  },
+  "THIRD": {
+   "percent": 33
+  },
+  "FIVER": {
+   "amount": "5.00",
+   "min": "40.00"
+  }
+ }
+}
