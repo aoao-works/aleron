@@ -319,6 +319,9 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0606 | the test score uses the model as trained last, after a loop that selected a best epoch |
 | W0607 | (`from-python`) Dropout or BatchNorm, but `.eval()` is never called |
 | W0608 | (`from-python`) `.eval()` inside the training loop and `.train()` never called |
+| W0609 | The label column of a table is also one of the input columns |
+| W0610 | A layer that adds nothing: Linear after Linear, or a ReLU on the scores cross_entropy gets |
+| W0611 | Standardizing that adds the mean: `(x + mean) / std` |
 | E0604 | predictions and targets in different row orders (only one side shuffled) |
 | E0605 | `step(opt, loss)` where the loss does not use the model `opt` was created from |
 | E0701 | (`from-python`) runs code from text or files: `eval`, `exec`, `__import__`, `importlib`, pickle-family loads, `torch.load(weights_only=False)`, `np.load(allow_pickle=True)`, unsafe `yaml.load`, `trust_remote_code=True` |

@@ -177,9 +177,9 @@ def cmd_from_python(a) -> int:
     warnings = len(r.diags) + len(own) - errors
     if errors or warnings:
         print(f"{errors} error(s), {warnings} warning(s)")
-        if not errors and any(d.code.startswith("W06") for d in r.diags + own):
+        if not errors and any(d.code.startswith("W06") and d.code != "W0610" for d in r.diags + own):
             print("not ok: the W06xx warning above means the reported result cannot be trusted "
-                  "(the program runs, but it measures or selects on the wrong rows or in the wrong mode); apply its fix")
+                  "(the program runs, but it learns, measures or selects on the wrong numbers or in the wrong mode); apply its fix")
         elif not errors:
             print("not ok yet: fix the warnings, or make sure each is intended")
     else:

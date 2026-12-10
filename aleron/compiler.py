@@ -83,11 +83,25 @@ def place(diags: list[Diag]) -> list[Diag]:
 
 def analyze(src: str, path: str | None = None) -> Result:
     try:
-        return examine(src, path)
+        return learning(src, examine(src, path))
     except Exception:                        # a fault of the checker: a Python program is checked and run as Python
         if os.environ.get("ALERON_STRICT") or (r := as_python(src, path)) is None:
             raise
         return r
+
+
+def learning(src: str, r: Result) -> Result:
+    """The mistakes of machine learning that leave a program running (mllint.py)."""
+    if ("nn." in src or "cross_entropy" in src or "torch" in src or ".std(" in src) and len(diagnostics.FILES) <= 1:
+        import ast
+        from . import mllint
+        try:
+            tree = ast.parse(src)
+        except (SyntaxError, ValueError):
+            return r
+        told = {d.line for d in r.diags}
+        r.diags += [d for d in mllint.check(tree) if d.line not in told]
+    return r
 
 
 def as_python(src: str, path: str | None) -> Result | None:

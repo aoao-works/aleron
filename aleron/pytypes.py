@@ -371,6 +371,10 @@ def find(tree, files=(), implicit=False) -> list:
     return sorted(w.out, key=lambda d: (d.line, d.col))
 
 
+# the parts of PyTorch whose names are the same everywhere
+TORCH = {"torch", "torch.nn", "torch.nn.functional", "torch.optim", "torch.utils.data", "torch.optim.lr_scheduler", "aleron.torchlib"}
+
+
 class Walker:
     implicit = False
     torch = None                      # see pytensors.py
@@ -603,7 +607,7 @@ class Walker:
         if hasattr(t, "sig"):
             return ("torch", t.sig())
         if isinstance(t, (Ext, XI)):
-            return (type(t).__name__, id(getattr(t, "obj", None) or getattr(t, "cls", None)))
+            return (type(t).__name__, id(t.obj if isinstance(t, Ext) else t.cls))
         return id(t)
 
     def type_of(self, v, node=None):
@@ -1136,7 +1140,7 @@ class Walker:
         top = name.split(".")[0]
         if top in self.files:
             return ANY
-        if self.torch is not None and (top == "torch" or name == "aleron.torchlib"):
+        if self.torch is not None and name in TORCH:
             try:
                 return Mod(importlib.import_module(name))
             except Exception:
@@ -1918,7 +1922,7 @@ class Walker:
                 if t.mod is sys and name == "argv":
                     return Seq("list", STR)
                 return wrap(getattr(t.mod, name))
-            if hasattr(t.mod, "__path__") and (not t.mod.__name__.startswith("torch") or
+            if hasattr(t.mod, "__path__") and (t.mod.__name__ not in TORCH or name.startswith("_") or
                                                importlib.util.find_spec(f"{t.mod.__name__}.{name}") is not None):
                 return ANY
             if t.mod.__name__ in SYSTEM and (SOME.match(name) or not near(name, dir(t.mod), 0.85)):
@@ -2428,8 +2432,8 @@ class Walker:
             raise Wrong("E0201", f"{show(t)} cannot be put in order")
         if all(isinstance(m, Map) for m in members(t)):
             raise Wrong("E0201", "dicts cannot be put in order", "key=lambda d: d[...]")
-        if all(isinstance(m, Inst) and not m.cls.vague() and not m.cls.enum and m.cls.fields is None and m.cls.find("__lt__") is None
-               and m.cls.find("__gt__") is None for m in members(t)):
+        if all(isinstance(m, Inst) and not m.cls.vague() and not m.cls.enum and m.cls.fields is None and not any(
+                m.cls.find(f"__{x}__") for x in ("lt", "gt", "le", "ge")) for m in members(t)):
             raise Wrong("E0201", f"objects of {members(t)[0].cls.name} cannot be put in order", "key=lambda x: x....")
 
     # ---- functions of Python's own
@@ -2986,7 +2990,7 @@ def article(t) -> str:
 
 def wrap(v):
     if inspect.ismodule(v):
-        return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names or v.__name__.split(".")[0] == "torch" else ANY
+        return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names or v.__name__ in TORCH else ANY
     if type(v).__module__ == "torch" and type(v).__name__ == "dtype":
         from .pytensors import TO
         return TO(type(v), v)

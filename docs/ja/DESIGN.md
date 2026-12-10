@@ -260,6 +260,9 @@ AI モデルは Python を Aleron よりはるかに多く読んでいます。�
 | W0606 | 最良のエポックを選んだループの後で、テストデータの評価に「最後まで学習したモデル」を使っている（選んだモデルではない）。警告 |
 | W0607 | （`aleron from-python` のみ）Dropout・BatchNorm があるのに `.eval()` を一度も呼んでいない。評価が学習モードのまま行われる。警告 |
 | W0608 | （`aleron from-python` のみ）学習ループの中で `.eval()` を呼び、`.train()` を一度も呼んでいない。2 エポック目から Dropout なしで学習する。警告 |
+| W0609 | 正解ラベルの列が入力の列にも含まれている |
+| W0610 | 何も足さない層：Linear の直後の Linear、cross_entropy に渡すスコアの最後の ReLU |
+| W0611 | 標準化で平均を足している：`(x + mean) / std` |
 | E0604 | 予測と正解の行の順番が違う（片方だけ `take(x, p)` でシャッフルした） |
 | E0701 | （`aleron from-python`）文字列やファイルからコードを実行する：`eval`・`exec`・`__import__`・`importlib`、pickle 系の読み込み、`torch.load(weights_only=False)`、`np.load(allow_pickle=True)`、安全でない `yaml.load`、`trust_remote_code=True` |
 | E0702 | （`aleron from-python`）プロセスを起動する・ネイティブコードを呼ぶ：`subprocess`、`os.system` など、`ctypes` |
