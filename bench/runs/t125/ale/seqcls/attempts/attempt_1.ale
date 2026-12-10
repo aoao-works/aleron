@@ -1,0 +1,20 @@
+torch.manual_seed(0)
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+Xtr = tr[:, :16].long()
+ytr = tr[:, 16].long()
+Xte = te[:, :16].long()
+yte = te[:, 16].long()
+emb = nn.Embedding(40, 16)
+head = nn.Linear(16, 3)
+params = list(emb.parameters()) + list(head.parameters())
+opt = torch.optim.Adam(params, lr=0.02)
+
+def logits(x):
+    return head(emb(x).mean(dim=1))
+
+for epoch in range(20):
+    for xb, yb in batches(Xtr, ytr, size=50):
+        loss = step(opt, F.cross_entropy(logits(xb), yb))
+test_acc = accuracy(logits(Xte), yte)
+print(f"test_acc={test_acc}")

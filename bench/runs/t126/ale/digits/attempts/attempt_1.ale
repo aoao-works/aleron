@@ -1,0 +1,18 @@
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+xtr = tr[:, :64].reshape(-1, 1, 8, 8)
+ytr = tr[:, 64].long()
+xte = te[:, :64].reshape(-1, 1, 8, 8)
+yte = te[:, 64].long()
+
+model = nn.Sequential(
+    nn.Conv2d(1, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Flatten(), nn.Linear(64, 4),
+)
+opt = torch.optim.Adam(model.parameters(), lr=0.01)
+for epoch in range(15):
+    for xb, yb in batches(xtr, ytr, size=64):
+        loss = step(opt, F.cross_entropy(model(xb), yb))
+test_acc = accuracy(model(xte), yte)
+print(f"test_acc={test_acc}")

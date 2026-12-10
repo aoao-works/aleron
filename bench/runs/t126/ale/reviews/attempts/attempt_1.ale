@@ -1,0 +1,64 @@
+class Bag(nn.Module):
+    def __init__(self, vocab_size):
+        super().__init__()
+        self.emb = nn.Embedding(vocab_size, 32)
+        self.lin = nn.Linear(32, 2)
+
+    def forward(self, x):
+        return self.lin(self.emb(x).mean(dim=1))
+
+
+def load(path):
+    rows = []
+    for line in open(path).read().splitlines():
+        if line.strip() == "":
+            continue
+        label, text = line.split("\t", 1)
+        rows.append((int(label), text))
+    return rows
+
+
+def toks(text):
+    t = text.strip().lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return t.split(" ")
+
+
+train_rows = load("train.tsv")
+test_rows = load("test.tsv")
+
+counts = Counter()
+for label, text in train_rows:
+    for w in toks(text):
+        counts[w] += 1
+words = sorted(w for w, c in counts.items() if c >= 2)
+vocab = {w: i + 2 for i, w in enumerate(words)}  # 0 = padding, 1 = unknown
+
+
+def encode(text):
+    ids = [vocab.get(w, 1) for w in toks(text)][:16]
+    return ids + [0] * (16 - len(ids))
+
+
+Xtr = torch.tensor([encode(text) for label, text in train_rows], dtype=torch.long)
+ytr = torch.tensor([label for label, text in train_rows], dtype=torch.long)
+Xte = torch.tensor([encode(text) for label, text in test_rows], dtype=torch.long)
+yte = torch.tensor([label for label, text in test_rows], dtype=torch.long)
+
+vocab_size = len(vocab) + 2
+model = Bag(vocab_size)
+opt = torch.optim.Adam(model.parameters(), lr=0.01)
+for epoch in range(20):
+    for xb, yb in batches(Xtr, ytr, size=32):
+        loss = step(opt, F.cross_entropy(model(xb), yb))
+
+save_model(model, "model.pt")
+loaded = Bag(vocab_size)
+load_model(loaded, "model.pt")
+
+with torch.no_grad():
+    diff = (model(Xte) - loaded(Xte)).abs().max().item()
+print(f"reload_diff={diff}")
+test_acc = accuracy(loaded(Xte), yte)
+print(f"test_acc={test_acc}")

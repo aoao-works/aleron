@@ -1,0 +1,19 @@
+def make_net():
+    return nn.ModuleList([nn.Embedding(50, 16), nn.LayerNorm(16), nn.Linear(16, 3)])
+
+def forward(net, x):
+    h = net[1](net[0](x))
+    h = h.mean(dim=1)
+    return net[2](h)
+
+torch.manual_seed(1)
+teacher = make_net()
+torch.manual_seed(2)
+student = make_net()
+X = torch.randint(0, 50, (256, 12))
+y = forward(teacher, X).argmax(dim=1)
+opt = torch.optim.Adam(student.parameters(), lr=0.02)
+for i in range(300):
+    loss = step(opt, F.cross_entropy(forward(student, X), y))
+acc = accuracy(forward(student, X), y)
+print(f"acc={acc}")

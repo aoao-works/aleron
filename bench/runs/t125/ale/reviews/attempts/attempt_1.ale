@@ -1,0 +1,54 @@
+torch.manual_seed(0)
+
+def parse(path):
+    with open(path) as f:
+        lines = f.read().splitlines()
+    rows = []
+    for line in lines:
+        line = line.strip()
+        if line == "":
+            continue
+        parts = line.split("\t", 1)
+        text = parts[1].lower()
+        if text.endswith("!"):
+            text = text[:-1]
+        rows.append((int(parts[0]), text.split(" ")))
+    return rows
+
+train_rows = parse("train.tsv")
+test_rows = parse("test.tsv")
+counts = Counter(w for _, toks in train_rows for w in toks)
+words = [w for w in counts if counts[w] >= 2]
+vocab = {w: i + 2 for i, w in enumerate(words)}
+V = len(words) + 2
+
+def encode(toks):
+    ids = [vocab.get(w, 1) for w in toks[:16]]
+    ids = ids + [0] * (16 - len(ids))
+    return ids
+
+Ytr = torch.tensor([lab for lab, _ in train_rows]).long()
+Xtr = torch.tensor([encode(toks) for _, toks in train_rows]).long()
+Yte = torch.tensor([lab for lab, _ in test_rows]).long()
+Xte = torch.tensor([encode(toks) for _, toks in test_rows]).long()
+
+def make_net():
+    return nn.ModuleList([nn.Embedding(V, 32), nn.Linear(32, 2)])
+
+def logits(m, x):
+    return m[1](m[0](x).mean(dim=1))
+
+net = make_net()
+opt = torch.optim.Adam(net.parameters(), lr=0.01)
+for epoch in range(20):
+    for xb, yb in batches(Xtr, Ytr, size=32):
+        loss = step(opt, F.cross_entropy(logits(net, xb), yb))
+
+save_model(net, "model.pt")
+loaded = make_net()
+load_model(loaded, "model.pt")
+with torch.no_grad():
+    diff = (logits(net, Xte) - logits(loaded, Xte)).abs().max().item()
+print(f"reload_diff={diff}")
+test_acc = accuracy(logits(loaded, Xte), Yte)
+print(f"test_acc={test_acc}")

@@ -1,0 +1,10 @@
+X = torch.randn(256, 8)
+w_true = torch.randn(8, 1)
+noise = torch.randn(256, 1) * 0.1
+y = X @ w_true + noise
+model = nn.Linear(8, 1)
+opt = torch.optim.SGD(model.parameters(), lr=0.05)
+for i in range(300):
+    step(opt, F.mse_loss(model(X), y))
+mse = F.mse_loss(model(X), y).item()
+print(f"mse={mse}")
