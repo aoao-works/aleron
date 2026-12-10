@@ -52,6 +52,8 @@ _NET_MODULES = {"socket", "urllib", "http", "requests", "httpx", "aiohttp", "ftp
 _NET_CALLS = {"urlopen", "Request", "get", "post", "put", "delete", "patch", "head", "request", "HTTPConnection",
               "HTTPSConnection", "create_connection", "connect", "socket", "Session", "Client", "AsyncClient",
               "urlretrieve", "FTP", "SMTP", "SMTP_SSL", "ClientSession"}
+_NET_SAFE = {"gethostname", "inet_aton", "inet_ntoa", "inet_pton", "inet_ntop", "htons", "ntohs", "htonl", "ntohl", "timeout", "error",
+             "socketpair", "setdefaulttimeout", "getdefaulttimeout"}
 _HUB_CALLS = {"from_pretrained", "load_dataset", "hf_hub_download", "snapshot_download", "pipeline"}
 _BLOCKED_ATTRS = _OS_PROC | _OS_ENV | _EXEC_NAMES | _HIDE_NAMES | {"modules", "_getframe", "system", "popen",
                                                                    "load", "loads", "import_module",
@@ -328,7 +330,7 @@ def safety_checks(src: str, allow_net=(), path: str = "") -> list:
                 err("E0703", n, f"`{d}` downloads code and weights from the internet",
                     "build the model in the program and load weights saved in the working folder")
             # network
-            if root in _NET_MODULES and (last in _NET_CALLS or root == "socket"):
+            if root in _NET_MODULES and (last in _NET_CALLS or root == "socket" and last not in _NET_SAFE):
                 target = n.args[0] if n.args else _kw(n, "url") or _kw(n, "host") or _kw(n, "address")
                 if root == "socket" and last in ("socket", "Session"):
                     target = None
