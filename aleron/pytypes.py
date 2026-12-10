@@ -504,7 +504,11 @@ class Walker:
                         added[n.target.id] = n
                     todo.append(n.value)
                     continue
-                if isinstance(n, (ast.Name, ast.Global, ast.Nonlocal)) or isinstance(n, (
+                if isinstance(n, ast.Name):
+                    if not isinstance(n.ctx, ast.Load):
+                        given.add(n.id)
+                    continue
+                if isinstance(n, (
                         ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.ExceptHandler,
                         ast.MatchAs, ast.MatchStar, ast.MatchMapping)):
                     given |= self.names_in(ast.Module([n], []))
@@ -3175,9 +3179,19 @@ FITS = {f: (lo, hi, kw.split()) for f, lo, hi, kw in (
     (range, 1, 3, ""), (zip, 0, 99, ""), (collections.Counter, 0, 1, ""), (collections.deque, 0, 2, "maxlen"), (collections.defaultdict, 0, 2, ""))}
 
 
+FITS_TOO = {(m, f): (lo, hi, kw.split()) for m, f, lo, hi, kw in (      # (of modules that are not loaded for this)
+    ("re", "sub", 3, 5, "count flags"), ("re", "split", 2, 4, "maxsplit flags"), ("builtins", "max", 1, 99, "key default"),
+    ("builtins", "min", 1, 99, "key default"), ("decimal", "Decimal", 0, 2, ""), ("fractions", "Fraction", 0, 2, ""),
+    ("datetime", "timedelta", 0, 7, "days seconds microseconds milliseconds minutes hours weeks"), ("datetime", "date", 3, 3, ""),
+    ("datetime", "datetime", 3, 8, "hour minute second microsecond tzinfo fold"), ("datetime", "time", 0, 5, "hour minute second"),
+    ("json", "load", 1, 1, "parse_float parse_int object_hook"), ("_csv", "reader", 1, 2, "delimiter quotechar skipinitialspace"),
+    ("math", "hypot", 0, 99, ""), ("builtins", "next", 1, 2, ""), ("builtins", "map", 2, 99, ""), ("builtins", "bool", 0, 1, ""),
+    ("builtins", "frozenset", 0, 1, ""), ("builtins", "dict", 0, 1, ""), ("builtins", "type", 1, 1, ""))}
+
+
 def fits(obj, args, kw) -> bool:
     """Is this surely a right number of arguments? The module `inspect`, which knows better, takes long to load."""
-    if isinstance(obj, types.FunctionType):
+    if isinstance(obj, types.FunctionType) and (obj.__module__, obj.__qualname__) not in FITS_TOO:
         co, n = obj.__code__, len(args)
         return not (kw or co.co_kwonlyargcount or hasattr(obj, "__wrapped__") or hasattr(obj, "__signature__")) and (
             co.co_argcount - len(obj.__defaults__ or ()) <= n <= co.co_argcount)
@@ -3190,12 +3204,18 @@ def fits(obj, args, kw) -> bool:
     try:
         lo, hi, names = FITS[obj]
     except (KeyError, TypeError):
-        return False
+        at = getattr(obj, "__module__", None), getattr(obj, "__qualname__", None)
+        if at not in FITS_TOO:
+            return not kw and at[0] == "builtins" and isinstance(obj, type) and issubclass(obj, BaseException) and at[1] in (
+                "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError", "Exception", "ZeroDivisionError", "SyntaxError")
+        lo, hi, names = FITS_TOO[at]
     return lo <= len(args) <= hi and all(k in names for k in kw)
 
 
 @functools.cache
 def signed(obj):
+    if isinstance(obj, (types.BuiltinFunctionType, types.MethodDescriptorType)) and obj.__text_signature__ is None:
+        return ValueError("it does not say")
     import inspect
     try:
         return inspect.signature(obj)
