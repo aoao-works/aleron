@@ -1,5 +1,7 @@
 ## Machine learning in Aleron
-Python with PyTorch built in: no imports, no training boilerplate. Two complete programs:
+Python with PyTorch built in: no imports, no training boilerplate. Write the whole program straight down, modeled on
+these two complete ones, and run `check`: it names every wrong name, shape, type and data leak, with the fix. Nothing
+needs working out beforehand.
 ```python
 model Net = Linear(6 -> 64) |> relu |> Dropout(0.1) |> Linear(64 -> 4)
 
