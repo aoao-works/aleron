@@ -326,8 +326,8 @@ def test_a_py_file(tmp_path):
     f.write_text(src, encoding="utf-8")
     assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "4"]
     assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "4"]
-    (tmp_path / "helper.py").write_text("def twice(x):\n    return x * 3\n", encoding="utf-8")
-    assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "6"]
+    (tmp_path / "helper.py").write_text("def twice(x):\n    return x * 30\n", encoding="utf-8")
+    assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "60"]
     (tmp_path / "helper.py").write_text("import subprocess\ndef twice(x):\n    return x * 3\n", encoding="utf-8")
     r = ale(f, tmp_path, "auto")
     assert r.returncode == 1 and "E0702" in r.stdout

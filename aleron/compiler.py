@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from . import trees
 from . import ast as A
 from . import flow
 from . import failures, given, inout, lift
@@ -171,11 +172,11 @@ def ast_of(src: str):
         return None
     from . import given
     from .builtins import BUILTINS
-    own = given.OTHER.keys() - BUILTINS.keys() | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
-        n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
-        a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | {
-        (a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
-    if any(isinstance(n, ast.Name) and n.id not in own and not hasattr(builtins, n.id) for n in ast.walk(tree)):
+    own = given.OTHER.keys() - BUILTINS.keys() | {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
+        n.name for n in trees.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
+        a.arg for a in trees.walk(tree) if isinstance(a, ast.arg)} | {
+        (a.asname or a.name).split(".")[0] for n in trees.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    if any(isinstance(n, ast.Name) and n.id not in own and not hasattr(builtins, n.id) for n in trees.walk(tree)):
         return None                             # it calls something that only Aleron has
     return tree
 
@@ -196,14 +197,14 @@ def unlike(src: str) -> list:
         return isinstance(n, (ast.Set, ast.SetComp)) or (
             isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) and isinstance(n.right, ast.UnaryOp))
 
-    return [Diag("E0001", "", n.lineno, n.col_offset + 1) for n in ast.walk(tree) if own(n)][:1]
+    return [Diag("E0001", "", n.lineno, n.col_offset + 1) for n in trees.walk(tree) if own(n)][:1]
 
 
 def own_returns(tree) -> bool:
     """Does the program use what a function gives without a `return`, as only Aleron has it?"""
     import ast
-    statements = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
-    used = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(tree)
+    statements = {id(n.value) for n in trees.walk(tree) if isinstance(n, ast.Expr)}
+    used = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in trees.walk(tree)
             if isinstance(n, ast.Call) and id(n) not in statements and isinstance(n.func, (ast.Name, ast.Attribute))}
 
     def gives(s) -> bool:
@@ -213,7 +214,7 @@ def own_returns(tree) -> bool:
             isinstance(s.value, ast.Constant)) and not (isinstance(s.value, ast.Call) and not (
                 isinstance(s.value.func, ast.Name) and s.value.func.id != "print"))
 
-    return any(isinstance(n, ast.FunctionDef) and n.name in used and gives(n.body[-1]) for n in ast.walk(tree))
+    return any(isinstance(n, ast.FunctionDef) and n.name in used and gives(n.body[-1]) for n in trees.walk(tree))
 
 
 def interpolates(src: str) -> bool:
@@ -222,7 +223,7 @@ def interpolates(src: str) -> bool:
     from .lexer import _FSTR
     if _FSTR.search(src) or ".format" in src or (tree := ast_of(src)) is None:
         return False
-    nodes = list(ast.walk(tree))
+    nodes = list(trees.walk(tree))
     names = {n.id for n in nodes if isinstance(n, ast.Name)} | {a.arg for a in nodes if isinstance(a, ast.arg)} | {
         f.name for f in nodes if isinstance(f, (ast.FunctionDef, ast.ClassDef))}
     docs = {id(n.value) for n in nodes if isinstance(n, ast.Expr)}
@@ -230,7 +231,7 @@ def interpolates(src: str) -> bool:
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
             for m in re.finditer(r"\{([^{}:\n]*\w[^{}:\n]*)(?::[^{}\n]*)?\}", n.value):
                 try:
-                    inside = [x.id for x in ast.walk(ast.parse(m[1].strip(), mode="eval")) if isinstance(x, ast.Name)]
+                    inside = [x.id for x in trees.walk(ast.parse(m[1].strip(), mode="eval")) if isinstance(x, ast.Name)]
                 except (SyntaxError, ValueError):
                     continue
                 if inside and names.issuperset(inside):

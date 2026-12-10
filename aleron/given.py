@@ -10,6 +10,8 @@ import builtins
 import datetime
 import symtable
 
+from . import trees
+
 TORCH = {"torch": "import torch", "nn": "from torch import nn", "F": "import torch.nn.functional as F",
          "optim": "from torch import optim", "Tensor": "from torch import Tensor",
          "DataLoader": "from torch.utils.data import DataLoader", "TensorDataset": "from torch.utils.data import TensorDataset"}
@@ -53,7 +55,7 @@ def missing(src: str, tree) -> list:
     names = free(src)
     out = [TORCH[n] for n in TORCH if n in names] + [OTHER[n] for n in OTHER if n in names and n != "copy"]
     if "copy" in names and any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "copy"
-                               for n in ast.walk(tree)):
+                               for n in trees.walk(tree)):
         out.append("import copy")
         names.discard("copy")
     for m in ("datetime", "time", "bisect", "pprint"):                  # a module, and something in it
@@ -69,7 +71,7 @@ def missing(src: str, tree) -> list:
 
 def as_function(tree, name) -> bool:
     """Is `name` called, or is it the class `datetime`: `datetime.now()`?"""
-    ways = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == name]
+    ways = [n for n in trees.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == name]
     return not any(not hasattr(datetime.datetime, n.attr) for n in ways) if name == "datetime" else not ways
 
 
@@ -81,7 +83,7 @@ def torch_style(src: str) -> bool:
     """Is this PyTorch, without a word that only Aleron has?"""
     try:
         tree = ast.parse(src)
-        return bool({"nn", "torch"} & (free(src) | {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(
+        return bool({"nn", "torch"} & (free(src) | {(a.asname or a.name).split(".")[0] for n in trees.walk(tree) if isinstance(
             n, (ast.Import, ast.ImportFrom)) for a in n.names}))
     except (SyntaxError, ValueError):
         return False
@@ -93,7 +95,7 @@ def program(src: str):
     new = [s for text in missing(src, tree) for s in ast.parse(text).body]
     if new:
         for s in new:
-            for n in ast.walk(s):
+            for n in trees.walk(s):
                 if hasattr(n, "lineno"):
                     n.lineno = n.end_lineno = 1
                     n.col_offset = n.end_col_offset = 0

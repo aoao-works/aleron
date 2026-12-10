@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 
+from . import trees
 from .diagnostics import Diag
 
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -15,7 +16,7 @@ SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 def check(tree) -> list:
     out = []
-    for scope in [tree, *(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
+    for scope in [tree, *(n for n in trees.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
         nodes = list(inside(scope))
         out += labels(nodes) + standardized(nodes)
     out += layers(tree)
@@ -110,18 +111,18 @@ def name_of(e) -> str:
 
 def layers(tree) -> list:
     out, ends = [], {}
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if not (isinstance(n, ast.Call) and name_of(n) == "Sequential"):
             continue
         for a, b in zip(n.args, n.args[1:]):
             if isinstance(a, ast.Call) and isinstance(b, ast.Call) and name_of(a) == name_of(b) == "Linear":
                 out.append(Diag("W0610", "two Linear layers with nothing between them do no more than one", b.lineno, b.col_offset + 1,
                                 fix="put an activation between them: nn.ReLU()"))
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Call) \
                 and name_of(n.value) == "Sequential" and n.value.args and name_of(n.value.args[-1]) in ("ReLU", "Softplus", "ELU"):
             ends[n.targets[0].id] = n.value.args[-1]
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Call) and name_of(n) == "cross_entropy" and n.args and isinstance(n.args[0], ast.Call) \
                 and isinstance(n.args[0].func, ast.Name) and n.args[0].func.id in ends:
             e = ends.pop(n.args[0].func.id)
@@ -137,7 +138,7 @@ def standardized(nodes) -> list:
     def kind(e):
         if isinstance(e, ast.Name):
             return kinds.get(e.id)
-        for n in ast.walk(e):
+        for n in trees.walk(e):
             if isinstance(n, ast.Call) and name_of(n) in ("mean", "std"):
                 return name_of(n)
         return None

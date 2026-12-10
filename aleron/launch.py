@@ -182,7 +182,7 @@ def compile_plain(file: str, fp: tuple, sources: dict | None = None) -> dict:
 
 def translate(src: str, c: dict) -> str | None:
     """A Python program as JavaScript, or None. Sets c's `pyjs`, `heavy`, `effects` and `writes`."""
-    from . import given, jsgen, pyjs
+    from . import given, pyjs
     try:
         tree = given.program(src)
     except (SyntaxError, ValueError):
@@ -198,7 +198,7 @@ def translate(src: str, c: dict) -> str | None:
         return None
     c.update(pyjs=True, effects=["fs"] if reads else [], writes=False)
     flags = f"const CANSEND = {'true' if os.name == 'nt' else 'false'}, WHY = {'true' if os.environ.get('ALERON_WHY') else 'false'};"
-    return "\n".join([jsgen.runtime(), flags, read(os.path.join(HERE, "pyrt.js")), js])
+    return "\n".join([read(os.path.join(HERE, "rt.js")), flags, read(os.path.join(HERE, "pyrt.js")), js])
 
 
 def refused(file: str, effects) -> str | None:

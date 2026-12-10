@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 
+from . import trees
 from .diagnostics import Diag
 
 YES, MAYBE = "yes", "maybe"
@@ -19,7 +20,7 @@ DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 def find(tree) -> list:
     ends = set(ENDS)
-    funcs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    funcs = [n for n in trees.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     for f in funcs:                     # a function that never comes back
         last = f.body[-1]
         if isinstance(last, ast.Raise) or isinstance(last, ast.Expr) and called(last.value) in ENDS:
@@ -39,7 +40,7 @@ def called(e) -> str | None:
 class Scope:
     def __init__(self, scope, ends):
         self.ends, self.out, self.told, self.loops, self.why, self.open = ends, [], set(), 0, {}, set()
-        self.free = {x for n in ast.walk(scope) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
+        self.free = {x for n in trees.walk(scope) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
         st = {}
         args = getattr(scope, "args", None)
         for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if args else ():
@@ -59,7 +60,7 @@ class Scope:
         return {k: v for k, v in st.items() if v == YES}
 
     def gives(self, target, st) -> None:
-        for n in ast.walk(target):
+        for n in trees.walk(target):
             if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
                 st[n.id] = YES
 
@@ -141,7 +142,7 @@ class Scope:
             kept, inner = dict(st), dict(st)
             if not isinstance(s, ast.While):
                 self.gives(s.target, inner)
-            changed = {n.id for b in s.body for n in ast.walk(b) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+            changed = {n.id for b in s.body for n in trees.walk(b) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
             for k in changed:                   # (it may come from the last time through)
                 if inner.get(k) == MAYBE:
                     del inner[k]
@@ -150,7 +151,7 @@ class Scope:
             self.block(s.body, inner)
             self.loops -= 1
             forever = isinstance(s, ast.While) and isinstance(s.test, ast.Constant) and s.test.value
-            if forever and not any(isinstance(n, ast.Break) for b in s.body for n in ast.walk(b)):
+            if forever and not any(isinstance(n, ast.Break) for b in s.body for n in trees.walk(b)):
                 return None
             return self.block(s.orelse, kept)
         elif isinstance(s, (ast.With, ast.AsyncWith)):
@@ -183,7 +184,7 @@ class Scope:
             ways, whole = [], False
             for c in s.cases:
                 w = self.sure(st)
-                for n in ast.walk(c.pattern):
+                for n in trees.walk(c.pattern):
                     if getattr(n, "name", None):
                         w[n.name] = YES
                     if getattr(n, "rest", None):

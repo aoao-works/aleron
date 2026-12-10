@@ -15,6 +15,7 @@ import ast
 import builtins
 import symtable
 
+from . import trees
 from .diagnostics import Diag
 
 _OWN = {"__name__", "__file__", "__doc__", "__builtins__", "__spec__", "__package__", "__annotations__"}
@@ -74,7 +75,7 @@ def types(tree, path: str | None, known=frozenset(), implicit=False) -> list:
 
 def imports(tree) -> set:
     out = set()
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Import):
             out |= {a.name for a in n.names}
         elif isinstance(n, ast.ImportFrom) and n.module:
@@ -116,7 +117,7 @@ def suggest(name: str, known) -> str | None:
 
 
 def names(tree, table, given=frozenset()) -> list:
-    if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)):
+    if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in trees.walk(tree)):
         return []
     known = set(dir(builtins)) | _OWN | given
     tables = [table]
@@ -131,9 +132,9 @@ def names(tree, table, given=frozenset()) -> list:
             if s.is_referenced() and s.get_name() not in known and (t is table or s.is_global()):
                 unknown.add(s.get_name())
     out, told = [], set()
-    uses = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)),
+    uses = sorted((n for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)),
                   key=lambda n: (n.lineno, n.col_offset))
-    defined = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    defined = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
     for n in uses:
         if n.id in unknown - told and not local(tree, n):
             told.add(n.id)
@@ -147,7 +148,7 @@ def names(tree, table, given=frozenset()) -> list:
 
 def scopes(tree, n):
     """The functions around a node, the innermost last."""
-    return [f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+    return [f for f in trees.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
             and f.lineno <= n.lineno <= (f.end_lineno or f.lineno)
             and (f.lineno, f.col_offset) <= (n.lineno, n.col_offset)]
 
@@ -160,7 +161,7 @@ def local(tree, n) -> bool:
             return True
         if any(isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store) and x.id == n.id
                or isinstance(x, ast.FunctionDef) and x is not f and x.name == n.id
-               or isinstance(x, ast.ExceptHandler) and x.name == n.id for x in ast.walk(f)):
+               or isinstance(x, ast.ExceptHandler) and x.name == n.id for x in trees.walk(f)):
             return True
     return False
 
@@ -176,11 +177,11 @@ def unused(tree, t) -> list:
             and s.get_name() not in read and not s.is_namespace() and not s.is_imported() and not s.get_name().startswith("_")}
     if not gone:
         return out
-    f = next((f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == t.get_name()
+    f = next((f for f in trees.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == t.get_name()
               and f.lineno == t.get_lineno()), None)
     if f is not None:               # (symtable overlooks what only a comprehension reads)
-        gone -= {n.id for n in ast.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
-    for n in ast.walk(f) if f is not None else ():
+        gone -= {n.id for n in trees.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    for n in trees.walk(f) if f is not None else ():
         x = n.targets[0] if isinstance(n, ast.Assign) and len(n.targets) == 1 else None
         if isinstance(x, ast.Name) and x.id in gone:
             gone.discard(x.id)
@@ -192,7 +193,7 @@ def unused(tree, t) -> list:
 def once(tree) -> dict:
     """The functions and classes that are defined once, at the top of the file, and whose name means nothing else."""
     out, seen = {}, set()
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         bound = []
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound = [n.name]
@@ -214,7 +215,7 @@ def once(tree) -> dict:
 def calls(tree) -> list:
     out = []
     fns = once(tree)
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if not isinstance(n, ast.Call) or not isinstance(n.func, ast.Name) or n.func.id not in fns:
             continue
         f, skip = fns[n.func.id], 0
@@ -234,7 +235,7 @@ def calls(tree) -> list:
         for m in c.body:
             if isinstance(m, ast.FunctionDef):
                 own[m.name] = None if m.name in own or m.decorator_list else m
-        for n in ast.walk(c):
+        for n in trees.walk(c):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) \
                     and n.func.value.id == "self" and own.get(n.func.attr) is not None:
                 why = mismatch(own[n.func.attr].args, 1, n)
@@ -264,14 +265,14 @@ def mismatch(a: ast.arguments, skip: int, call: ast.Call) -> str | None:
 def attributes(tree) -> list:
     """`self.x` in a class without a base, when nothing in the file gives an object an `x`."""
     out = []
-    stored = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
+    stored = {n.attr for n in trees.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
     if any(isinstance(n, ast.Name) and n.id in ("setattr", "getattr") or
-           isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__") for n in ast.walk(tree)):
+           isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__") for n in trees.walk(tree)):
         return out
-    for c in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and not n.bases and not n.keywords):
-        own = stored | {m.name for m in ast.walk(c) if isinstance(m, (ast.FunctionDef, ast.ClassDef))} | {
-            x.id for x in ast.walk(c) if isinstance(x, ast.Name) and not isinstance(x.ctx, ast.Load)}
-        for n in ast.walk(c):
+    for c in (n for n in trees.walk(tree) if isinstance(n, ast.ClassDef) and not n.bases and not n.keywords):
+        own = stored | {m.name for m in trees.walk(c) if isinstance(m, (ast.FunctionDef, ast.ClassDef))} | {
+            x.id for x in trees.walk(c) if isinstance(x, ast.Name) and not isinstance(x.ctx, ast.Load)}
+        for n in trees.walk(c):
             if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name) \
                     and n.value.id == "self" and n.attr not in own and not n.attr.startswith("__"):
                 out.append(Diag("E0101", f"class `{c.name}` has no `{n.attr}`", n.lineno, n.col_offset + 1,

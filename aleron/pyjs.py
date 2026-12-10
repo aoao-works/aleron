@@ -19,6 +19,7 @@ import json
 import re
 import sys
 
+from . import trees
 from . import pyjslib
 
 PRIMS = frozenset("ifebsn")
@@ -158,7 +159,7 @@ def bound_names(body) -> tuple:
         if isinstance(n, ast.Lambda):
             return
         if isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            for x in ast.walk(n):
+            for x in trees.walk(n):
                 if isinstance(x, ast.NamedExpr):
                     give(x.target.id)
             return
@@ -451,7 +452,7 @@ class Gen(pyjslib.Library):
                 if name not in s.outer:
                     return s
             elif name in s.outer and s.kind == "fn" and s.node is not None and any(
-                    isinstance(n, ast.Global) and name in n.names for n in ast.walk(s.node)):
+                    isinstance(n, ast.Global) and name in n.names for n in trees.walk(s.node)):
                 return self.top if name in self.top.vars else None
             if s.kind != "comp":
                 first = False
@@ -463,7 +464,7 @@ class Gen(pyjslib.Library):
         while s.kind == "comp" and name not in s.vars:
             s = s.parent
         if name in s.outer:
-            glob = any(isinstance(n, ast.Global) and name in n.names for n in ast.walk(s.node))
+            glob = any(isinstance(n, ast.Global) and name in n.names for n in trees.walk(s.node))
             o = self.top if glob else s.parent
             while o is not None and name not in o.vars:
                 o = o.parent
@@ -835,7 +836,7 @@ class Gen(pyjslib.Library):
         self.loop_body(s.body, s.orelse, "}")
         if forever:          # what stands before the first way out of it has run
             for x in s.body:
-                if any(isinstance(n, (ast.Break, ast.Return)) for n in ast.walk(x)):
+                if any(isinstance(n, (ast.Break, ast.Return)) for n in trees.walk(x)):
                     break
                 if isinstance(x, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
                     sc.definite |= bound_names([x])[0]
@@ -1091,7 +1092,7 @@ class Gen(pyjslib.Library):
             return isinstance(t, ast.Tuple) and all(targets(x) for x in t.elts)
 
         def pure(e, skip=()) -> bool:
-            for n in ast.walk(e):
+            for n in trees.walk(e):
                 if isinstance(n, (ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)):
                     return False
                 if isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in (
@@ -1141,13 +1142,13 @@ class Gen(pyjslib.Library):
         if loop.orelse or not targets(loop.target) or not all(map(stmt, loop.body)):
             return False
         for e in reads:              # what it changes is not looked at, but for `x not in seen`
-            inside = {id(c) for n in ast.walk(e) if isinstance(n, ast.Compare) and all(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops) for c in n.comparators}
-            if any(isinstance(n, ast.Name) and n.id in touched and id(n) not in inside for n in ast.walk(e)):
+            inside = {id(c) for n in trees.walk(e) if isinstance(n, ast.Compare) and all(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops) for c in n.comparators}
+            if any(isinstance(n, ast.Name) and n.id in touched and id(n) not in inside for n in trees.walk(e)):
                 return False
         scope = self.scoped().node or self.tree
-        here = {id(n) for n in ast.walk(loop)}
+        here = {id(n) for n in trees.walk(loop)}
         if any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in fresh - touched and id(n) not in here and
-               n.lineno > loop.lineno for n in ast.walk(scope)):
+               n.lineno > loop.lineno for n in trees.walk(scope)):
             return False
         for e in marks + nums:       # only sums of ints are the same in any order
             ty = self.expr(e)[1]
@@ -1816,7 +1817,7 @@ class Gen(pyjslib.Library):
         if isinstance(e.op, ast.BitAnd):
             try:
                 v = eval(compile(ast.Expression(e.right), "", "eval"), {"__builtins__": {}}) if all(
-                    isinstance(n, (ast.Constant, ast.BinOp, ast.operator, ast.operand if hasattr(ast, "operand") else ast.Constant)) for n in ast.walk(e.right)) else None
+                    isinstance(n, (ast.Constant, ast.BinOp, ast.operator, ast.operand if hasattr(ast, "operand") else ast.Constant)) for n in trees.walk(e.right)) else None
             except Exception:
                 v = None
             if not isinstance(v, int) or v <= 0 or v & (v + 1) or v > 2 ** 32:
@@ -1901,7 +1902,7 @@ class Gen(pyjslib.Library):
         if k is ast.Mult and only(bt, "list", "tuple") and ints(at):
             return f"reps({b}, {a})", ty
         if at and all(isinstance(t, Inst) and t.cls.method(dunder) for t in at):
-            if any(isinstance(n, ast.Name) and n.id == "NotImplemented" for t in at for n in ast.walk(t.cls.method(dunder).node)):
+            if any(isinstance(n, ast.Name) and n.id == "NotImplemented" for t in at for n in trees.walk(t.cls.method(dunder).node)):
                 raise NoJs("NotImplemented")
             return f"{a}.{dunder}_({b})", ty
         if k is ast.Mod and "s" in at:
@@ -2209,7 +2210,7 @@ class Gen(pyjslib.Library):
         for g in gens:
             if g.is_async:
                 raise NoJs("async")
-            for n in ast.walk(g.target):
+            for n in trees.walk(g.target):
                 if isinstance(n, ast.Name):
                     names.add(n.id)
         for n in names:
@@ -2266,7 +2267,7 @@ class Gen(pyjslib.Library):
 
     def e_GeneratorExp(self, e):
         st = self.site(e, "iter")
-        if any(isinstance(n, ast.Name) and n.id == "super" for n in ast.walk(e)):
+        if any(isinstance(n, ast.Name) and n.id == "super" for n in trees.walk(e)):
             raise NoJs("super")
 
         def inner():
@@ -2343,11 +2344,11 @@ def generate(tree) -> tuple:
 
 def heavy(tree) -> bool:
     """Is it likely to run long? Loops are counted, with the largest number of the program as their unknown length."""
-    values = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) is int]
-    values += [10 ** n.right.value for n in ast.walk(tree) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) and isinstance(n.left, ast.Constant) and
+    values = [n.value for n in trees.walk(tree) if isinstance(n, ast.Constant) and type(n.value) is int]
+    values += [10 ** n.right.value for n in trees.walk(tree) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) and isinstance(n.left, ast.Constant) and
                n.left.value == 10 and isinstance(n.right, ast.Constant) and type(n.right.value) is int and 0 < n.right.value < 9]
     big = max([30, *(v for v in values if v < 10 ** 8)])
-    fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    fns = {n.name: n for n in trees.walk(tree) if isinstance(n, ast.FunctionDef)}
     memo: dict = {}
 
     def turns(e) -> float:
