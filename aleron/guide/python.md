@@ -1,4 +1,5 @@
-# PyTorch → Aleron dictionary (think in PyTorch, then look the line up)
+# PyTorch → Aleron dictionary
+PyTorch itself works in a `.ale` file (`aleron guide ml`). This page is for the strict style with braces, `fn` and `let`.
 ```
 torch.manual_seed(0); import ...                → nothing (models and random fns take seed=)
 class Net(nn.Module): self.fc = nn.Linear(16, 32) → model Net { fc: Linear(16 -> 32) }   (fields: layers or models `b1: Block`)
