@@ -176,6 +176,8 @@ def same(a, b) -> bool:
         return a.name == b.name
     if isinstance(a, Inst):
         return a.cls is b.cls
+    if hasattr(a, "sig"):
+        return a.sig() == b.sig()
     if isinstance(a, (Ext, XI)):
         return a.__dict__ == b.__dict__
     if isinstance(a, Tup):
@@ -352,8 +354,12 @@ def classes() -> tuple:
 def find(tree, files=(), implicit=False) -> list:
     """What must fail in this program, [] if it takes too long to follow. `files`: the modules beside it;
     `implicit`: the last line of a function is what it gives, as Aleron has it."""
+    from . import pytensors
+    torch = pytensors.uses(tree) and pytensors.ready()
     w = Walker(tree, files)
     w.implicit = implicit
+    if torch:
+        w.torch = pytensors.Torch(w)
     old = sys.getrecursionlimit()
     sys.setrecursionlimit(max(old, 8000))
     try:
@@ -367,6 +373,7 @@ def find(tree, files=(), implicit=False) -> list:
 
 class Walker:
     implicit = False
+    torch = None                      # see pytensors.py
 
     def __init__(self, tree, files=()):
         self.tree, self.files = tree, set(files)
@@ -451,7 +458,7 @@ class Walker:
 
     def tick(self) -> None:
         self.steps += 1
-        if self.steps % 64 == 0 and time.perf_counter() - self.start > LIMIT or self.steps > 300_000:
+        if self.steps % 64 == 0 and time.perf_counter() - self.start > (LIMIT if self.torch is None else 10) or self.steps > 300_000:
             raise Stop
 
     def can(self) -> bool:
@@ -593,6 +600,8 @@ class Walker:
             return ("func", id(t.node), id(t.scope), self.key(t.me, depth + 1))
         if isinstance(t, Bound):
             return ("bound", self.key(t.obj, depth + 1), t.name)
+        if hasattr(t, "sig"):
+            return ("torch", t.sig())
         if isinstance(t, (Ext, XI)):
             return (type(t).__name__, id(getattr(t, "obj", None) or getattr(t, "cls", None)))
         return id(t)
@@ -1127,6 +1136,11 @@ class Walker:
         top = name.split(".")[0]
         if top in self.files:
             return ANY
+        if self.torch is not None and (top == "torch" or name == "aleron.torchlib"):
+            try:
+                return Mod(importlib.import_module(name))
+            except Exception:
+                return ANY
         if top in sys.stdlib_module_names:
             if not harmless(name):
                 return ANY
@@ -1177,13 +1191,18 @@ class Walker:
         if not any(x.node is f.node for x in self.funcs):
             self.funcs.append(f)
 
+    def net(self, b, s) -> bool:
+        """Is the base class `nn.Module`, of a class whose attributes are all written out?"""
+        return self.torch is not None and b.obj is self.torch.nn.Module and not any(
+            isinstance(n, ast.Attribute) and n.attr.startswith(("register_", "add_module", "set_submodule")) for n in ast.walk(s))
+
     def st_ClassDef(self, s):
         bases = [self.ev(b) for b in s.bases]
         typed = len(bases) == 1 and isinstance(bases[0], Ext) and getattr(bases[0].obj, "__name__", "") == "NamedTuple"
         if typed:
             bases = []
         plain_ext = [b for b in bases if isinstance(b, Ext) and isinstance(b.obj, type)
-                     and (b.obj is object or issubclass(b.obj, BaseException) or b.obj.__name__ in ("ABC", "Enum", "IntEnum", "Protocol"))]
+                     and (b.obj is object or self.net(b, s) or issubclass(b.obj, BaseException) or b.obj.__name__ in ("ABC", "Enum", "IntEnum", "Protocol"))]
         opaque = any(not isinstance(b, Cls) and b not in plain_ext for b in bases) or bool(s.keywords)
         c = Cls(s.name, [b for b in bases if isinstance(b, (Cls, Ext))], opaque)
         self.classes.append(c)
@@ -1374,6 +1393,8 @@ class Walker:
                 raise Wrong("E0201", f"{article(t)} cannot be iterated over")
         if isinstance(t, XI) and t.cls.__name__ in ("TextIOWrapper", "StringIO"):
             return STR
+        if hasattr(t, "sig") and self.torch.is_tensor(t):
+            return type(t)(t.cls)
         return ANY
 
     # ---- expressions
@@ -1600,6 +1621,8 @@ class Walker:
                 except (NoSample, KeyError, OverflowError):
                     pass
             return STR
+        if hasattr(a, "sig") or hasattr(b, "sig"):
+            return self.torch.op(sign, fn, a, b)
         try:
             x, y = loose(a), loose(b)
         except NoSample:
@@ -1646,7 +1669,12 @@ class Walker:
         out = BOOL
         for op, right in zip(e.ops, e.comparators):
             r = self.ev(right)
-            if not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)) and (
+            if not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)) and any(
+                    hasattr(m, "sig") for x in (l, r) for m in members(x)):
+                out = ANY
+                if all(hasattr(x, "sig") and self.torch.is_tensor(x) or isinstance(x, P) and not (x is l and x is r) for x in (l, r)):
+                    out = self.torch.op("==", operator.eq, l, r)
+            elif not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)) and (
                     self.group(l) == "?" or isinstance(l, Un)) and (self.group(r) == "?" or isinstance(r, Un) or l is ANY):
                 out = ANY                # a tensor compared gives a tensor
             elif r is ANY and not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)):
@@ -1787,6 +1815,8 @@ class Walker:
             raise Wrong("E0201", f"{article(obj)} is indexed by an int, not {article(k)}")
 
     def item(self, obj, k, e):
+        if hasattr(obj, "sig"):
+            return self.torch.index(obj, e)
         cut = isinstance(e.slice, ast.Slice)
         if isinstance(obj, P):
             if obj.name not in ("str", "bytes"):
@@ -1861,6 +1891,8 @@ class Walker:
         return out if out is not None else ANY
 
     def attr(self, t, name, node):
+        if hasattr(t, "sig"):
+            return self.torch.attr(t, name, node)
         if isinstance(t, (P, Seq, Map, Tup)):
             py = type(SAMPLES[t.name]) if isinstance(t, P) else tuple if isinstance(t, Tup) else PY[t.kind]
             if not hasattr(py, name) and not (isinstance(t, Seq) and t.kind == "iter" and hasattr(GENERATOR, name)):
@@ -1886,7 +1918,8 @@ class Walker:
                 if t.mod is sys and name == "argv":
                     return Seq("list", STR)
                 return wrap(getattr(t.mod, name))
-            if hasattr(t.mod, "__path__"):
+            if hasattr(t.mod, "__path__") and (not t.mod.__name__.startswith("torch") or
+                                               importlib.util.find_spec(f"{t.mod.__name__}.{name}") is not None):
                 return ANY
             if t.mod.__name__ in SYSTEM and (SOME.match(name) or not near(name, dir(t.mod), 0.85)):
                 return ANY                   # another system may have it
@@ -2014,6 +2047,14 @@ class Walker:
             return self.builtin_method(f.obj, f.name, args, kw, e)
         if isinstance(f, Ext):
             return self.call_ext(f.obj, args, kw, e)
+        if hasattr(f, "sig"):
+            return self.torch.call_object(f, args, kw)
+        if isinstance(f, Inst) and self.torch is not None and not f.cls.vague() and f.cls.find("__call__") is None and \
+                any(isinstance(b, Ext) and b.obj is self.torch.nn.Module for c in f.cls.mro() for b in c.bases):
+            go = f.cls.find("forward")
+            if go is None:
+                raise Wrong("E0202", f"the model `{f.cls.name}` has no `forward`")
+            return self.call(go.bind(f), args, kw, e) if isinstance(go, Func) else ANY
         if isinstance(f, Inst) and (f.cls.vague() or f.cls.find("__call__") is not None):
             return self.method(f, "__call__", args, e) if not kw else ANY
         if isinstance(f, (XI, Sup)):
@@ -2173,6 +2214,8 @@ class Walker:
 
     def builtin_method(self, t, name, args, kw, e):
         kind = t.name if isinstance(t, P) else "tuple" if isinstance(t, Tup) else getattr(t, "kind", None)
+        if hasattr(t, "sig"):
+            return self.torch.method(t, name, args, kw, e)
         for f in (*args, *kw.values()):
             for m in members(f):
                 if isinstance(m, Func) and name != "sort":
@@ -2392,6 +2435,10 @@ class Walker:
     # ---- functions of Python's own
     def call_ext(self, obj, args, kw, e):
         name = getattr(obj, "__name__", "")
+        if self.torch is not None and "torch" in (getattr(obj, "__module__", None) or "torch") and not hasattr(builtins, name):
+            got = self.torch.function(obj, args, kw, e)
+            if got is not None:
+                return got
         own = getattr(builtins, name, None) is obj
         try:
             inspect.signature(obj).bind(*args, **kw)
@@ -2939,7 +2986,10 @@ def article(t) -> str:
 
 def wrap(v):
     if inspect.ismodule(v):
-        return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names else ANY
+        return Mod(v) if v.__name__.split(".")[0] in sys.stdlib_module_names or v.__name__.split(".")[0] == "torch" else ANY
+    if type(v).__module__ == "torch" and type(v).__name__ == "dtype":
+        from .pytensors import TO
+        return TO(type(v), v)
     if type(v) in (bool, int, float, str, bytes) or v is None:
         return P(type(v).__name__, v) if v is not None else NONE
     return Ext(v) if callable(v) else ANY
