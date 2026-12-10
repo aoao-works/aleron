@@ -1,0 +1,80 @@
+import json
+
+
+def div_round(n, d):
+    # n / d rounded half up, for n >= 0
+    return (2 * n + d) // (2 * d)
+
+
+def money(c):
+    sign = ""
+    if c < 0:
+        sign = "-"
+        c = -c
+    return sign + str(c // 100) + "." + str(c % 100).zfill(2)
+
+
+def cents(text):
+    whole, dot, frac = text.partition(".")
+    frac = (frac + "00")[:2]
+    return int(whole) * 100 + int(frac)
+
+
+orders = json.load(open("orders.json"))
+rates = json.load(open("rates.json"))
+vat_rates = rates["vat"]
+coupons = rates["coupons"]
+
+out_lines = []
+totals = {}
+counts = {}
+vat_sum = 0
+
+for o in orders:
+    oid = o["id"]
+    lines = o.get("lines") or []
+    if len(lines) == 0:
+        out_lines.append(oid + " rejected: no lines")
+        continue
+    if any(line["qty"] < 1 for line in lines):
+        out_lines.append(oid + " rejected: quantity")
+        continue
+
+    subtotal = 0
+    for line in lines:
+        subtotal += line["qty"] * cents(line["price"])
+
+    discount = 0
+    note = ""
+    code = o.get("coupon")
+    if code is not None:
+        if code in coupons:
+            c = coupons[code]
+            if "percent" in c:
+                discount = div_round(subtotal * c["percent"], 100)
+            elif subtotal >= cents(c["min"]):
+                discount = cents(c["amount"])
+        else:
+            note = " (unknown coupon " + code + ")"
+
+    rate = vat_rates.get(o["country"], 0)
+    vat = div_round((subtotal - discount) * rate, 100)
+    total = subtotal - discount + vat
+
+    out_lines.append(oid + " " + o["customer"] + ": " + money(subtotal)
+                     + " - " + money(discount) + " + " + money(vat)
+                     + " = " + money(total) + note)
+
+    name = o["customer"]
+    totals[name] = totals.get(name, 0) + total
+    counts[name] = counts.get(name, 0) + 1
+    vat_sum += vat
+
+for line in out_lines:
+    print(line)
+
+print("")
+ranking = sorted(totals.keys(), key=lambda n: (-totals[n], n))
+for name in ranking:
+    print(name + " " + money(totals[name]) + " (" + str(counts[name]) + ")")
+print("vat " + money(vat_sum))

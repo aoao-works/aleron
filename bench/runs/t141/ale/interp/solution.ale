@@ -1,0 +1,328 @@
+class Fail(Exception):
+    def __init__(self, line, msg):
+        self.line = line
+        self.msg = msg
+
+
+ST = {"line": 0}
+OUT = []
+FUNCS = {}
+COMPARE = ("<", "<=", ">", ">=", "==", "!=")
+
+
+def fail(msg):
+    raise Fail(ST["line"], msg)
+
+
+def tokenize(text):
+    toks = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == " " or ch == "\t":
+            i += 1
+        elif ch.isdigit():
+            j = i
+            while j < n and text[j].isdigit():
+                j += 1
+            toks.append(("num", int(text[i:j])))
+            i = j
+        elif ch.isalpha() or ch == "_":
+            j = i
+            while j < n and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            word = text[i:j]
+            if word == "and" or word == "or":
+                toks.append((word, word))
+            else:
+                toks.append(("name", word))
+            i = j
+        elif text[i:i + 2] in ("<=", ">=", "==", "!="):
+            toks.append(("op", text[i:i + 2]))
+            i += 2
+        else:
+            toks.append(("op", ch))
+            i += 1
+    toks.append(("end", None))
+    return toks
+
+
+class Parser:
+    def __init__(self, toks):
+        self.toks = toks
+        self.pos = 0
+
+    def peek(self):
+        return self.toks[self.pos]
+
+    def take(self):
+        t = self.toks[self.pos]
+        self.pos += 1
+        return t
+
+    def is_op(self, symbols):
+        t = self.toks[self.pos]
+        return t[0] == "op" and t[1] in symbols
+
+    def expr(self):
+        left = self.and_expr()
+        while self.peek()[0] == "or":
+            self.take()
+            left = ("or", left, self.and_expr())
+        return left
+
+    def and_expr(self):
+        left = self.cmp_expr()
+        while self.peek()[0] == "and":
+            self.take()
+            left = ("and", left, self.cmp_expr())
+        return left
+
+    def cmp_expr(self):
+        left = self.add_expr()
+        if self.is_op(COMPARE):
+            op = self.take()[1]
+            left = ("cmp", op, left, self.add_expr())
+        return left
+
+    def add_expr(self):
+        left = self.mul_expr()
+        while self.is_op(("+", "-")):
+            op = self.take()[1]
+            left = ("bin", op, left, self.mul_expr())
+        return left
+
+    def mul_expr(self):
+        left = self.unary()
+        while self.is_op(("*", "/", "%")):
+            op = self.take()[1]
+            left = ("bin", op, left, self.unary())
+        return left
+
+    def unary(self):
+        if self.is_op(("-",)):
+            self.take()
+            return ("neg", self.unary())
+        return self.primary()
+
+    def primary(self):
+        t = self.take()
+        if t[0] == "num":
+            return ("num", t[1])
+        if t[0] == "name":
+            if self.is_op(("(",)):
+                self.take()
+                args = []
+                if self.is_op((")",)):
+                    self.take()
+                else:
+                    args.append(self.expr())
+                    while self.is_op((",",)):
+                        self.take()
+                        args.append(self.expr())
+                    self.take()
+                return ("call", t[1], args)
+            return ("var", t[1])
+        if t[0] == "op" and t[1] == "(":
+            e = self.expr()
+            self.take()
+            return e
+        fail("bad expression")
+
+
+def parse_expr(text):
+    p = Parser(tokenize(text))
+    return p.expr()
+
+
+def parse_exprs(text):
+    p = Parser(tokenize(text))
+    items = [p.expr()]
+    while p.is_op((",",)):
+        p.take()
+        items.append(p.expr())
+    return items
+
+
+def first_word(s):
+    i = 0
+    while i < len(s) and (s[i].isalnum() or s[i] == "_"):
+        i += 1
+    return s[:i]
+
+
+def ev(node, frame):
+    k = node[0]
+    if k == "num":
+        return node[1]
+    if k == "var":
+        if node[1] not in frame:
+            fail("no variable " + node[1])
+        return frame[node[1]]
+    if k == "neg":
+        return -ev(node[1], frame)
+    if k == "bin":
+        op = node[1]
+        a = ev(node[2], frame)
+        b = ev(node[3], frame)
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if b == 0:
+            fail("division by zero")
+        if op == "/":
+            return a // b
+        return a % b
+    if k == "cmp":
+        op = node[1]
+        a = ev(node[2], frame)
+        b = ev(node[3], frame)
+        if op == "<":
+            r = a < b
+        elif op == "<=":
+            r = a <= b
+        elif op == ">":
+            r = a > b
+        elif op == ">=":
+            r = a >= b
+        elif op == "==":
+            r = a == b
+        else:
+            r = a != b
+        return 1 if r else 0
+    if k == "and":
+        if ev(node[1], frame) == 0:
+            return 0
+        return 1 if ev(node[2], frame) != 0 else 0
+    if k == "or":
+        if ev(node[1], frame) != 0:
+            return 1
+        return 1 if ev(node[2], frame) != 0 else 0
+    # call
+    name = node[1]
+    if name not in FUNCS:
+        fail("no function " + name)
+    fn = FUNCS[name]
+    vals = [ev(a, frame) for a in node[2]]
+    if len(vals) != len(fn["params"]):
+        fail(name + " takes " + str(len(fn["params"])) + " arguments")
+    local = {}
+    for p, v in zip(fn["params"], vals):
+        local[p] = v
+    saved = ST["line"]
+    flag, value = run_block(fn["body"], local)
+    ST["line"] = saved
+    if flag:
+        return value
+    return 0
+
+
+def run_block(stmts, frame):
+    for st in stmts:
+        kind = st[0]
+        ST["line"] = st[1]
+        if kind == "assign":
+            frame[st[2]] = ev(st[3], frame)
+        elif kind == "print":
+            vals = [ev(e, frame) for e in st[2]]
+            OUT.append(" ".join([str(v) for v in vals]))
+        elif kind == "expr":
+            ev(st[2], frame)
+        elif kind == "return":
+            if st[2] is None:
+                return (True, 0)
+            return (True, ev(st[2], frame))
+        elif kind == "if":
+            if ev(st[2], frame) != 0:
+                flag, value = run_block(st[3], frame)
+            else:
+                flag, value = run_block(st[4], frame)
+            if flag:
+                return (True, value)
+        elif kind == "while":
+            while True:
+                ST["line"] = st[1]
+                if ev(st[2], frame) == 0:
+                    break
+                flag, value = run_block(st[3], frame)
+                if flag:
+                    return (True, value)
+    return (False, 0)
+
+
+def parse_block(items, pos):
+    stmts = []
+    while pos < len(items):
+        lineno, s = items[pos]
+        if s == "end":
+            return stmts, pos + 1, "end"
+        if s == "else":
+            return stmts, pos + 1, "else"
+        w = first_word(s)
+        if w == "def":
+            head = s[4:].strip()
+            open_at = head.index("(")
+            close_at = head.rindex(")")
+            name = head[:open_at].strip()
+            params = [p.strip() for p in head[open_at + 1:close_at].split(",") if p.strip() != ""]
+            body, pos, term = parse_block(items, pos + 1)
+            FUNCS[name] = {"params": params, "body": body}
+        elif w == "if":
+            ST["line"] = lineno
+            cond = parse_expr(s[2:])
+            body, pos, term = parse_block(items, pos + 1)
+            els = []
+            if term == "else":
+                els, pos, term = parse_block(items, pos)
+            stmts.append(("if", lineno, cond, body, els))
+        elif w == "while":
+            cond = parse_expr(s[5:])
+            body, pos, term = parse_block(items, pos + 1)
+            stmts.append(("while", lineno, cond, body))
+        elif w == "return":
+            rest = s[6:].strip()
+            node = None
+            if rest != "":
+                node = parse_expr(rest)
+            stmts.append(("return", lineno, node))
+            pos += 1
+        elif w == "print":
+            stmts.append(("print", lineno, parse_exprs(s[5:])))
+            pos += 1
+        else:
+            rest = s[len(w):].lstrip()
+            if w != "" and rest.startswith("=") and not rest.startswith("=="):
+                stmts.append(("assign", lineno, w, parse_expr(rest[1:])))
+            else:
+                stmts.append(("expr", lineno, parse_expr(s)))
+            pos += 1
+    return stmts, pos, None
+
+
+with open("program.txt") as f:
+    raw_lines = f.read().splitlines()
+
+items = []
+for idx, raw in enumerate(raw_lines, 1):
+    s = raw.strip()
+    if s == "" or s.startswith("#"):
+        continue
+    items.append((idx, s))
+
+main_stmts, end_pos, end_term = parse_block(items, 0)
+
+top = {}
+error = None
+try:
+    run_block(main_stmts, top)
+except Fail as e:
+    error = e
+
+for line in OUT:
+    print(line)
+if error is not None:
+    print("line " + str(error.line) + ": " + error.msg)

@@ -1,0 +1,82 @@
+caches = {}
+tick = 0
+
+
+def evict_key(c):
+    entries = c["entries"]
+    best = None
+    best_rank = None
+    for k in entries:
+        e = entries[k]
+        if c["policy"] == "lru":
+            rank = (e["last"],)
+        elif c["policy"] == "fifo":
+            rank = (e["stored"],)
+        else:
+            rank = (e["uses"], e["last"])
+        if best_rank is None or rank < best_rank:
+            best = k
+            best_rank = rank
+    del entries[best]
+    c["thrown"] = c["thrown"] + 1
+
+
+for line in open("commands.txt").read().splitlines():
+    parts = line.split()
+    if len(parts) == 0:
+        continue
+    cmd = parts[0]
+    if cmd == "new":
+        caches[parts[1]] = {"policy": parts[2], "capacity": int(parts[3]), "entries": {},
+                            "hits": 0, "misses": 0, "thrown": 0}
+        continue
+    name = parts[1]
+    if name not in caches:
+        print("no cache " + name)
+        continue
+    c = caches[name]
+    entries = c["entries"]
+    if cmd == "put":
+        key = parts[2]
+        value = parts[3]
+        tick += 1
+        if key in entries:
+            entries[key]["value"] = value
+            entries[key]["last"] = tick
+            entries[key]["uses"] += 1
+        else:
+            if len(entries) >= c["capacity"]:
+                evict_key(c)
+            entries[key] = {"value": value, "stored": tick, "last": tick, "uses": 1}
+    elif cmd == "get":
+        key = parts[2]
+        tick += 1
+        if key in entries:
+            e = entries[key]
+            e["last"] = tick
+            e["uses"] += 1
+            c["hits"] += 1
+            print(e["value"])
+        else:
+            c["misses"] += 1
+            print("miss")
+    elif cmd == "drop":
+        key = parts[2]
+        if key in entries:
+            del entries[key]
+            print("dropped")
+        else:
+            print("miss")
+    elif cmd == "keys":
+        if len(entries) == 0:
+            print("empty")
+        else:
+            print(",".join(sorted(entries.keys())))
+    elif cmd == "stats":
+        gets = c["hits"] + c["misses"]
+        if gets == 0:
+            rate = 0.0
+        else:
+            rate = 100.0 * c["hits"] / gets
+        print(name + " hits " + str(c["hits"]) + " misses " + str(c["misses"]) + " thrown out "
+              + str(c["thrown"]) + " rate " + ("%.1f" % rate) + "%")

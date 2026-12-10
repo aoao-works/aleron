@@ -1,0 +1,106 @@
+DIGITS = "123456789"
+
+
+def options(g, p):
+    r = p // 9
+    c = p % 9
+    used = set()
+    for k in range(9):
+        used.add(g[r * 9 + k])
+        used.add(g[k * 9 + c])
+    br = r // 3 * 3
+    bc = c // 3 * 3
+    for dr in range(3):
+        for dc in range(3):
+            used.add(g[(br + dr) * 9 + bc + dc])
+    return [d for d in range(1, 10) if d not in used]
+
+
+def search(g, found, limit):
+    best = -1
+    best_opts = None
+    for p in range(81):
+        if g[p] == 0:
+            opts = options(g, p)
+            if best_opts is None or len(opts) < len(best_opts):
+                best = p
+                best_opts = opts
+                if len(opts) == 0:
+                    return
+    if best < 0:
+        found.append(list(g))
+        return
+    for d in best_opts:
+        g[best] = d
+        search(g, found, limit)
+        g[best] = 0
+        if len(found) >= limit:
+            return
+
+
+def clashes(g):
+    units = []
+    for k in range(9):
+        units.append([g[k * 9 + j] for j in range(9)])
+        units.append([g[j * 9 + k] for j in range(9)])
+    for br in range(0, 9, 3):
+        for bc in range(0, 9, 3):
+            units.append([g[(br + dr) * 9 + bc + dc] for dr in range(3) for dc in range(3)])
+    for u in units:
+        given = [d for d in u if d != 0]
+        if len(given) != len(set(given)):
+            return True
+    return False
+
+
+text = open("puzzles.txt").read()
+blocks = []
+current = []
+for line in text.splitlines():
+    if line.strip() == "":
+        if current:
+            blocks.append(current)
+            current = []
+    else:
+        current.append(line.rstrip())
+if current:
+    blocks.append(current)
+
+solved_count = 0
+for k, block in enumerate(blocks, 1):
+    given = 0
+    for line in block:
+        for ch in line:
+            if ch in DIGITS:
+                given += 1
+    head = "puzzle " + str(k) + ": " + str(given) + " given, "
+
+    valid = len(block) == 9 and all(len(line) == 9 and all(ch in DIGITS or ch == "." for ch in line) for line in block)
+    if not valid:
+        print(head + "wrong lines")
+        continue
+    g = []
+    for line in block:
+        for ch in line:
+            g.append(0 if ch == "." else int(ch))
+    if clashes(g):
+        print(head + "wrong clash")
+        continue
+
+    found = []
+    search(g, found, 2)
+    if len(found) == 0:
+        print(head + "no solution")
+    elif len(found) > 1:
+        print(head + "several solutions")
+    else:
+        sol = found[0]
+        row0 = "".join(str(d) for d in sol[0:9])
+        diag = 0
+        for i in range(9):
+            diag += sol[i * 9 + i] + sol[i * 9 + (8 - i)]
+        diag -= sol[40]
+        print(head + "solved " + row0 + " " + str(diag))
+        solved_count += 1
+
+print(str(solved_count) + " of " + str(len(blocks)) + " solved")

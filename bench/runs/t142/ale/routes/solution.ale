@@ -1,0 +1,105 @@
+import math
+
+cities = []
+for line in open("cities.txt").read().splitlines():
+    parts = line.split()
+    if len(parts) == 0:
+        continue
+    cities.append((parts[0], int(parts[1]), int(parts[2])))
+
+n = len(cities)
+names = [c[0] for c in cities]
+
+
+def dist(i, j):
+    dx = cities[i][1] - cities[j][1]
+    dy = cities[i][2] - cities[j][2]
+    return round(math.sqrt(dx * dx + dy * dy))
+
+
+D = []
+for i in range(n):
+    row = []
+    for j in range(n):
+        row.append(dist(i, j))
+    D.append(row)
+
+# Held-Karp over cities 1..n-1; start is city 0.
+# best[mask][j] = (cost, names of the path from start through the cities in mask, ending at j)
+m = n - 1
+INF = 10 ** 15
+best = {}
+for j in range(m):
+    mask = 1 << j
+    best[(mask, j)] = (D[0][j + 1], (names[j + 1],))
+
+for size in range(2, m + 1):
+    for mask in range(1 << m):
+        if bin(mask).count("1") != size:
+            continue
+        for j in range(m):
+            if not (mask >> j) & 1:
+                continue
+            prev_mask = mask ^ (1 << j)
+            cand = None
+            for k in range(m):
+                if not (prev_mask >> k) & 1:
+                    continue
+                entry = best.get((prev_mask, k))
+                if entry is None:
+                    continue
+                cost = entry[0] + D[k + 1][j + 1]
+                path = entry[1] + (names[j + 1],)
+                if cand is None or cost < cand[0] or (cost == cand[0] and path < cand[1]):
+                    cand = (cost, path)
+            if cand is not None:
+                best[(mask, j)] = cand
+
+full = (1 << m) - 1
+tour = None
+for j in range(m):
+    entry = best[(full, j)]
+    total = entry[0] + D[j + 1][0]
+    if tour is None or total < tour[0] or (total == tour[0] and entry[1] < tour[1]):
+        tour = (total, entry[1])
+
+best_len = tour[0]
+best_names = tour[1]
+best_order = [0] + [names.index(x) for x in best_names]
+
+# nearest neighbour
+visited = [False] * n
+visited[0] = True
+near_order = [0]
+near_len = 0
+cur = 0
+for step in range(n - 1):
+    pick = None
+    for k in range(n):
+        if visited[k]:
+            continue
+        if pick is None or D[cur][k] < D[cur][pick] or (D[cur][k] == D[cur][pick] and names[k] < names[pick]):
+            pick = k
+    visited[pick] = True
+    near_len += D[cur][pick]
+    near_order.append(pick)
+    cur = pick
+near_len += D[cur][0]
+
+near_names = " ".join(names[k] for k in near_order)
+print("best " + str(best_len) + ": " + " ".join([names[0]] + list(best_names)))
+print("nearest " + str(near_len) + ": " + near_names)
+
+saved = (near_len - best_len) / near_len * 100
+worst = -1
+worst_a = ""
+worst_b = ""
+for idx in range(n):
+    a = best_order[idx]
+    b = best_order[(idx + 1) % n]
+    leg = D[a][b]
+    if leg > worst:
+        worst = leg
+        worst_a = names[a]
+        worst_b = names[b]
+print("saved " + ("%.1f" % saved) + "%, longest leg " + worst_a + "-" + worst_b + " " + str(worst))

@@ -1,0 +1,118 @@
+import re
+
+LINE = re.compile(r'^(\S+) - - \[(\d{2})/(\w{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2}) \+0000\] "([A-Z]+) (\S+) HTTP/1\.1" (\d{3}) (\d+|-)$')
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def julian(y, mo, d):
+    a = (14 - mo) // 12
+    yy = y + 4800 - a
+    mm = mo + 12 * a - 3
+    return d + (153 * mm + 2) // 5 + 365 * yy + yy // 4 - yy // 100 + yy // 400 - 32045
+
+
+records = []
+malformed = 0
+with open("access.log") as f:
+    for raw in f.read().splitlines():
+        m = LINE.match(raw)
+        if m is None:
+            malformed += 1
+            continue
+        address = m.group(1)
+        day = int(m.group(2))
+        month = MONTHS.index(m.group(3)) + 1
+        year = int(m.group(4))
+        hh = int(m.group(5))
+        mi = int(m.group(6))
+        ss = int(m.group(7))
+        path = m.group(9).split("?")[0]
+        status = int(m.group(10))
+        sent = 0 if m.group(11) == "-" else int(m.group(11))
+        seconds = julian(year, month, day) * 86400 + hh * 3600 + mi * 60 + ss
+        records.append({
+            "address": address,
+            "hour": "%04d-%02d-%02d %02d:00" % (year, month, day, hh),
+            "path": path,
+            "status": status,
+            "sent": sent,
+            "seconds": seconds,
+        })
+
+print("requests " + str(len(records)) + " malformed " + str(malformed))
+
+by_class = [0, 0, 0, 0]
+for r in records:
+    s = r["status"]
+    if 200 <= s < 300:
+        by_class[0] += 1
+    elif 300 <= s < 400:
+        by_class[1] += 1
+    elif 400 <= s < 500:
+        by_class[2] += 1
+    elif 500 <= s < 600:
+        by_class[3] += 1
+print("status 2xx " + str(by_class[0]) + " 3xx " + str(by_class[1])
+      + " 4xx " + str(by_class[2]) + " 5xx " + str(by_class[3]))
+
+total_sent = sum(r["sent"] for r in records)
+print("sent " + str(total_sent) + " bytes")
+
+path_count = {}
+path_bytes = {}
+for r in records:
+    p = r["path"]
+    path_count[p] = path_count.get(p, 0) + 1
+    path_bytes[p] = path_bytes.get(p, 0) + r["sent"]
+top_paths = sorted(path_count.keys(), key=lambda p: (-path_count[p], p))[:5]
+for p in top_paths:
+    mean = path_bytes[p] / path_count[p]
+    print(p + " " + str(path_count[p]) + " " + ("%.1f" % mean))
+
+# most 4xx and 5xx answers; ties: the address seen first in the log
+address_order = []
+errors = {}
+for r in records:
+    a = r["address"]
+    if a not in errors:
+        address_order.append(a)
+        errors[a] = 0
+    if r["status"] >= 400:
+        errors[a] += 1
+best_addr = None
+best_errors = -1
+for a in address_order:
+    if errors[a] > best_errors:
+        best_addr = a
+        best_errors = errors[a]
+print("most errors " + best_addr + " " + str(best_errors))
+
+hour_count = {}
+for r in records:
+    h = r["hour"]
+    hour_count[h] = hour_count.get(h, 0) + 1
+busy = sorted(hour_count.keys(), key=lambda h: (-hour_count[h], h))[0]
+print("busiest hour " + busy + " " + str(hour_count[busy]))
+
+# sessions per address
+times = {}
+for r in records:
+    times.setdefault(r["address"], []).append(r["seconds"])
+session_count = 0
+longest = None
+for a in address_order:
+    seq = times[a]
+    start = seq[0]
+    last = seq[0]
+    for t in seq[1:] + [None]:
+        if t is not None and t - last <= 1800:
+            last = t
+            continue
+        session_count += 1
+        length = last - start
+        if longest is None or length > longest[0] or (length == longest[0] and start < longest[1]):
+            longest = (length, start, a)
+        if t is not None:
+            start = t
+            last = t
+print("sessions " + str(session_count) + " longest " + str(longest[0]) + " s by " + longest[2])

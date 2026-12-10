@@ -1,0 +1,95 @@
+import json
+import re
+
+
+def is_int(v):
+    return type(v) == int
+
+
+def is_num(v):
+    return type(v) == int or type(v) == float
+
+
+def check(v, d, path, faults):
+    t = d["type"]
+    if t == "string":
+        if type(v) != str:
+            faults.append((path, "expected string"))
+            return
+        if "pattern" in d and re.fullmatch(d["pattern"], v) is None:
+            faults.append((path, "does not match " + d["pattern"]))
+        if "enum" in d and v not in d["enum"]:
+            faults.append((path, "not one of " + "|".join(d["enum"])))
+        return
+    if t == "integer":
+        if not is_int(v):
+            faults.append((path, "expected integer"))
+            return
+        check_range(v, d, path, faults)
+        return
+    if t == "number":
+        if not is_num(v):
+            faults.append((path, "expected number"))
+            return
+        check_range(v, d, path, faults)
+        return
+    if t == "boolean":
+        if type(v) != bool:
+            faults.append((path, "expected boolean"))
+        return
+    if t == "list":
+        if type(v) != list:
+            faults.append((path, "expected list"))
+            return
+        if "maxItems" in d and len(v) > d["maxItems"]:
+            faults.append((path, "more than " + str(d["maxItems"]) + " items"))
+        if "items" in d:
+            for i in range(len(v)):
+                check(v[i], d["items"], path + "[" + str(i) + "]", faults)
+        return
+    # object
+    if type(v) != dict:
+        faults.append((path, "expected object"))
+        return
+    fields = d["fields"]
+    for name in fields:
+        sub = fields[name]
+        if name in v:
+            check(v[name], sub, path + "." + name, faults)
+        elif not sub.get("optional", False):
+            faults.append((path + "." + name, "missing"))
+    for name in v:
+        if name not in fields:
+            faults.append((path + "." + name, "unknown field"))
+
+
+def check_range(v, d, path, faults):
+    if "min" in d and v < d["min"]:
+        faults.append((path, "below " + str(d["min"])))
+    if "max" in d and v > d["max"]:
+        faults.append((path, "above " + str(d["max"])))
+
+
+schema = json.load(open("schema.json"))
+records = json.load(open("records.json"))
+
+total_faults = 0
+fine = 0
+by_name = {}
+for k in range(len(records)):
+    faults = []
+    check(records[k], schema, "", faults)
+    if len(faults) == 0:
+        fine += 1
+    for path, msg in faults:
+        print("record " + str(k) + path + ": " + msg)
+        total_faults += 1
+        m = re.findall(r"\.([^.\[]+)", path)
+        if len(m) > 0:
+            name = m[-1]
+            by_name[name] = by_name.get(name, 0) + 1
+
+print(str(fine) + " of " + str(len(records)) + " records are fine, " + str(total_faults) + " faults")
+top = sorted(by_name.keys(), key=lambda n: (-by_name[n], n))[:3]
+for name in top:
+    print(name + " " + str(by_name[name]))
