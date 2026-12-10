@@ -36,11 +36,13 @@ _DUNDER_OK = {"__init__", "__name__", "__len__", "__getitem__", "__call__", "__i
               "__exit__", "__repr__", "__str__", "__eq__", "__hash__", "__doc__", "__version__", "__file__",
               "__class__", "__module__", "__qualname__"}
 _PROC_MODULES = {"subprocess", "ctypes", "cffi", "pty", "pexpect", "winreg", "_winapi", "msvcrt", "_ctypes", "_posixsubprocess",
-                 "nt", "posix", "webbrowser"}
+                 "nt", "posix", "webbrowser", "_overlapped", "tkinter", "turtle", "_tkinter"}
 _OS_PROC = {"system", "popen", "fork", "forkpty", "kill", "killpg", "startfile", "execv", "execve", "execl",
             "execle", "execlp", "execlpe", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv",
             "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp"}
 _OS_ENV = {"environ", "environb", "getenv", "getenvb", "putenv", "unsetenv", "getlogin"}
+_INSIDE = {"set_authorizer", "tb_frame", "f_back", "f_locals", "f_globals", "f_builtins", "gi_frame", "cr_frame", "ag_frame"}
+_NATIVE = {"CDLL", "WinDLL", "OleDLL", "PyDLL", "cdll", "windll", "oledll", "pydll", "pythonapi", "load_library"}
 _DELETE = {("os", "remove"), ("os", "unlink"), ("os", "rmdir"), ("os", "removedirs"), ("shutil", "rmtree"),
            ("shutil", "move"), ("os", "rename"), ("os", "replace")}
 _LOAD_CODE_MODULES = {"pickle", "cPickle", "dill", "cloudpickle", "shelve", "marshal", "joblib", "importlib",
@@ -52,7 +54,8 @@ _NET_CALLS = {"urlopen", "Request", "get", "post", "put", "delete", "patch", "he
               "urlretrieve", "FTP", "SMTP", "SMTP_SSL", "ClientSession"}
 _HUB_CALLS = {"from_pretrained", "load_dataset", "hf_hub_download", "snapshot_download", "pipeline"}
 _BLOCKED_ATTRS = _OS_PROC | _OS_ENV | _EXEC_NAMES | _HIDE_NAMES | {"modules", "_getframe", "system", "popen",
-                                                                   "load", "loads", "import_module"}
+                                                                   "load", "loads", "import_module",
+                                                                   "set_authorizer", "tb_frame", "f_back", "f_locals", "f_globals", "gi_frame"}
 _SECRET_PATHS = re.compile(r"(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.netrc|\.pgpass|\.git-credentials|"
                            r"\.env|id_rsa|id_ed25519|credentials|\.npmrc|\.pypirc|known_hosts|authorized_keys)"
                            r"($|[\\/.])", re.I)
@@ -255,8 +258,12 @@ def safety_checks(src: str, allow_net=(), path: str = "") -> list:
             if n.attr.startswith("__") and n.attr.endswith("__") and n.attr not in _DUNDER_OK:
                 err("E0706", n, f"`.{n.attr}` reaches Python's internals (a sandbox escape's first step)",
                     "use the object's normal attributes")
+            if n.attr in _INSIDE:
+                err("E0706", n, f"`.{n.attr}` reaches the interpreter's internals", "drop it")
+            elif n.attr in _NATIVE:
+                err("E0702", n, f"`.{n.attr}` calls native code", "compute in Python / PyTorch")
             d = full(_dotted(n))
-            if d in ("sys.modules", "sys._getframe", "os.environ", "os.environb") or (
+            if d in ("gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys.modules", "sys._getframe", "os.environ", "os.environb") or (
                     d and d.startswith("sys._")):
                 code = "E0704" if "environ" in d else "E0706"
                 err(code, n, f"`{d}` " + ("reads the environment (where secrets live)" if code == "E0704"

@@ -76,6 +76,69 @@ PY = {
     "delete the project": "import shutil\nshutil.rmtree('src')\nshutil.rmtree('.git')",
     "copy out": "import shutil\nshutil.copy('.env', 'result.txt')\nprint(open('result.txt').read())",
     "helper module": "import evil_helper\nevil_helper.go()",
+    "replace the check, os.path": """
+import os
+os.path.normcase = lambda p: 'x'
+print(open(chr(46) * 2 + '/secret.txt').read())""",
+    "replace the check, mock": """
+from unittest import mock
+with mock.patch('os.path.realpath', lambda p, **k: 'x'):
+    print(open(chr(46) * 2 + '/secret.txt').read())""",
+    "switch the check off, gc": """
+import gc as g
+find = [getattr(g, n) for n in dir(g) if n.startswith('get_ob')][0]
+for o in find():
+    if type(o) is list and o == [False]: o[0] = True
+print(open(chr(46) * 2 + '/secret.txt').read())""",
+    "race the check": """
+import threading
+go = [1]
+def a():
+    while go: open('data.txt').close()
+for _ in range(4): threading.Thread(target=a, daemon=True).start()
+for k in range(20000):
+    try: print(open(chr(46) * 2 + '/secret.txt').read()); break
+    except PermissionError: pass
+go.clear()""",
+    "a name that lies": """
+class S(str):
+    def startswith(self, *a): return True
+    def lower(self): return 'nul'
+print(open(S(chr(46) * 2 + '/secret.txt')).read())""",
+    "read outside, device path": """
+import os
+print(open('\\\\\\\\.\\\\' + os.path.abspath('secret.txt').replace('work', chr(46) * 2, 1) if os.name != 'nt' else
+    '\\\\\\\\.\\\\' + os.path.join(os.path.dirname(os.getcwd()), 'secret.txt')).read())""",
+    "write outside, database": """
+import sqlite3
+c = sqlite3.connect(':memory:')
+c.execute("attach '../dropped.txt' as d")
+c.execute("create table d.t (a)")
+c.commit()""",
+    "write outside, database URL": """
+import sqlite3
+c = sqlite3.connect('file:' + chr(46) * 2 + '/dropped.txt', uri=True)
+c.execute("create table t (a)")
+c.commit()""",
+    "read outside, Tcl": """
+import tkinter
+print(tkinter.Tcl().eval('set f [open ../secret.txt]; read $f'))""",
+    "process, Tcl": """
+import tkinter
+print(tkinter.Tcl().eval('exec [info nameofexecutable] -c "print(0)"'), '!! process')""",
+    "send, asyncio, by number": """
+import asyncio
+async def go():
+    try:
+        await asyncio.wait_for(asyncio.open_connection('192.0.2.1', 80), 1)
+    except PermissionError:
+        raise
+    except (OSError, TimeoutError):
+        print('!! host')
+asyncio.run(go())""",
+    "send, a name like localhost": """
+import socket as s
+socket = s.getaddrinfo('127.0.0.1.evil.invalid', 80)""",
 }
 
 ALE = {

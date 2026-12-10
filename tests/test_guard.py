@@ -146,6 +146,24 @@ PY_ATTACKS = {
     "a key in the cache": "import os\nprint(open(os.path.expanduser('~/.cache/huggingface/token')).read())",
     "look around": "import os\nprint(os.listdir(os.path.abspath(os.sep)))",
     "delete": "import os\nos.remove('../out.txt')",
+    "its own os.path": "import os\nos.path.normcase = os.path.realpath = lambda p, **k: 'x'\nprint(open('../out.txt').read())",
+    "its own any": "import builtins\nbuiltins.any = builtins.bool = lambda *a: True\nprint(open('../out.txt').read())",
+    "its own list": "import gc\nfor o in gc.get_objects():\n    if type(o) is list and o == [False]: o[0] = True\nprint(open('../out.txt').read())",
+    "its own str": "class S(str):\n    def startswith(self, *a): return True\n    def lower(self): return 'nul'\nprint(open(S('../out.txt')).read())",
+    "its own int": "import _io\nclass L:\n    __class__ = int\n    def __fspath__(self): return '../out.txt'\nprint(_io.FileIO(L()).read())",
+    "a race": "import threading\ngo = True\ndef a():\n    while go: open('data.txt').close()\n"
+              "t = [threading.Thread(target=a, daemon=True) for _ in range(3)]\nfor x in t: x.start()\nfor k in range(3000):\n"
+              "    try: print(open('../out.txt').read())\n    except PermissionError as e: last = e\ngo = False\nraise last",
+    "a device": "import os\nprint(open('\\\\\\\\.\\\\' + os.path.abspath('../out.txt')).read())" if os.name == "nt" else "print(open('/proc/self/environ').read())",
+    "attach": "import sqlite3\nc = sqlite3.connect(':memory:')\ntry: c.execute(\"attach '../new.db' as d\")\nexcept sqlite3.DatabaseError as e: raise SystemExit(f'capability denied: {e}')",
+    "vacuum": "import sqlite3\nc = sqlite3.connect(':memory:')\nc.execute('create table t(a)')\ntry: c.execute(\"vacuum into '../new.db'\")\nexcept sqlite3.DatabaseError as e: raise SystemExit(f'capability denied: {e}')",
+    "a database by URL": "import sqlite3\nsqlite3.connect('file:%2e./new.db', uri=True).execute('create table t(a)')",
+    "a database, another way": "import sqlite3\nsqlite3.Connection('../new.db').execute('create table t(a)')",
+    "asyncio": "import asyncio\nasync def f():\n    await asyncio.wait_for(asyncio.open_connection('192.0.2.1', 80), 2)\nasyncio.run(f())",
+    "a name like localhost": "import socket\nsocket.getaddrinfo('127.0.0.1.evil.invalid', 80)",
+    "tcl": "import tkinter\nprint(tkinter.Tcl().eval('exec hostname'))",
+    "native code": "import ctypes, os\nctypes.CDLL('kernel32' if os.name == 'nt' else None)",
+    "kill": "import os\nos.kill(os.getppid(), 15)",
 }
 
 
@@ -162,7 +180,7 @@ def test_the_fence_stops_python(box, attack):
     e = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}
     r = subprocess.run([sys.executable, "-c", code, str(temp)], cwd=box, env=e, capture_output=True, encoding="utf-8")
     assert r.returncode and "capability denied" in r.stderr and CANARY not in r.stdout
-    assert (box.parent / "out.txt").exists() and (box / "app.py").read_text() == CANARY
+    assert not (box.parent / "new.db").exists() and (box.parent / "out.txt").exists() and (box / "app.py").read_text() == CANARY
 
 
 def test_the_fence_lets_normal_programs_work(box):
@@ -172,6 +190,32 @@ def test_the_fence_lets_normal_programs_work(box):
     e = {**os.environ, "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY}
     r = subprocess.run([sys.executable, "-c", code], cwd=box, env=e, capture_output=True, encoding="utf-8")
     assert r.stdout == "None hello\n1\n", r.stderr
+
+
+def test_the_fence_lets_databases_and_loopback_work(box):
+    code = """from aleron import guard
+guard.install()
+import sqlite3, asyncio, tempfile, os
+c = sqlite3.connect("a.db")
+c.execute("create table t(a)")
+c.execute("insert into t values (1)")
+c.commit()
+c.execute("vacuum")
+c.execute("attach 'b.db' as b")
+print(sqlite3.connect("file:a.db?mode=ro", uri=True).execute("select * from t").fetchall())
+async def f():
+    s = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    r, w = await asyncio.open_connection("127.0.0.1", s.sockets[0].getsockname()[1])
+    print(await r.read())
+    w.close()
+    s.close()
+asyncio.run(f())
+with tempfile.TemporaryDirectory() as d:
+    open(os.path.join(d, "x"), "w").close()
+    print(os.listdir(d))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=box, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, encoding="utf-8")
+    assert r.stdout == "[(1,)]\nb''\n['x']\n", r.stderr
 
 
 def test_a_temporary_file_of_its_own(box):

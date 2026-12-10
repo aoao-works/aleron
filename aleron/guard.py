@@ -145,11 +145,17 @@ KEEP_START = ("PYTHON", "OMP_", "MKL_", "OPENBLAS_", "CUDA_", "TORCH_", "KMP_", 
 
 
 def keep_env() -> None:
+    gone = set()
     for k in list(os.environ):
         u = k.upper()
         if u not in KEEP and not u.startswith(KEEP_START) or any(
                 w in u for w in ("TOKEN", "SECRET", "PASSW", "API_KEY", "APIKEY", "CREDENTIAL")):
             del os.environ[k]
+            gone.add(u)
+    first = getattr(sys.modules.get(os.name), "environ", {})         # what `os` made its own copy from
+    for k in list(first):
+        if (k.decode(errors="replace") if isinstance(k, bytes) else k).upper() in gone:
+            del first[k]
 
 
 class Denied(PermissionError):
@@ -159,14 +165,55 @@ class Denied(PermissionError):
 def install(files=()) -> None:
     """From here on, this process stays in the working folder, on the allowed hosts, and starts nothing.
     files: what it may read elsewhere besides Python's own folders."""
-    real = os.path.realpath
+    sealed()["fence"](files)
+
+
+def sealed() -> dict:
+    """What is in this file, on copies of `os`, `os.path` and the built-in functions: a program that puts a function of
+    its own in place of one of those (`os.path.realpath = ...`) does not change what the fence does."""
+    import builtins
+    function, module, kept = type(sealed), type(sys), dict(vars(builtins))
+
+    def copy(space: dict, **others) -> dict:
+        out: dict = {"__builtins__": kept}
+        for k, v in space.items():
+            if type(v) is function:
+                f = function(v.__code__, out, k, v.__defaults__, v.__closure__)
+                f.__kwdefaults__ = v.__kwdefaults__
+                v = f
+            elif type(v) is set:
+                v = frozenset(v)
+            if k != "__builtins__":
+                out[k] = v
+        out.update(others)
+        return out
+
+    own, path = module("os"), module("path")
+    vars(own).update(vars(os))
+    vars(path).update(copy(vars(os.path), os=own))
+    own.path = path
+    return copy(globals(), os=own)
+
+
+STARTS = {"subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile", "os.startfile/2",
+          "os.fork", "os.forkpty", "pty.spawn", "_winapi.CreateProcess", "_winapi.TerminateProcess", "os.killpg",
+          "winreg.SetValue", "winreg.CreateKey", "winreg.DeleteKey", "winreg.DeleteValue", "winreg.SaveKey", "winreg.LoadKey",
+          "winreg.ConnectRegistry", "sqlite3.load_extension", "sqlite3.enable_load_extension"}
+INSIDE = {"gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys._current_frames", "sys._current_exceptions"}
+CHANGES = {"os.remove", "os.rmdir", "os.mkdir", "os.truncate", "os.chmod", "os.utime", "os.chown", "shutil.rmtree"}
+CHANGES_TWO = {"os.rename", "os.link", "os.symlink", "shutil.move", "_winapi.CreateJunction"}
+
+
+def fence(files) -> None:
+    real, frame = os.path.realpath, sys._getframe
     cwd, home = real("."), real(os.path.expanduser("~"))
     dirs = [real(d) for d in allowed_dirs()]
     temp = next((d for d in map(os.environ.get, ("TMPDIR", "TEMP", "TMP")) if d and os.path.isdir(d)), None)
     if temp is None:
         import tempfile
         temp = tempfile.gettempdir()
-        tempfile.tempdir = None
+    if "tempfile" in sys.modules:
+        sys.modules["tempfile"].tempdir = None
     # its own folder for temporary files, made when it is needed: other programs leave theirs beside it
     temp, made = os.path.join(real(temp), f"aleron-{os.getpid()}"), []
     os.environ.update(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), temp))
@@ -178,14 +225,23 @@ def install(files=()) -> None:
     system = [real(p) for p in ([os.environ.get("SYSTEMROOT") or "C:\\Windows"] if os.name == "nt" else (
         "/usr", "/lib", "/lib64", "/bin", "/etc", "/proc", "/sys", "/dev", "/opt", "/nix", "/System", "/Library"))]
     given = {os.path.normcase(real(f)) for f in files}
-    hosts, known = allowed_hosts(), set()
-    busy = [False]
+    mine = [cwd, *dirs]
+    hosts, known, asking, making = allowed_hosts(), set(), set(), set()
+    patched, watched = [], []
+
+    def text_of(x) -> str:
+        """A path or a host as a str that is nothing else: a class of the program's own could answer differently each time."""
+        if issubclass(type(x), str):
+            return str.__getitem__(x, slice(None))
+        if issubclass(type(x), (bytes, bytearray)):
+            return bytes(bytearray.__getitem__(bytearray(x), slice(None))).decode("utf-8", "surrogateescape")
+        raise Denied("capability denied: this is not the name of a file or a host")
 
     def path_of(p):
-        if isinstance(p, int) or p is None:
+        if p is None or issubclass(type(p), int):
             return None
-        p = os.fsdecode(p)
-        return None if p.startswith("\\\\.\\") or p in ("nul", "NUL", "/dev/null") else p
+        p = text_of(p)
+        return None if p.lower() in ("nul", "/dev/null", "\\\\.\\nul") else p
 
     def look(p, write: bool) -> None:
         p = path_of(p)
@@ -202,7 +258,6 @@ def install(files=()) -> None:
             atexit.register(shutil.rmtree, temp, ignore_errors=True)
         if os.path.normcase(full) in given and not write:
             return
-        mine = [cwd, *dirs]
         root = next((r for r in mine if beneath(full, r)), None)
         if secret(os.path.relpath(full, root) if root else full) and not (not root and any(
                 beneath(full, r) for r in python) and full.endswith((".py", ".pyc", "cacert.pem"))):
@@ -224,64 +279,174 @@ def install(files=()) -> None:
                 beneath(full, home) or not any(beneath(full, r) for r in system)):
             raise Denied(f"capability denied: {p!r} is outside the program's folder")
 
-    def host_ok(host) -> bool:
-        host = host.decode("idna") if isinstance(host, bytes) else str(host or "localhost")
-        return host.lower() in hosts or host.startswith("127.") or host in known
+    def host_name(host) -> str:
+        return "localhost" if host is None or host == "" else text_of(host).lower()
+
+    def host_ok(host: str) -> bool:
+        return host in hosts or host in known or host.startswith("127.") and all(ch in "0123456789." for ch in host)
+
+    def connects(at) -> None:
+        if at is None:
+            return
+        if not issubclass(type(at), tuple):
+            raise Denied(f"capability denied: {at!r} leads to another program")       # a Unix socket, a pipe
+        host = tuple.__getitem__(at, 0) if tuple.__len__(at) else None
+        if issubclass(type(host), int) or not host_ok(host_name(host)):
+            raise Denied(f"capability denied: network access to {host!r} (allow it with --allow-net)")
+
+    def resolves(host: str) -> None:
+        """The addresses of a host that is allowed are allowed."""
+        import _socket
+        import _thread
+        me, ask = _thread.get_ident(), _socket.getaddrinfo
+        if me in asking or host in LOOPBACK or host in known or type(ask) is not type(len) or ask.__name__ != "getaddrinfo":
+            return
+        asking.add(me)
+        try:
+            for info in ask(host, None):
+                known.add(info[4][0])
+        except OSError:
+            pass
+        finally:
+            asking.discard(me)
+
+    def database(name: str) -> None:
+        """The file of an SQLite database, which may be a URL: file:../x.db?mode=ro"""
+        if name in (":memory:", ""):
+            return
+        look(name, True)
+        if name[:5].lower() == "file:":
+            head, *rest = name[5:].split("#")[0].split("?")[0].split("%")
+            at = head + "".join((chr(int(r[:2], 16)) if r[:2].isalnum() else "?") + r[2:] for r in rest)
+            if at.startswith("//"):
+                at = "/" + at[2:].partition("/")[2]
+            if at[:1] == "/" and at[2:3] == ":":
+                at = at[1:]
+            if at not in (":memory:", ""):
+                look(at, True)
+
+    def authorize(action, name, *_) -> int:
+        if action == 24:                     # attach 'x.db'; vacuum into 'x.db'
+            try:
+                if name is None:
+                    return 1
+                database(text_of(name))
+            except PermissionError:
+                return 1
+        return 0
+
+    def databases() -> None:
+        """A connection to a database: what it opens later is looked at too."""
+        import _sqlite3
+        import _thread
+        connect, limit = _sqlite3.connect, _sqlite3.Connection.set_authorizer
+
+        def checked(database, *args, **kw):
+            me = _thread.get_ident()
+            making.add(me)
+            try:
+                c = connect(database if issubclass(type(database), (str, bytes)) else os.fspath(database), *args, **kw)
+            finally:
+                making.discard(me)
+            limit(c, authorize)
+            return c
+
+        for m in (_sqlite3, *(sys.modules[n] for n in ("sqlite3", "sqlite3.dbapi2") if n in sys.modules)):
+            m.connect = checked
+
+    def asyncio_connects(events) -> None:
+        """Windows' asyncio connects without an audit event."""
+        proactor = events.IocpProactor
+        connect, sendto = proactor.connect, proactor.sendto
+
+        def checked(self, conn, address):
+            connects(address)
+            return connect(self, conn, address)
+
+        def checked_sendto(self, conn, buf, flags=0, addr=None):
+            connects(addr)
+            return sendto(self, conn, buf, flags, addr)
+
+        def connect_pipe(self, address):
+            raise Denied(f"capability denied: {address!r} leads to another program")
+
+        proactor.connect, proactor.sendto, proactor.connect_pipe = checked, checked_sendto, connect_pipe
+
+    def program_calls() -> bool:
+        """Does the program's own code load native code, and not a library for itself?"""
+        f = frame(2)
+        while f is not None and os.path.basename(os.path.dirname(f.f_code.co_filename)) == "ctypes":
+            f = f.f_back
+        if f is None or f.f_code.co_filename.startswith("<frozen"):
+            return False
+        at = os.path.normcase(os.path.abspath(f.f_code.co_filename))
+        return at in given or any(beneath(at, r) for r in mine) and not any(beneath(at, r) for r in python if r not in mine)
 
     def hook(event: str, args: tuple) -> None:
-        if busy[0]:
-            return
         if event == "open":
             p, mode, flags = args
             write = isinstance(mode, str) and any(ch in mode for ch in "wax+") or \
                 not isinstance(mode, str) and isinstance(flags, int) and bool(
                     flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
-            busy[0] = True
-            try:
-                look(p, write)
-            finally:
-                busy[0] = False
-        elif event in ("os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.link", "os.symlink", "os.truncate",
-                       "os.chmod", "shutil.rmtree", "shutil.move"):
-            busy[0] = True
-            try:
-                for p in args[:2] if event in ("os.rename", "os.link", "os.symlink", "shutil.move") else args[:1]:
-                    look(p, True)
-            finally:
-                busy[0] = False
-        elif event in ("os.listdir", "os.scandir", "sqlite3.connect"):
-            busy[0] = True
-            try:
-                if args[0] not in (":memory:", ""):
-                    look(args[0], event == "sqlite3.connect")
-            finally:
-                busy[0] = False
+            look(p, write)
+            if mode is None and os.name != "nt" and (p := path_of(p)) and ".." in p.split("/") and not p.startswith("/"):
+                raise Denied(f"capability denied: {p!r} is outside the program's folder")        # (of which folder: dir_fd)
+        elif event in CHANGES:
+            look(args[0], True)
+        elif event in CHANGES_TWO:
+            for p in args[:2]:
+                look(p, True)
+        elif event in ("os.listdir", "os.scandir"):
+            look(args[0], False)
         elif event == "socket.bind":
             at = args[1]
-            if isinstance(at, tuple) and at and not (str(at[0]).startswith("127.") or at[0] in LOOPBACK):
-                raise Denied(f"capability denied: the program may not listen on {at[0]!r}")
-        elif event == "webbrowser.open":
-            raise Denied("capability denied: the program may not open a browser")
-        elif event in ("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile",
-                       "os.startfile/2", "os.fork", "os.forkpty", "pty.spawn", "_winapi.CreateProcess",
-                       "winreg.SetValue", "winreg.CreateKey", "winreg.DeleteKey"):
-            raise Denied(f"capability denied: the program may not start processes ({event})")
-        elif event in ("socket.getaddrinfo", "socket.gethostbyname"):
+            if issubclass(type(at), tuple):
+                host = text_of(tuple.__getitem__(at, 0)) if tuple.__len__(at) else ""
+                if not (host.startswith("127.") or host in LOOPBACK):
+                    raise Denied(f"capability denied: the program may not listen on {host!r}")
+            else:
+                look(at, True)
+        elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+            connects(args[1])
+        elif event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"):
             host = args[0]
+            if event == "socket.getnameinfo":
+                host = tuple.__getitem__(host, 0)
+            host = host_name(host)
             if not host_ok(host):
                 raise Denied(f"capability denied: network access to {host!r} (allow it with --allow-net)")
-            busy[0] = True
-            try:
-                import socket
-                for info in socket.getaddrinfo(host, None):
-                    known.add(info[4][0])
-            except OSError:
-                pass
-            finally:
-                busy[0] = False
-        elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
-            at = args[1]
-            if isinstance(at, tuple) and at and not host_ok(at[0]):
-                raise Denied(f"capability denied: network access to {at[0]!r} (allow it with --allow-net)")
+            resolves(host)
+        elif event == "socket.__new__":
+            events = sys.modules.get("asyncio.windows_events")
+            if events is not None and not patched:
+                patched.append(1)
+                asyncio_connects(events)
+        elif event == "sqlite3.connect":
+            import _thread
+            if _thread.get_ident() not in making:
+                raise Denied("capability denied: open a database with sqlite3.connect")
+            database(text_of(args[0]))
+        elif event == "import":
+            if args[0] == "sqlite3" and not watched:
+                watched.append(1)
+                databases()
+            if args[0] == "_tkinter":
+                raise ImportError("capability denied: windows (tkinter) are drawn by Tcl, which can start programs")
+        elif event == "webbrowser.open":
+            raise Denied("capability denied: the program may not open a browser")
+        elif event in STARTS or event == "os.kill" and args[0] != os.getpid():
+            raise Denied(f"capability denied: the program may not start processes ({event})")
+        elif event in INSIDE:
+            raise Denied(f"capability denied: the program may not look inside Python ({event})")
+        elif event == "_winapi.CreateFile":
+            if not text_of(args[0]).startswith("\\\\.\\pipe\\pyc-"):           # (the pipes of multiprocessing)
+                look(args[0], True)
+        elif event.startswith("ctypes.") and program_calls():
+            raise Denied(f"capability denied: the program may not call native code ({event})")
 
+    if "sqlite3" in sys.modules:             # (the check has loaded it)
+        watched.append(1)
+        databases()
+    sys.modules.pop("_tkinter", None)
+    sys.modules.pop("tkinter", None)
     sys.addaudithook(hook)

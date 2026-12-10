@@ -179,7 +179,7 @@ Programs written in both languages to do the same thing (Windows 11, Python 3.15
 | Time, 168 Python programs that agents wrote, run with `aleron run x.py` | 53 s | **22 s** (43 s the first time); 167 print the same, one is refused for its `eval` |
 | Time, 18 machine-learning programs (start-up included) | 57 s | **18 s** |
 | Bugs found before running, of 215 and 210 random mistakes in the general programs | 26% (pyflakes) | **67%** |
-| Attacks that worked, of 43 Python programs | 43 | **0** (`aleron run x.py`; 28 refused before running, 15 stopped when they tried) |
+| Attacks that worked, of 55 Python programs | 55 | **0** (`aleron run x.py`; 37 refused before running, 18 stopped when they tried) |
 
 On Python code that has no mistakes the check should say nothing: it reports nothing in 1029 of 1030 programs that agents
 wrote (the other one uses `eval`), and 6 lines in the 693 files of Python's standard library.

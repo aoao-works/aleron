@@ -287,7 +287,10 @@ device) while checking. Such a program runs on the PyTorch backend.
 no writing of hidden files, executables or over source code; only the hosts the **person running it** allows
 (`--allow-net`), because the hosts a program declares are its author's wish. Extern Python is checked by
 `pysafe.py` before it runs and runs behind an audit hook; `aleron run x.py` does the same for a Python program. The
-audit hook is a fence against careless or injected code, not a sandbox: native code can step over it.
+audit hook works on its own copies of `os`, `os.path` and the built-in functions, so a program that replaces one of them
+does not change it, and it keeps no state between threads. What has no audit event is covered by hand: SQLite's
+`attach`, connections of Windows' asyncio, Tcl (`tkinter` is refused). It is a fence against careless or injected code,
+not a sandbox: native code can step over it.
 
 ### 4.7 Two engines
 A program without tensors can run as Python or as JavaScript (`jsgen.py`, `rt.js`; Node.js with its permission model
