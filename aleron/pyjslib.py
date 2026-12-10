@@ -537,7 +537,8 @@ class Library:
             return f"new {self.setcls(st)}()", {st}
         code, ty = self.seq(args[0], loose=True)
         self.add(st.elem, self.elems(ty))
-        return f"new {self.setcls(st)}(it({code}))", {st}
+        cls = self.setcls(st)  # an OSet takes a dict as it is: CPython has a way of its own with it
+        return f"new {cls}({code})" if cls == "OSet" else f"new {cls}(it({code}))", {st}
 
     def b_frozenset(self, args, kws, node):
         return self.b_set(args, kws, node, True)
@@ -1211,8 +1212,9 @@ class Library:
         from .pyjs import only
         if name in ("issubset", "issuperset", "isdisjoint") and only(args[0].ty, "set"):
             return {"issubset": f"subset({o}, {a[0]})", "issuperset": f"subset({a[0]}, {o})", "isdisjoint": f"(setAnd({o}, {a[0]}).size === 0)"}[name], "b"
-        if name == "pop" and all(t.elem <= {"s"} for t in oty):
-            return f"setPop({o})", "s"
+        if name == "pop":
+            self.ordered(oty)
+            return f"setPop({o})", frozenset().union(*(t.elem for t in oty))
         self.nojs(f"set.{name}")
 
     def m_deque(self, o, oty, name, args, kws, node):

@@ -260,12 +260,52 @@ def test_slow_programs_move(tmp_path):
 
 
 @pytest.mark.parametrize("show", ["print(d)", "print(list(d))", "print(d.popitem())", "for x in s: print(x)", "print(max(d, key=d.get))"])
-def test_the_order_of_a_set(show):
-    """CPython's order of a set of numbers is not known here: what would show it is left to CPython."""
+def test_the_order_of_a_set(show, tmp_path):
+    """A set of ints has CPython's order, where it shows."""
     src = "s = {10, 3, 7, 100, 64, 33}\nd = {}\nfor x in s:\n    d[x] = d.get(x, 0) + 1\n"
     pyjs.generate(ast.parse(src + "print(len(d))\n"))
-    with pytest.raises(pyjs.NoJs):
-        pyjs.generate(ast.parse(src + show + "\n"))
+    if sys.version_info[:2] != (3, 15):
+        with pytest.raises(pyjs.NoJs):
+            pyjs.generate(ast.parse(src + show + "\n"))
+        return
+    js, _ = pyjs.generate(ast.parse(src + show + "\n"))
+    assert "new OSet(" in js
+    (tmp_path / "x.ale").write_text(src + show + "\n", encoding="utf-8")
+    assert ale(tmp_path / "x.ale", tmp_path).stdout == python(src + show + "\n", tmp_path).stdout
+
+
+@pytest.mark.skipif(sys.version_info[:2] != (3, 15), reason="the sets of CPython 3.15")
+@pytest.mark.parametrize("val", ["r.randrange(-40, 40)", "r.randrange(10 ** 9) * 1000003", "(r.randrange(9), r.randrange(9))"])
+def test_sets_like_cpython(val, tmp_path):
+    src = f"""
+import random
+r = random.Random(7)
+pool = [set({val} for _ in range(r.randrange(40))) for _ in range(4)]
+for step in range(300):
+    i, j, k = r.randrange(4), r.randrange(4), r.randrange(4)
+    a, b = pool[i], pool[j]
+    op = r.randrange(14)
+    if op == 0: pool[k] = a | b
+    elif op == 1: pool[k] = a & b
+    elif op == 2: pool[k] = a - b
+    elif op == 3: pool[k] = a ^ b
+    elif op == 4: a |= b
+    elif op == 5: a -= b
+    elif op == 6: a &= b
+    elif op == 7 and a: print(a.pop())
+    elif op == 8: pool[k] = set(a)
+    elif op == 9: pool[k] = {{x for x in a if r.randrange(3)}}
+    elif op == 10: pool[k] = set({{x: 1 for x in b}})
+    elif op == 11: pool[k] = set(list(a) + list(b))
+    elif op == 12:
+        for x in list(a)[:9]: a.discard(x)
+    for _ in range(r.randrange(20)): a.add({val})
+    print(step, op, list(pool[i]), pool[k])
+"""
+    js, _ = pyjs.generate(ast.parse(src))
+    assert "new OSet(" in js
+    (tmp_path / "x.ale").write_text(src, encoding="utf-8")
+    assert ale(tmp_path / "x.ale", tmp_path, "js").stdout == python(src, tmp_path).stdout
 
 
 def test_ints_and_infinity(tmp_path):
