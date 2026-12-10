@@ -3,16 +3,44 @@ import ast
 from ast import AST
 
 
+class Kids(dict):
+    """The fields of a class of nodes that may hold nodes (its `ctx` is left out)."""
+
+    def __missing__(self, cls):
+        no = {"ctx", "id", "attr", "arg", "kind", "type_comment", "module", "level", "conversion", "is_async", "simple", "tag", "rest"}
+        self[cls] = out = () if cls is ast.Constant else tuple(
+            f for f in cls._fields if f not in no and (f != "name" or cls is getattr(ast, "TypeAlias", None)))
+        return out
+
+
+KIDS = Kids()
+
+
 def walk(node):
+    todo = getattr(node, "every", None)
+    if todo is not None:
+        yield from todo
+        return
     todo = [node]
     for n in todo:                           # it grows meanwhile
         yield n
-        for f in n._fields:
+        for f in KIDS[n.__class__]:
             v = getattr(n, f, None)
             if v.__class__ is list:
                 todo += [x for x in v if isinstance(x, AST)]
             elif isinstance(v, AST):
                 todo.append(v)
+
+
+def children(node):
+    for f in KIDS[node.__class__]:
+        v = getattr(node, f, None)
+        if v.__class__ is list:
+            for x in v:
+                if isinstance(x, AST):
+                    yield x
+        elif isinstance(v, AST):
+            yield v
 
 
 def text(n) -> str:
@@ -33,3 +61,16 @@ def same(a, b) -> bool:
     if isinstance(a, AST):
         return all(same(getattr(a, f, None), getattr(b, f, None)) for f in a._fields if f != "ctx")
     return a == b
+
+
+_parsed: dict = {}
+
+
+def parse(src: str):
+    """The tree of a program that nobody changes: it is parsed once."""
+    tree = _parsed.get(src)
+    if tree is None:
+        tree = ast.parse(src)
+        tree.every = list(walk(tree))
+        _parsed[src] = tree
+    return tree

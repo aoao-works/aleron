@@ -510,7 +510,7 @@ class Walker:
                     given |= self.names_in(ast.Module([n], []))
                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                         continue
-                todo += ast.iter_child_nodes(n)
+                todo += trees.children(n)
             for name, n in added.items():
                 if name not in given and name not in self.global_names and not hasattr(builtins, name):
                     self.report("E0101", f"`{name}` has no value before this line adds to it", n, f"{name} = 0 before it")
@@ -715,7 +715,7 @@ class Walker:
     # ---- names
     def names_in(self, node) -> frozenset:
         """The names a function (or the module) gives a value."""
-        out, todo = set(), list(ast.iter_child_nodes(node))
+        out, todo = set(), list(trees.children(node))
         while todo:
             n = todo.pop()
             if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
@@ -735,7 +735,7 @@ class Walker:
             elif isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                 out |= {x.target.id for x in trees.walk(n) if isinstance(x, ast.NamedExpr)}
                 continue
-            todo += ast.iter_child_nodes(n)
+            todo += trees.children(n)
         return frozenset(out)
 
     def load(self, name, node):
@@ -1523,7 +1523,7 @@ class Walker:
         self.tick()
         m = getattr(self, "ex_" + type(e).__name__, None)
         if m is None:
-            for x in ast.iter_child_nodes(e):
+            for x in trees.children(e):
                 if isinstance(x, ast.expr):
                     self.ev(x)
             return ANY
@@ -3164,7 +3164,7 @@ def certain(body, i: str):
         elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             todo.append(n.generators[0].iter)
         elif not isinstance(n, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            todo += ast.iter_child_nodes(n)
+            todo += trees.children(n)
 
 
 FITS = {f: (lo, hi, kw.split()) for f, lo, hi, kw in (
@@ -3242,7 +3242,7 @@ def has_yield(node) -> bool:
         if isinstance(n, (ast.Yield, ast.YieldFrom)):
             return True
         if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
-            todo += ast.iter_child_nodes(n)
+            todo += trees.children(n)
     return False
 
 

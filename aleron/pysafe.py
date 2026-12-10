@@ -173,7 +173,7 @@ def sources(paths) -> list:
         try:
             with open(p, encoding="utf-8") as f:
                 src = f.read()
-            tree = ast.parse(src)
+            tree = trees.parse(src)
         except (OSError, SyntaxError, ValueError):
             continue
         out.append((p, src))
@@ -195,7 +195,7 @@ def sources(paths) -> list:
 
 def safety_checks(src: str, allow_net=(), path: str = "") -> list:
     try:
-        tree = ast.parse(src)
+        tree = trees.parse(src)
     except SyntaxError:
         return []
     allowed = {h.lower() for h in allow_net} | LOOPBACK

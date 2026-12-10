@@ -24,7 +24,7 @@ _OWN = {"__name__", "__file__", "__doc__", "__builtins__", "__spec__", "__packag
 def check(src: str, path: str | None, imports_all=False) -> list | None:
     """What is wrong with this Python program; None if it is not Python at all. imports_all: it must import what it uses."""
     try:
-        tree = ast.parse(src)
+        tree = trees.parse(src)
         table = symtable.symtable(src, path or "<main>", "exec")
     except (SyntaxError, ValueError):
         return None
@@ -269,7 +269,7 @@ def comprehended(tree) -> tuple:
             for f in ("name", "rest"):
                 if isinstance(getattr(n, f, None), str):
                     real.add(getattr(n, f))
-            for x in ast.iter_child_nodes(n):
+            for x in trees.children(n):
                 visit(x, inside)
 
         for s in scope.body:

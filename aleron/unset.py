@@ -82,7 +82,7 @@ def early(scope, skip) -> list:
             for f in ("name", "rest"):
                 if isinstance(getattr(n, f, None), str):
                     skip.add(getattr(n, f))
-        todo += ast.iter_child_nodes(n)
+        todo += trees.children(n)
     out: list = []
 
     def reads(e):
@@ -102,7 +102,7 @@ def early(scope, skip) -> list:
             yield from reads(e.left)
             yield from reads(e.comparators[0])
         else:
-            for x in ast.iter_child_nodes(e):
+            for x in trees.children(e):
                 yield from reads(x)
 
     def block(stmts):
@@ -223,7 +223,7 @@ class Scope:
         elif isinstance(e, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             self.read(e.generators[0].iter, st)
         else:
-            for x in ast.iter_child_nodes(e):
+            for x in trees.children(e):
                 self.read(x, st)
 
     def join(self, before, ways, node, what, whole=True):
@@ -250,7 +250,7 @@ class Scope:
 
     def stmt(self, s, st):
         if isinstance(s, LEAVES):
-            for x in ast.iter_child_nodes(s):
+            for x in trees.children(s):
                 self.read(x, st)
             return None
         if isinstance(s, DEFS):
@@ -357,7 +357,7 @@ class Scope:
                 if s.value is not None:
                     self.gives(t, st)
         else:
-            for x in ast.iter_child_nodes(s):
+            for x in trees.children(s):
                 self.read(x, st)
             if isinstance(s, ast.Expr) and (called(s.value) in self.ends or called(s.value) in FAILS and isinstance(
                     s.value.func, ast.Attribute)):

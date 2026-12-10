@@ -9,6 +9,7 @@ import sys
 import warnings
 
 from . import pytypes as T
+from . import trees
 from .pytypes import ANY, BOOL, FLOAT, INT, NONE, STR, Ext, P, Seq, Tup, Wrong, XI
 
 BAD = {"save", "load", "seed", "manual_seed", "compile", "from_numpy", "from_file", "frombuffer", "initial_seed", "hub", "asarray",
@@ -348,7 +349,7 @@ def first(ex) -> str:
 
 def uses(tree) -> bool:
     return any(isinstance(n, ast.Import) and any(a.name.split(".")[0] == "torch" for a in n.names) or
-               isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "torch" and not n.level for n in ast.walk(tree))
+               isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "torch" and not n.level for n in trees.walk(tree))
 
 
 def ready() -> bool:

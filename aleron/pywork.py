@@ -29,7 +29,7 @@ def heavy(tree) -> bool:
     def work(n) -> float:
         if isinstance(n, (ast.FunctionDef, ast.Lambda)):
             return 0.0
-        t = 1.0 + sum(work(c) for c in ast.iter_child_nodes(n))
+        t = 1.0 + sum(work(c) for c in trees.children(n))
         if isinstance(n, ast.For):
             t *= max(1.0, turns(n.iter))
         elif isinstance(n, ast.While):

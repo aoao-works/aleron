@@ -102,8 +102,8 @@ def keep(file: str, r) -> None:
     try:
         fp = fingerprint()
         if file.endswith(".py"):
-            import ast
-            if r.ok and not uses_torch(ast.parse(read(file))):
+            from . import trees
+            if r.ok and not uses_torch(trees.parse(read(file))):
                 store(file, compile_python(file, fp))
             return
         c, _ = compile_file(file, fp, r)
@@ -172,11 +172,11 @@ def compile_python(file: str, fp: tuple) -> dict:
 
 def compile_plain(file: str, fp: tuple, sources: dict | None = None) -> dict:
     """A Python program that Aleron checks and Python runs. sources: of a .py file, with the files it imports."""
-    import ast
+    from . import trees
     from . import given, pywork
     src = read(file)
     c = {"fp": fp, "sources": sources or {os.path.abspath(file): src}, "plain": True, "files": [], "js_file": slot(file) + ".js"}
-    tree = ast.parse(src) if sources else given.program(src)
+    tree = trees.parse(src) if sources else given.program(src)
     c["heavy"] = pywork.heavy(tree)
     c["later"] = not c["heavy"] and find_node() is not None
     if not c["later"]:                       # (else: once a run has taken long)
@@ -228,6 +228,9 @@ def run(file: str) -> int:
     c = load(file, fp)
     if c is not None and c.get("plain"):
         return run_plain(file, c)
+    if c is None:
+        import gc
+        gc.disable()                         # (for a check that is over in no time)
     if c is None or c.get("plan") or c.get("extern"):           # a tensor program: the choice of numpy or torch depends on its data
         try:
             if c is None and is_python(file):
@@ -376,11 +379,12 @@ def run_python(file: str) -> int:
     c = load(file, fp)
     if c is not None and c.get("plain"):
         return run_plain(file, c)
-    import ast
-    from . import plain
+    import gc
+    from . import plain, trees
+    gc.disable()                             # (for a check that is over in no time)
     try:
         src = read(file)
-        tree = ast.parse(src)
+        tree = trees.parse(src)
     except OSError as ex:
         print(f"cannot read {file}: {ex.strerror or ex}", file=sys.stderr)
         return 1
@@ -402,10 +406,12 @@ def run_python(file: str) -> int:
 def run_torch(file: str) -> int:
     """A Python program with PyTorch: checked as `aleron from-python` does."""
     import contextlib
+    import gc
     import io
     import tempfile
     from types import SimpleNamespace
     from . import cli, guard
+    gc.enable()
     allow = sorted(guard.allowed_hosts() - guard.LOOPBACK)
     out = io.StringIO()
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
@@ -419,7 +425,9 @@ def run_torch(file: str) -> int:
 
 def run_fenced(file: str, code: bytes | None = None) -> int:
     """Run a file as Python, fenced in. code: what it was compiled to."""
+    import gc
     from . import guard
+    gc.enable()
     file = os.path.abspath(file)
     guard.keep_env()
     sys.argv, sys.path[0] = [file], os.path.dirname(file)
@@ -502,6 +510,8 @@ def quote(a: str) -> str:
 
 
 def run_py(file: str, c: dict) -> int:
+    import gc
+    gc.enable()
     why = ""
     if not c["tensors"]:
         os.environ["ALERON_BACKEND"] = "none"

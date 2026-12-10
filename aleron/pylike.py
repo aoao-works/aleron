@@ -26,7 +26,7 @@ def checked(src: str, path: str | None) -> bool:
 def ast_of(src: str):
     """The tree of a program that is Python, with nothing in it that only Aleron has."""
     try:
-        tree = ast.parse(src)
+        tree = trees.parse(src)
     except (SyntaxError, ValueError):
         return None
     own = given.OTHER.keys() - BUILTINS.keys() | {"__file__"}
