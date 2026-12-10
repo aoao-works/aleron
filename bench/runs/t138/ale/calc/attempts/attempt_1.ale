@@ -1,0 +1,116 @@
+def tokenize(line):
+    tokens = []
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if ch == " ":
+            i += 1
+        elif ch.isdigit():
+            j = i
+            while j < len(line) and line[j].isdigit():
+                j += 1
+            tokens.append(line[i:j])
+            i = j
+        elif ch in "+-*/()":
+            tokens.append(ch)
+            i += 1
+        else:
+            return None
+    return tokens
+
+
+def parse_primary(tokens, pos):
+    if pos >= len(tokens):
+        return None, pos
+    tok = tokens[pos]
+    if tok.isdigit():
+        return ("num", int(tok)), pos + 1
+    if tok == "(":
+        node, pos = parse_expr(tokens, pos + 1)
+        if node is None or pos >= len(tokens) or tokens[pos] != ")":
+            return None, pos
+        return node, pos + 1
+    return None, pos
+
+
+def parse_unary(tokens, pos):
+    if pos < len(tokens) and tokens[pos] == "-":
+        child, pos = parse_unary(tokens, pos + 1)
+        if child is None:
+            return None, pos
+        return ("neg", child), pos
+    return parse_primary(tokens, pos)
+
+
+def parse_term(tokens, pos):
+    node, pos = parse_unary(tokens, pos)
+    if node is None:
+        return None, pos
+    while pos < len(tokens) and (tokens[pos] == "*" or tokens[pos] == "/"):
+        op = tokens[pos]
+        right, pos = parse_unary(tokens, pos + 1)
+        if right is None:
+            return None, pos
+        node = ("bin", op, node, right)
+    return node, pos
+
+
+def parse_expr(tokens, pos):
+    node, pos = parse_term(tokens, pos)
+    if node is None:
+        return None, pos
+    while pos < len(tokens) and (tokens[pos] == "+" or tokens[pos] == "-"):
+        op = tokens[pos]
+        right, pos = parse_term(tokens, pos + 1)
+        if right is None:
+            return None, pos
+        node = ("bin", op, node, right)
+    return node, pos
+
+
+def evaluate(node):
+    # returns None when a division by zero happens anywhere
+    if node[0] == "num":
+        return node[1]
+    if node[0] == "neg":
+        value = evaluate(node[1])
+        if value is None:
+            return None
+        return -value
+    op = node[1]
+    left = evaluate(node[2])
+    right = evaluate(node[3])
+    if left is None or right is None:
+        return None
+    if op == "+":
+        return left + right
+    if op == "-":
+        return left - right
+    if op == "*":
+        return left * right
+    if right == 0:
+        return None
+    return left // right
+
+
+number = 0
+total = 0
+for line in open("exprs.txt"):
+    number += 1
+    tokens = tokenize(line.rstrip("\r\n"))
+    node = None
+    if tokens is not None and len(tokens) > 0:
+        node, end = parse_expr(tokens, 0)
+        if node is not None and end != len(tokens):
+            node = None
+    if node is None:
+        print(f"{number}: syntax error")
+        continue
+    value = evaluate(node)
+    if value is None:
+        print(f"{number}: division by zero")
+    else:
+        total += value
+        print(f"{number}: {value}")
+
+print(f"sum {total}")

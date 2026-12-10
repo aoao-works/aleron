@@ -1,0 +1,62 @@
+rows = []
+for line in open("grid.txt"):
+    if line.strip() != "":
+        rows.append(line.strip())
+height = len(rows)
+width = len(rows[0])
+
+
+def step(state):
+    new_rows = []
+    for r in range(height):
+        row = []
+        for c in range(width):
+            neighbours = 0
+            for dr in [-1, 0, 1]:
+                for dc in [-1, 0, 1]:
+                    if dr == 0 and dc == 0:
+                        continue
+                    if state[(r + dr) % height][(c + dc) % width] == "#":
+                        neighbours += 1
+            alive = state[r][c] == "#"
+            if neighbours == 3 or (alive and neighbours == 2):
+                row.append("#")
+            else:
+                row.append(".")
+        new_rows.append("".join(row))
+    return tuple(new_rows)
+
+
+def live_count(state):
+    total = 0
+    for row in state:
+        total += row.count("#")
+    return total
+
+
+state = tuple(rows)
+seen = {state: 0}
+most = live_count(state)
+most_step = 0
+steps = 0
+repeat = None
+while steps < 300:
+    state = step(state)
+    steps += 1
+    if state in seen:
+        repeat = (steps, seen[state])
+        break
+    seen[state] = steps
+    count = live_count(state)
+    if count > most:
+        most = count
+        most_step = steps
+
+for row in state:
+    print(row)
+print(f"live {live_count(state)}")
+if repeat is None:
+    print("no repeat")
+else:
+    print(f"step {repeat[0]} repeats step {repeat[1]}")
+print(f"most {most} at step {most_step}")

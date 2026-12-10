@@ -1,0 +1,88 @@
+def is_digits(text):
+    if len(text) == 0:
+        return False
+    for ch in text:
+        if ch < "0" or ch > "9":
+            return False
+    return True
+
+
+def parse_time(text):
+    # returns minutes since midnight, or -1 if the text is not HH:MM
+    if len(text) != 5 or text[2] != ":":
+        return -1
+    hh = text[0:2]
+    mm = text[3:5]
+    if not is_digits(hh) or not is_digits(mm):
+        return -1
+    if int(hh) > 23 or int(mm) > 59:
+        return -1
+    return int(hh) * 60 + int(mm)
+
+
+def clock(minutes):
+    hh = minutes // 60
+    mm = minutes % 60
+    hh_text = str(hh)
+    mm_text = str(mm)
+    if hh < 10:
+        hh_text = "0" + hh_text
+    if mm < 10:
+        mm_text = "0" + mm_text
+    return hh_text + ":" + mm_text
+
+
+def main():
+    lines = open("bookings.csv").read().splitlines()
+    rooms = {}
+    invalid = 0
+    for line in lines[1:]:
+        parts = line.split(",")
+        if len(parts) != 3:
+            invalid += 1
+            continue
+        start = parse_time(parts[1])
+        end = parse_time(parts[2])
+        if start < 0 or end < 0 or end <= start:
+            invalid += 1
+            continue
+        if parts[0] not in rooms:
+            rooms[parts[0]] = []
+        rooms[parts[0]].append((start, end))
+    for room in sorted(rooms):
+        bookings = sorted(rooms[room])
+        merged = []
+        for booking in bookings:
+            if len(merged) > 0 and booking[0] <= merged[-1][1]:
+                if booking[1] > merged[-1][1]:
+                    merged[-1] = (merged[-1][0], booking[1])
+            else:
+                merged.append(booking)
+        busy = 0
+        parts_text = []
+        for span in merged:
+            busy += span[1] - span[0]
+            parts_text.append(clock(span[0]) + "-" + clock(span[1]))
+        best_gap = 0
+        best_start = 0
+        best_end = 0
+        previous = 540
+        for span in merged:
+            if span[0] - previous > best_gap:
+                best_gap = span[0] - previous
+                best_start = previous
+                best_end = span[0]
+            if span[1] > previous:
+                previous = span[1]
+        if 1080 - previous > best_gap:
+            best_gap = 1080 - previous
+            best_start = previous
+            best_end = 1080
+        gap_text = "none"
+        if best_gap > 0:
+            gap_text = clock(best_start) + "-" + clock(best_end)
+        print(room + ": " + " ".join(parts_text) + " busy=" + str(busy) + " gap=" + gap_text)
+    print("invalid=" + str(invalid))
+
+
+main()

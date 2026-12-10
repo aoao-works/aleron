@@ -1,0 +1,50 @@
+paragraphs = []
+current = []
+for line in open("text.txt"):
+    words = line.split()
+    if words:
+        current.extend(words)
+    elif current:
+        paragraphs.append(current)
+        current = []
+if current:
+    paragraphs.append(current)
+
+number = 0
+counts = {}
+for index, words in enumerate(paragraphs):
+    if index > 0:
+        print()
+    lines = []
+    line = ""
+    for word in words:
+        if line == "":
+            line = word
+        elif len(line) + 1 + len(word) <= 40:
+            line = line + " " + word
+        else:
+            lines.append(line)
+            line = word
+    if line != "":
+        lines.append(line)
+    for text in lines:
+        number += 1
+        print(f"{number:>3}| {text}")
+    for word in words:
+        clean = word.replace(".", "").replace(",", "").replace(";", "").lower()
+        if clean != "":
+            counts[clean] = counts.get(clean, 0) + 1
+
+print()
+ranked = []
+for word in counts:
+    ranked.append((-counts[word], word))
+ranked.sort()
+for item in ranked[:5]:
+    print(f"{item[1]} {-item[0]}")
+
+by_length = []
+for word in counts:
+    by_length.append((-len(word), word))
+by_length.sort()
+print(f"longest {by_length[0][1]}")

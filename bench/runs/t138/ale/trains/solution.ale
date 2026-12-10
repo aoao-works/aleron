@@ -1,0 +1,80 @@
+def minutes_of(text):
+    parts = text.split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+def clock(t):
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+trains = []
+departures = {}
+for line in open("trains.txt"):
+    parts = line.split()
+    if len(parts) == 4:
+        dep = minutes_of(parts[2])
+        arr = minutes_of(parts[3])
+        trains.append((dep, arr, parts[0], parts[1]))
+        departures[parts[0]] = departures.get(parts[0], 0) + 1
+trains.sort()
+
+
+def earliest(start, goal, t0):
+    # labels[station] = list of (ready time, trains taken) for being at that station
+    labels = {start: [(t0, 0)]}
+    best = None
+    for dep, arr, a, b in trains:
+        if a not in labels:
+            continue
+        count = None
+        for ready, n in labels[a]:
+            if ready <= dep and (count is None or n < count):
+                count = n
+        if count is None:
+            continue
+        count = count + 1
+        if b == goal:
+            if best is None or (arr, count) < best:
+                best = (arr, count)
+        if b not in labels:
+            labels[b] = []
+        labels[b].append((arr + 4, count))
+    return best
+
+
+total_minutes = 0
+ways = 0
+for line in open("trips.txt"):
+    parts = line.split()
+    if len(parts) != 3:
+        continue
+    start = parts[0]
+    goal = parts[1]
+    t0 = minutes_of(parts[2])
+    if start == goal:
+        print(f"{start} -> {goal}: {clock(t0)} (0 trains, 0 min)")
+        total_minutes += 0
+        ways += 1
+        continue
+    best = earliest(start, goal, t0)
+    if best is None:
+        print(f"{start} -> {goal}: no way")
+        continue
+    arr, n = best
+    minutes = arr - t0
+    total_minutes += minutes
+    ways += 1
+    if n == 1:
+        word = "1 train"
+    else:
+        word = f"{n} trains"
+    print(f"{start} -> {goal}: {clock(arr)} ({word}, {minutes} min)")
+
+print(f"mean {total_minutes / ways:.1f}")
+
+names = sorted(departures.keys())
+busiest = names[0]
+for name in names:
+    if departures[name] > departures[busiest]:
+        busiest = name
+print(f"busiest {busiest} ({departures[busiest]})")

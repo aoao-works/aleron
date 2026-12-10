@@ -1,0 +1,57 @@
+def main():
+    ballots = []
+    for line in open("ballots.txt").read().splitlines():
+        if line.strip() != "":
+            ballots.append(line.strip().split(">"))
+    names = {}
+    for ballot in ballots:
+        for name in ballot:
+            names[name] = True
+    eliminated = {}
+    round_number = 0
+    while True:
+        round_number += 1
+        remaining = []
+        for name in names:
+            if name not in eliminated:
+                remaining.append(name)
+        counts = {}
+        for name in remaining:
+            counts[name] = 0
+        exhausted = 0
+        for ballot in ballots:
+            chosen = ""
+            for name in ballot:
+                if name not in eliminated:
+                    chosen = name
+                    break
+            if chosen == "":
+                exhausted += 1
+            else:
+                counts[chosen] += 1
+        order = []
+        for name in remaining:
+            order.append((-counts[name], name))
+        order.sort()
+        pieces = []
+        total = 0
+        for entry in order:
+            pieces.append(entry[1] + " " + str(-entry[0]))
+            total += -entry[0]
+        print("round " + str(round_number) + ": " + ", ".join(pieces) + " exhausted " + str(exhausted))
+        top = order[0]
+        if len(remaining) == 1 or -top[0] * 2 > total:
+            print("winner " + top[1] + " in round " + str(round_number))
+            return
+        fewest = None
+        for name in remaining:
+            if fewest is None:
+                fewest = (counts[name], name)
+            elif counts[name] < fewest[0]:
+                fewest = (counts[name], name)
+            elif counts[name] == fewest[0] and name > fewest[1]:
+                fewest = (counts[name], name)
+        eliminated[fewest[1]] = True
+
+
+main()

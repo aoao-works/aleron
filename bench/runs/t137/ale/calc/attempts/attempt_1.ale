@@ -1,0 +1,126 @@
+def is_digits(text):
+    if len(text) == 0:
+        return False
+    for ch in text:
+        if ch < "0" or ch > "9":
+            return False
+    return True
+
+
+# Each parse function returns (ok, value, next position, division by zero seen).
+
+def parse_primary(toks, pos):
+    if pos >= len(toks):
+        return (False, 0, pos, False)
+    tok = toks[pos]
+    if tok == "(":
+        result = parse_expr(toks, pos + 1)
+        if not result[0]:
+            return (False, 0, result[2], False)
+        after = result[2]
+        if after >= len(toks) or toks[after] != ")":
+            return (False, 0, after, False)
+        return (True, result[1], after + 1, result[3])
+    if is_digits(tok):
+        return (True, int(tok), pos + 1, False)
+    return (False, 0, pos, False)
+
+
+def parse_unary(toks, pos):
+    if pos < len(toks) and toks[pos] == "-":
+        result = parse_unary(toks, pos + 1)
+        if not result[0]:
+            return result
+        return (True, -result[1], result[2], result[3])
+    return parse_primary(toks, pos)
+
+
+def parse_term(toks, pos):
+    first = parse_unary(toks, pos)
+    if not first[0]:
+        return first
+    value = first[1]
+    zero = first[3]
+    p = first[2]
+    while p < len(toks) and (toks[p] == "*" or toks[p] == "/"):
+        operator = toks[p]
+        right = parse_unary(toks, p + 1)
+        if not right[0]:
+            return (False, 0, right[2], False)
+        zero = zero or right[3]
+        if operator == "*":
+            value = value * right[1]
+        elif right[1] == 0:
+            zero = True
+            value = 0
+        else:
+            value = value // right[1]
+        p = right[2]
+    return (True, value, p, zero)
+
+
+def parse_expr(toks, pos):
+    first = parse_term(toks, pos)
+    if not first[0]:
+        return first
+    value = first[1]
+    zero = first[3]
+    p = first[2]
+    while p < len(toks) and (toks[p] == "+" or toks[p] == "-"):
+        operator = toks[p]
+        right = parse_term(toks, p + 1)
+        if not right[0]:
+            return (False, 0, right[2], False)
+        zero = zero or right[3]
+        if operator == "+":
+            value = value + right[1]
+        else:
+            value = value - right[1]
+        p = right[2]
+    return (True, value, p, zero)
+
+
+def tokenize(line):
+    # returns None if a character is not allowed
+    toks = []
+    digits = ""
+    for ch in line:
+        if is_digits(ch):
+            digits = digits + ch
+            continue
+        if digits != "":
+            toks.append(digits)
+            digits = ""
+        if ch == " ":
+            continue
+        if ch in ["+", "-", "*", "/", "(", ")"]:
+            toks.append(ch)
+        else:
+            return None
+    if digits != "":
+        toks.append(digits)
+    return toks
+
+
+def main():
+    total = 0
+    number = 0
+    for line in open("exprs.txt").read().splitlines():
+        number += 1
+        toks = tokenize(line)
+        if toks is None or len(toks) == 0:
+            print(str(number) + ": syntax error")
+            continue
+        result = parse_expr(toks, 0)
+        if not result[0] or result[2] != len(toks):
+            print(str(number) + ": syntax error")
+            continue
+        if result[3]:
+            print(str(number) + ": division by zero")
+            continue
+        print(str(number) + ": " + str(result[1]))
+        total += result[1]
+    print("sum " + str(total))
+
+
+main()
