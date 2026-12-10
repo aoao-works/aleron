@@ -159,7 +159,8 @@ class _Optim:
     Written here because the first use of torch.optim imports ~800 modules (torch._dynamo, sympy, ...):
     about 1 s on every run of a small program."""
 
-    def __init__(self, model, lr: float, adam: bool):
+    def __init__(self, model, lr: float, adam: bool, momentum=0.0, weight_decay=0.0, apart=False):
+        self.momentum, self.decay, self.apart, self.last = momentum, weight_decay, apart, {}
         ms = model if isinstance(model, tuple) else (model,)
         self.params = [p for m in ms for p in m.parameters() if p.requires_grad]
         self.lr, self.adam, self.t = lr, adam, 0
@@ -171,9 +172,13 @@ class _Optim:
     def step(self) -> None:
         self.t += 1
         if not self.adam:
-            for p in self.params:
-                if p.grad is not None:
-                    p.add_(p.grad, alpha=-self.lr)
+            for i, p in enumerate(self.params):
+                if p.grad is None:
+                    continue
+                g = p.grad.add(p, alpha=self.decay) if self.decay else p.grad
+                if self.momentum:
+                    g = self.last[i] = self.last[i].mul_(self.momentum).add_(g) if i in self.last else g.clone()
+                p.add_(g, alpha=-self.lr)
             return
         b1, b2, eps = 0.9, 0.999, 1e-8
         bc1, bc2 = 1 - b1 ** self.t, 1 - b2 ** self.t
@@ -181,18 +186,26 @@ class _Optim:
             g = p.grad
             if g is None:
                 continue
+            if self.decay and self.apart:
+                p.mul_(1 - self.lr * self.decay)
+            elif self.decay:
+                g = g.add(p, alpha=self.decay)
             m.lerp_(g, 1 - b1)
             v.mul_(b2).addcmul_(g, g, value=1 - b2)
             denom = (v.sqrt() / bc2 ** 0.5).add_(eps)
             p.addcdiv_(m, denom, value=-self.lr / bc1)
 
 
-def b_sgd(model, lr):
-    return _Optim(model, lr, adam=False)
+def b_sgd(model, lr, momentum=0.0, weight_decay=0.0):
+    return _Optim(model, lr, False, momentum, weight_decay)
 
 
-def b_adam(model, lr):
-    return _Optim(model, lr, adam=True)
+def b_adam(model, lr=0.001, weight_decay=0.0):
+    return _Optim(model, lr, True, weight_decay=weight_decay)
+
+
+def b_adamw(model, lr=0.001, weight_decay=0.01):
+    return _Optim(model, lr, True, weight_decay=weight_decay, apart=True)
 
 
 def b_step(opt, loss):
@@ -319,3 +332,19 @@ def b_batches(xs, size, seed):
 
 def b_concat(xs, dim):
     return torch.cat(xs, dim=dim)
+
+
+# ---------------------------------------------------------------- PyTorch's other operations (torchops.py)
+def torch_op(name, *args, **kw):
+    if "seed" in kw:
+        kw["generator"] = _gen(kw.pop("seed"))
+    if name == "dropout":
+        return F.dropout(*args, **{"training": torch.is_grad_enabled(), **kw})
+    if name == "std" and not {"correction", "unbiased"} & set(kw):
+        kw["correction"] = 0                # as b_std
+    if name in ("sort", "topk", "max", "min", "median", "mode"):
+        out = getattr(args[0], name)(*args[1:], **kw)
+        return out if isinstance(out, torch.Tensor) else tuple(out)
+    if args and isinstance(args[0], Tensor) and hasattr(Tensor, name) and name != "where":
+        return getattr(args[0], name)(*args[1:], **kw)
+    return (getattr(F, name, None) or getattr(torch, name))(*args, **kw)

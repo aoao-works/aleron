@@ -640,6 +640,9 @@ class Gen:
         return False
 
     def builtin(self, e: A.Call, name: str) -> str:
+        if name == "torch_op":
+            args = [*self.exprs(e.args), *(f"{k}={self.expr(v)}" for k, v in e.kwargs)]
+            return f"_rt.torch_op({', '.join([repr(e.op), *args])})"
         if name == "print":
             if len(e.args) == 1 and getattr(e.args[0], "ty", None) == STR:
                 return f"_rt.out({self.expr(e.args[0])})"

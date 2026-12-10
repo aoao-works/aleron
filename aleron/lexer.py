@@ -210,6 +210,11 @@ def lex(src: str, braces: bool | None = None) -> list[Tok]:
             col += j + 1 - i
             i = j + 1
             continue
+        if c == ";" and depth == 0 and not _BRACES.search(src) and (not blocks or blocks[-1] is None or blocks[-1][0] is not None):
+            newline()                                                 # a = 1; b = 2
+            i += 1
+            col += 1
+            continue
         for op in OPS:
             if src.startswith(op, i):
                 if op in "([":

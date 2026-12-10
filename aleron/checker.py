@@ -17,7 +17,7 @@ from . import ast as A
 from .ast import expr_key, src_of
 from .builtins import BUILTINS, EFFECTS, LAYERS, layer_params
 from .diagnostics import Diag, show_line, split_line
-from . import prelude, pylib
+from . import prelude, pylib, torchops
 from .guard import static_path
 from .parser import python_call
 from .scopes import REBOUND
@@ -1207,6 +1207,12 @@ class Checker:
                 self.scopes[-1][s.name].annot = annot
         elif isinstance(s, A.LetTuple):
             t = self.check_expr(s.value)
+            if isinstance(t, TensorT) and self.py and len(s.names) == 2 and (two := self.extremes(s.value)) is not None:
+                s.value = two
+                t = self.check_expr(two)
+            if isinstance(t, TensorT) and self.py and t.dims and str(t.dims[0]) == str(len(s.names)):
+                self.iter_elem(s.value)
+                t = TupleT((s.value.ty.elem,) * len(s.names))
             if t is UNKNOWN:
                 items = [UNKNOWN] * len(s.names)
             elif isinstance(t, ListT) and isinstance(t.elem, Prim):     # name, age = line.split(","): as many items as names?
@@ -1435,6 +1441,11 @@ class Checker:
     def iter_elem(self, e) -> Ty:
         """What `for x in e` gives: the items of a List, the keys of a Dict, the characters of a Str."""
         t = self.check_expr(e)
+        if isinstance(t, TensorT) and t.dims and self.py:             # its rows
+            x = A.Call(A.Name("unbind", line=e.line, col=e.col), [copy.copy(e)], [], line=e.line, col=e.col)
+            e.__class__, e.__dict__ = x.__class__, dict(vars(x))
+            self.check_expr(e)
+            t = e.ty = ListT(TensorT(t.dtype, t.dims[1:]))
         if isinstance(t, ListT):
             return t.elem
         if isinstance(t, DictT):
@@ -1773,6 +1784,10 @@ class Checker:
                 t = self.become(e, A.TupleLit([make("size", k) for k in range(len(ot.dims))], **at))
                 e.shape_of = True
                 return t
+            if e.name in ("values", "indices") and self.py and (two := self.extremes(e.obj)) is not None:
+                return self.become(e, two.items[e.name == "indices"])
+            if e.name == "ndim":
+                return self.become(e, A.Num(len(ot.dims), **at))
             if e.name == "T" and len(ot.dims) == 2:
                 return self.become(e, make("transpose", 0, 1))
         of = PYTHON_TYPES.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, ())
@@ -1780,6 +1795,19 @@ class Checker:
             self.unknown_python(e)
         self.error("E0201", f"{ot} has no fields", e, fix=unwrap_fix(ot, e.obj))
         return UNKNOWN
+
+    def extremes(self, e):
+        """`x.max(dim=1)`, which in PyTorch gives the values and where they are: the two as a tuple."""
+        if not (isinstance(e, A.Call) and getattr(e, "kind", None) == "builtin" and e.target in ("max", "min")
+                and set(getattr(e, "bound", ())) == {"x", "dim"}):
+            return None
+        at = {"line": e.line, "col": e.col}
+        x = copy.deepcopy(e.bound["x"])
+        if e.target == "min":
+            x = A.Unary("-", x, **at)
+        f = A.Name("argmax", **at)
+        f.builtin = True
+        return A.TupleLit([e, A.Call(f, [x], [("dim", copy.deepcopy(e.bound["dim"]))], **at)], **at)
 
     def become(self, node, other) -> Ty:
         """`node` turns into the expression `other`."""
@@ -1835,7 +1863,10 @@ class Checker:
                 inner = A.Call(A.Name("round", **at), args, [], **at)
                 inner.func.builtin = inner.func.raw = True
                 return self.call_named("int", [inner], call, expected)
-        if name in ("adam", "sgd") and len(args) == 1:      # adam([enc, dec]), adam(m.parameters()), list(a...) + list(b...)
+        if self.py and name in ("adam", "sgd", "adamw") and len(args) == 2 and "lr" not in kw:
+            call.args, call.kwargs = args[:1], [("lr", args[1]), *call.kwargs]
+            args = call.args
+        if name in ("adam", "sgd", "adamw") and len(args) == 1:      # adam([enc, dec]), adam(m.parameters()), list(a...) + list(b...)
             def models(x) -> list:
                 if isinstance(x, (A.ListLit, A.TupleLit)):
                     return [y for i in x.items for y in models(i)]
@@ -1896,8 +1927,31 @@ class Checker:
             return DictT(elem, INT)
         if name == "dict" and len(args) == 1 and not kw and isinstance(self.check_expr(args[0]), DictT):
             return self.call_named("_copied", args, call, expected)
-        if name == "reshape" and len(args) > 2 and not kw:
-            call.args = [args[0], A.ListLit(list(args[1:]), **at)]
+        if name == "reshape" and len(args) > 1 and not kw and not isinstance(args[1], A.ListLit):
+            sizes = args[1].items if len(args) == 2 and isinstance(args[1], A.TupleLit) else args[1:]
+            call.args = [args[0], A.ListLit(list(sizes), **at)]
+        if self.py and name in ("zeros", "ones", "randn") and args and not isinstance(args[0], A.ListLit):
+            t = self.check_expr(args[0])
+            if isinstance(args[0], A.TupleLit):
+                call.args = [A.ListLit(args[0].items, **at), *args[1:]]
+            elif t == INT:
+                call.args = [A.ListLit(list(args), **at)]
+        if self.py and name == "randint" and args:
+            if len(args) == 3 and isinstance(args[2], (A.ListLit, A.TupleLit)):      # PyTorch's order
+                call.args = [A.ListLit(args[2].items, **at), args[0], args[1]]
+            elif isinstance(args[0], A.TupleLit):
+                call.args = [A.ListLit(args[0].items, **at), *args[1:]]
+        if self.py and name in ("sin", "cos", "floor", "ceil", "pow", "any", "all") and args and isinstance(self.check_expr(args[0]), TensorT):
+            return self.torch_call(name, call)
+        if name == "size" and len(args) == 1 and not kw and isinstance(t := self.check_expr(args[0]), TensorT):
+            return self.become(call, A.Field(args[0], "shape", **at))
+        args = call.args
+        if self.py and name in torchops.MORE and args:
+            known = {n for n, _ in BUILTINS[name][0]}
+            if len(args) > len(known) or set(kw) - known or name == "argmax" and len(args) == 1 and not kw or \
+                    isinstance(kw.get("dim", args[1] if len(args) > 1 else None), A.TupleLit) and name in ("sum", "mean", "max", "min", "std"):
+                if name == "arange" or isinstance(self.check_expr(args[0]), TensorT):
+                    return self.torch_call(name, call)
         if name == "concat" and len(args) == 1 and "dim" not in kw:
             call.kwargs = [("dim", A.Num(0, **at))]
         return None
@@ -1942,6 +1996,61 @@ class Checker:
                 return self.check_call(call, expected)
         return None
 
+    def torch_call(self, name: str, call: A.Call) -> Ty:
+        """An operation of PyTorch that Aleron has no builtin for (torchops.py)."""
+        call.func = A.Name("torch_op", line=call.line, col=call.col)
+        call.func.builtin = True
+        call.kind, call.target, call.op = "builtin", "torch_op", name
+        types = [self.check_expr(a) for a in (*call.args, *(v for _, v in call.kwargs))]
+        call.bound = {**{f"a{k}": a for k, a in enumerate(call.args)}, **dict(call.kwargs)}
+        if any(t is UNKNOWN for t in types):
+            return UNKNOWN
+        meta = torchops.Meta(self.fresh)
+        try:
+            args = [self.sample(meta, a) for a in call.args]
+            return meta.call(name, args, {k: self.sample(meta, a) for k, a in call.kwargs})
+        except torchops.Unknown:
+            self.error("E0302", f"the shape that `{name}` gives here is not known before the run", call,
+                       fix="reshape(x, [32, 10]) says it")
+        except ImportError:
+            self.error("E0101", f"`{name}` needs PyTorch, which is not installed", call, fix="pip install torch")
+        except Exception as ex:                  # what PyTorch says about these shapes and types
+            text = (str(ex).strip().splitlines() or [type(ex).__name__])[0][:200]
+            got = ", ".join(str(t) for t in types)
+            self.error("E0301" if "shape" in text or "size" in text else "E0201", f"`{name}`: {text}", call, got=got)
+        return UNKNOWN
+
+    def sample(self, meta, e):
+        """A value like the one `e` will have: a tensor without data, a number."""
+        t = e.ty
+        if isinstance(t, TensorT):
+            return meta.tensor(t.dtype, t.dims)
+        if isinstance(e, (A.ListLit, A.TupleLit)):
+            out = [self.sample(meta, x) for x in e.items]
+            return out if isinstance(e, A.ListLit) else tuple(out)
+        if isinstance(t, ListT):
+            x = A.Name("_x", line=e.line, col=e.col)
+            x.ty = t.elem
+            return [self.sample(meta, x)] * 2
+        if isinstance(t, TupleT):
+            out = []
+            for k in t.items:
+                x = A.Name("_x", line=e.line, col=e.col)
+                x.ty = k
+                out.append(self.sample(meta, x))
+            return tuple(out)
+        if isinstance(e, (A.StrLit, A.BoolLit, A.FloatLit)):
+            return e.value
+        if isinstance(t, DTypeT):
+            import torch
+            return getattr(torch, next(k for k, v in torchops.DTYPES.items() if v == t.name))
+        if t == INT:
+            d = self.dim_of_expr(e)
+            return meta.size(d if d is not None else self.fresh())
+        if t in (FLOAT, BOOL):
+            return 0.5 if t == FLOAT else True
+        raise torchops.Unknown
+
     # ---- calls
     def check_args_loose(self, call: A.Call) -> None:
         for a in call.args:
@@ -1953,6 +2062,8 @@ class Checker:
         f = call.func
         if isinstance(f, A.Name):
             n = f.name
+            if n == "torch_op" and getattr(f, "builtin", False):
+                return self.torch_call(call.op, call)
             if getattr(f, "builtin", False):
                 return self.call_builtin(n, call, expected)
             v = self.lookup(n)
@@ -1977,6 +2088,8 @@ class Checker:
             t = self.missing_builtin(n, call, expected)
             if t is not None:
                 return t
+            if self.py and n in torchops.FUNCTIONS:
+                return self.torch_call(n, call)
             s = suggest(n, list(self.fns) + list(BUILTINS) + list(self.model_defs))
             if hasattr(builtins, n) and n != "range":
                 self.unknown_python(f)
@@ -2025,9 +2138,13 @@ class Checker:
             if isinstance(ot, TensorT):                          # PyTorch's spellings
                 at = {"line": call.line, "col": call.col}
                 f.name = "reshape" if f.name == "view" else f.name
+                if f.name == "flatten" and not call.args and not call.kwargs and self.py:          # all of it, as in PyTorch
+                    return self.become(call, A.Call(A.Name("reshape", **at), [f.obj, A.ListLit([A.Unary("-", A.Num(1, **at), **at)], **at)],
+                                                    [], **at))
                 if f.name in TENSOR_CASTS and not call.args and not call.kwargs:
                     return self.become(call, A.Call(A.Name("cast", **at), [f.obj, A.Name(TENSOR_CASTS[f.name], **at)], [], **at))
-                if f.name in ("detach", "cpu", "clone", "contiguous") and not call.args and not call.kwargs:
+                if f.name in ("detach", "cpu", "clone", "contiguous", "to") and not call.kwargs and (
+                        not call.args or f.name == "to" and len(call.args) == 1 and isinstance(call.args[0], A.StrLit)):
                     return self.become(call, f.obj)
             if alias is not None and f.name not in self.fns:     # s.split(","), d.get(k, 0): Python's method names
                 call.func = A.Name(alias, line=f.line, col=f.col)
@@ -2041,8 +2158,12 @@ class Checker:
                     # `x.mean(dim=0)` is `mean(x, dim=0)` (PyTorch spelling)
                     call.func = A.Name(f.name, line=f.line, col=f.col)
                     call.func.builtin = f.name not in self.fns
+                    call.method = True
                     call.args = [f.obj] + list(call.args)
                     return self.check_call(call, expected)
+            if isinstance(ot, TensorT) and self.py and f.name in torchops.METHODS:
+                call.args = [f.obj] + list(call.args)
+                return self.torch_call(f.name, call)
             if isinstance(ot, (ListT, DictT)) and f.name in STATEMENTS:
                 self.error("E0201", f"`.{f.name}(...)` gives no value here: it changes a variable, so it is a statement of "
                            "its own", f, fix=STATEMENTS[f.name])
@@ -2467,6 +2588,9 @@ class Checker:
         s, t = self.check_expr(a), self.check_expr(b)
         if self.py and (s, t) in ((INT, FLOAT), (FLOAT, INT)):
             a, b, s, t = self.widen(a) if s == INT else a, self.widen(b) if t == INT else b, FLOAT, FLOAT
+        if isinstance(s, TensorT) and t == INT and self.py:              # x.max(1)
+            call.args, call.kwargs = [a], [("dim", b)]
+            return self.check_call(call, None)
         call.bound = {"a": a, "b": b}
         if s is UNKNOWN or t is UNKNOWN:
             return UNKNOWN
@@ -2481,6 +2605,9 @@ class Checker:
 
     def list_arg(self, args, key, name) -> ListT | None:
         e, t = args[key]
+        if isinstance(t, TensorT) and self.py:
+            self.iter_elem(e)
+            t = e.ty
         if not isinstance(t, ListT):
             self.error("E0201", f"`{key}` of `{name}` must be a List, got {t}", e, expected="List[T]", got=str(t),
                        fix=unwrap_fix(t, e))
@@ -2556,6 +2683,8 @@ class Checker:
         spec = args["spec"][0]
         s = spec.value if isinstance(spec, A.StrLit) else ""
         number = s.endswith(("f", "%", "d", "g", "e")) or s.lstrip("<>").startswith("0")
+        if isinstance(t, TensorT) and not t.dims and self.py:
+            e, t = self.number(call, e)
         if isinstance(t, TensorT) and not t.dims:
             self.error("E0201", "a format needs a number, got a rank-0 tensor", e, fix=f"item({src_of(e)})")
         elif t not in (INT, FLOAT) and (number or t != STR):
@@ -2564,6 +2693,15 @@ class Checker:
         elif s.endswith("d") and t != INT:
             self.error("E0201", f"`{{...:{s}}}` needs an Int, got {t}", e, fix="{x:.0f}")
         return STR
+
+    def number(self, call, e):
+        """The argument `x` of the call, a tensor of rank 0, as a number."""
+        x = A.Call(A.Name("item", line=e.line, col=e.col), [e], [], line=e.line, col=e.col)
+        x.func.builtin = True
+        call.bound["x"] = x
+        t = self.check_expr(x)
+        self.now = call
+        return x, t
 
     def bi_rounding(self, name, call, args) -> Ty:
         if not self.prim(args, "x", name, FLOAT):
@@ -2578,6 +2716,8 @@ class Checker:
 
     def bi_len(self, name, call, args) -> Ty:
         e, t = args["xs"]
+        if isinstance(t, TensorT) and self.py and t.dims:
+            return self.call_named("rows", [e], call, None)
         if not isinstance(t, (ListT, DictT)) and t != STR:
             self.error("E0201", f"`len` takes a List, Dict or Str, got {t}", e, expected="List[T]", got=str(t),
                        fix="rows(x) for the rows of a tensor" if isinstance(t, TensorT) else None, python=isinstance(t, StructT))
@@ -2890,7 +3030,7 @@ class Checker:
         if not isinstance(t, ModelT) and not (several and all(isinstance(x, ModelT) for x in several)):
             self.error("E0201", f"`{name}` needs a model, got {t}", e)
             return UNKNOWN
-        if not self.prim(a, "lr", name, FLOAT):
+        if not all(self.prim(a, k, name, FLOAT) for k in a if k != "model"):
             return UNKNOWN
         return OptimT(t.name if not several else " + ".join(x.name for x in several))
 
@@ -2898,6 +3038,8 @@ class Checker:
         """`for (xb, yb) in batches((x, y), size=K, seed=e)`: one batch tensor per name, K rows each."""
         call, n = s.call, len(s.names)
         params, doc, _ = BUILTINS["batches"]
+        if self.py and len(call.args) > 1 and "size" in dict(call.kwargs):          # batches(x, y, size=32)
+            call.args = [A.TupleLit(list(call.args), line=call.line, col=call.col)]
         call.kind, call.target = "builtin", "batches"
         fail = [UNKNOWN] * n
         bound = self.bind_params([p for p, _ in params], call, "batches", doc)
@@ -3150,6 +3292,8 @@ class Checker:
         e, t = a["x"]
         if name == "str":
             return STR
+        if isinstance(t, TensorT) and self.py and (not t.dims or all(d.is_const() and d.value() == 1 for d in t.dims)):
+            e, t = self.number(call, e)
         if t not in (INT, FLOAT):
             self.error("E0201", f"`{name}` converts Int/Float, got {t}", e, fix="use item(x) for tensors")
             return UNKNOWN
@@ -3321,6 +3465,9 @@ class Checker:
         want = call.bound.get("dtype")
         dtype = want.name if isinstance(want, A.Name) else {INT: "i64", FLOAT: "f32", BOOL: "bool"}[inner]
         n = self.list_len(e) if rank else None
+        if rank == 2 and isinstance(e, A.ListLit) and all(isinstance(x, (A.ListLit, A.TupleLit)) for x in e.items) \
+                and len({len(x.items) for x in e.items}) == 1:
+            return TensorT(dtype, (Dim.const(len(e.items)), Dim.const(len(e.items[0].items))))
         return TensorT(dtype, tuple(n if k == 0 and n is not None else Dim.sym("?") for k in range(rank)))
 
     def check_slice(self, e: A.Slice) -> Ty:
@@ -3352,6 +3499,11 @@ class Checker:
 
     def check_index(self, e: A.Index) -> Ty:
         t = self.check_expr(e.obj)
+        if isinstance(t, TensorT) and self.py and getattr(e.obj, "method", False) and len(e.parts) == 1 and \
+                isinstance(e.parts[0][1], A.Num) and e.parts[0][1].value in (0, 1):          # x.max(dim=1)[1]
+            two = self.extremes(e.obj)
+            if two is not None:
+                return self.become(e, two.items[e.parts[0][1].value])
         if isinstance(t, DictT):
             if len(e.parts) > 1 and all(k == "at" for k, *_ in e.parts):         # d[x, y]
                 e.parts = [("at", A.TupleLit([x for _, x in e.parts], line=e.line, col=e.col))]
@@ -3409,6 +3561,11 @@ class Checker:
                 e.take = True
                 if t is UNKNOWN:
                     return UNKNOWN
+                if isinstance(t, TensorT) and it.dtype == "bool" and len(it.dims) == 1 and self.py:
+                    at = {"line": e.line, "col": e.col}
+                    f = A.Name("select", **at)
+                    f.builtin = True
+                    return self.become(e, A.Call(f, [e.obj, e.parts[0][1]], [], **at))
                 if not isinstance(t, TensorT) or not t.dims:
                     self.error("E0302", f"rows by index need a tensor of rank >= 1, got {t}", e)
                     return UNKNOWN
@@ -3500,6 +3657,9 @@ class Checker:
         if op in ("|", "&", "^", "<<", ">>"):
             if lt == rt and (lt == INT or lt == BOOL and op not in ("<<", ">>")):
                 return lt
+            if self.py and op in ("&", "|", "^") and isinstance(lt, TensorT) and isinstance(rt, TensorT):
+                name = {"&": "logical_and", "|": "logical_or", "^": "logical_xor"}[op]
+                return self.become(e, A.Call(A.Name(name, line=e.line, col=e.col), [e.left, e.right], [], line=e.line, col=e.col))
             self.error("E0201", f"`{op}` is not defined for {lt} and {rt}", e, python={lt, rt} <= {INT, BOOL})
             return UNKNOWN
         if op == "**":
@@ -3531,7 +3691,7 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             if not (self.py and isinstance(lt, (TupleT, ListT)) and compatible(lt, rt) and orderable(lt) and orderable(rt)) \
                     and (lt != rt or lt not in (INT, FLOAT, STR)):
-                self.error("E0201", f"cannot order {lt} and {rt}", e, fix=conv_fix(lt, rt, e.right), python=isinstance(lt, StructT))
+                self.error("E0201", f"cannot order {lt} and {rt}", e, fix=conv_fix(lt, rt, e.right), python=isinstance(lt, (StructT, DictT)))
             return BOOL
         if op == "+" and lt == STR and rt == STR:
             return STR
@@ -4042,7 +4202,7 @@ BI_GROUPS = {
     "sum": "reduce", "mean": "reduce", "std": "reduce", "argmax": "reduce", "max": "reduce", "min": "reduce",
     "randn": "creation", "randint": "creation", "zeros": "creation", "ones": "creation",
     "cross_entropy": "classify", "accuracy": "classify",
-    "sgd": "optim", "adam": "optim",
+    "sgd": "optim", "adam": "optim", "adamw": "optim",
     "str": "convert", "int": "convert", "float": "convert",
     "http_get": "io", "read_file": "io", "write_file": "io",
 }

@@ -79,6 +79,53 @@ class Fn:
         self.fn.body.stmts.insert(0, A.Let(new, True, None, A.Name(name, **at), **at))
         self.fn.body.stmts[0].bare = True
 
+    def inner(self, body) -> set:
+        """The names that a loop's body gives a value."""
+        out, todo = set(), [body]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node):
+                if isinstance(x, A.Assign):
+                    out.add(x.name)
+                elif isinstance(x, A.LetTuple) and getattr(x, "bare", False):
+                    out.update(x.names)
+                elif isinstance(x, (A.For, A.ForBatch)):
+                    out.update(x.names or [x.var])
+                todo.extend(vars(x).values())
+        return out
+
+    def read_after(self, loop, name: str) -> bool:
+        """Is `name`, which this loop gives a value, read below the loop before it gets another one?"""
+        last, todo = (loop.line, loop.col), [loop.body]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node):
+                last = max(last, (getattr(x, "line", 0), getattr(x, "col", 0)))
+                todo.extend(vars(x).values())
+        uses, todo = [], [self.fn.body]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node) and x is not loop:
+                own = False
+                if isinstance(x, (A.Name, A.AssignAt, A.Assign)) and x.name == name:
+                    new = isinstance(x, A.Assign) and getattr(x, "rebind", None) == "="
+                    uses.append((x.line, 10 ** 6 if new else x.col, new))
+                elif isinstance(x, A.LetTuple) and name in x.names:
+                    uses.append((x.line, 10 ** 6, True))
+                elif isinstance(x, A.For) and name in (x.names or [x.var]):
+                    uses.append((x.line, 10 ** 6, True))
+                elif isinstance(x, A.ListComp) and name in (x.names or [x.var]):
+                    own = True
+                todo.extend([x.start, x.end] if own else vars(x).values())
+        below = [u for u in uses if u[:2] > last]
+        return bool(below) and not min(below)[2]
+
     def read_outside(self, loop, name: str) -> bool:
         """May anything outside this loop read `name` after the loop gave it a value?"""
         todo, loops = [(self.fn.body, False)], False
@@ -192,6 +239,12 @@ class Fn:
             self.inside(s.expr, seen)
         elif isinstance(s, (A.For, A.ForBatch)):
             names = s.names or [s.var]
+            if getattr(self.fn, "py", False) and not self.strict:     # what the loop leaves behind, read after it
+                for n in sorted(self.inner(s.body) | set(names)):
+                    if n not in seen and n != "_" and not n.startswith("_t") and self.read_after(s, n):
+                        seen.add(n)
+                        self.writes[n] = max(2, self.writes.get(n, 0))
+                        out.append(A.Declare(n, line=s.line, col=s.col))
             for e in ((s.start, s.end, s.step) if isinstance(s, A.For) else (s.call,)):
                 self.inside(e, seen)
             again = [n for n in names if n in seen and n not in self.consts and n != "_"]
@@ -224,6 +277,12 @@ class Fn:
                     s.var = names[0]
             self.block(s.body, seen | set(names))
         elif isinstance(s, A.While):
+            if getattr(self.fn, "py", False) and not self.strict:
+                for n in sorted(self.inner(s.body)):
+                    if n not in seen and n != "_" and not n.startswith("_t") and self.read_after(s, n):
+                        seen.add(n)
+                        self.writes[n] = max(2, self.writes.get(n, 0))
+                        out.append(A.Declare(n, line=s.line, col=s.col))
             self.inside(s.cond, seen)
             self.block(s.body, seen)
         elif isinstance(s, A.AssignAt):

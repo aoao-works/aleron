@@ -136,5 +136,7 @@ def estimate(prog: A.Program, chk, cwd: str = ".") -> dict:
 def choose(prog: A.Program, chk, cwd: str = ".") -> tuple[str, dict]:
     """'numpy' when numpy is expected to finish before torch (start-up included), else 'torch'."""
     est = estimate(prog, chk, cwd)
+    if any(isinstance(n, A.Call) and getattr(n, "target", None) == "torch_op" for n in _walk(prog.items)):
+        return "torch", est                   # PyTorch's own operations (torchops.py)
     small = not est["unknown"] and est["numpy_seconds"] < NUMPY_MAX_SECONDS
     return ("numpy" if small else "torch"), est

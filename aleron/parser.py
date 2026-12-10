@@ -39,7 +39,9 @@ class Parser:
         self.brace = False           # inside a `fn` (not a `def`)
         self.t = toks
         self.i = 0
-        self.modules: dict = {}     # name -> the module it stands for (`import math as m`)
+        self.model = any(t.val == "model" and k.kind == "ident" and (not i or toks[i - 1].kind == "nl")
+                         for i, (t, k) in enumerate(zip(toks, toks[1:])))
+        self.modules: dict = {"torch": "torch", "F": "torch.nn.functional"} if self.model else {}     # name -> the module it stands for (`import math as m`)
         self.names: dict = {}       # name -> (module, name): `from math import sqrt as root`
         self.files = 0              # `with open(...)` so far
         self.raises: set = set()    # the program's own exception classes
@@ -1392,7 +1394,7 @@ class Parser:
                         else:
                             parts.append(("range", A.Num(0, **pos(c)), self.parse_add()))
                     else:
-                        start = self.parse_add()
+                        start = self.parse_cmp()                      # x[y == 1]: the rows where that is true
                         if self.at_op(".."):
                             self.next()
                             parts.append(("range", start, self.parse_add()))
@@ -1418,6 +1420,9 @@ class Parser:
                 return e
 
     def module_item(self, mod: str, attr: str, tok):
+        if mod.split(".")[0] == "torch" and self.model:             # torch.cat(...), F.relu(...) beside an Aleron model
+            name = {"cat": "concat", "mse_loss": "mse", "float32": "f32", "int64": "i64", "long": "i64", "float": "f32", "manual_seed": "_nothing"}.get(attr, attr)
+            return A.Name(name, line=tok.line, col=tok.col)
         known = pylib.MODULES.get(mod)
         item = known.get(attr) if known is not None else None
         if item is None:
