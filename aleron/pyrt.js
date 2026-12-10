@@ -1,0 +1,1163 @@
+// Runtime of pyjs.py: Python programs on Node.js, after rt.js. A value of Python is a value of JS:
+//   int: number, BigInt past 2^53; float: number; which of the two a number is, pyjs.py knows from the program.
+//   str, bool, None: string, boolean, null. list, tuple: Array. dict: Map. set: Set. (TMap, TSet: tuples as keys)
+// Where the two languages would differ, and wherever an exception leaves the program, `deopt` gives up: the program
+// is run again by Python, which leaves out what has been printed already.
+const DEOPT = 0x40000000, SMALL = 97, ONE = 98;   // exit codes that launch.py knows
+class Deopt extends Error {}
+function deopt(why) { throw new Deopt(why); }
+const U = (x) => (x === undefined ? deopt("a name without a value") : x);
+
+// ---- exceptions
+class PyObj {}
+class BaseException extends PyObj { __init___(...a) { this.args_ = a; } }
+const E = { BaseException };
+for (const [n, b] of [["Exception", "BaseException"], ["ArithmeticError", "Exception"], ["LookupError", "Exception"], ["ValueError", "Exception"],
+  ["TypeError", "Exception"], ["RuntimeError", "Exception"], ["OSError", "Exception"], ["AssertionError", "Exception"], ["AttributeError", "Exception"],
+  ["NameError", "Exception"], ["StopIteration", "Exception"], ["EOFError", "Exception"], ["MemoryError", "Exception"], ["SystemExit", "BaseException"],
+  ["KeyboardInterrupt", "BaseException"], ["ZeroDivisionError", "ArithmeticError"], ["OverflowError", "ArithmeticError"], ["IndexError", "LookupError"],
+  ["KeyError", "LookupError"], ["NotImplementedError", "RuntimeError"], ["RecursionError", "RuntimeError"], ["FileNotFoundError", "OSError"],
+  ["PermissionError", "OSError"], ["TimeoutError", "OSError"], ["ConnectionError", "OSError"], ["UnicodeDecodeError", "ValueError"]])
+  E[n] = { [n]: class extends E[b] {} }[n];
+function raise(kind, msg) { const e = new E[kind](); e.args_ = msg === undefined ? [] : [msg]; if (msg === undefined) e.sys = true; throw e; }
+function exc(e) {                     // what an `except` may catch
+  if (e instanceof BaseException) return e;
+  if (e instanceof AleError && E[e.kind]) { const x = new E[e.kind](); x.args_ = [e.message]; x.sys = true; return x; }
+  throw e;
+}
+function thrown(e) {
+  if (typeof e !== "function") return e instanceof BaseException ? e : deopt("raise");
+  const x = new e();
+  x.args_ = [];
+  x.__init___();
+  return x;
+}
+function mkexc(C, ...a) { const o = new C(); o.args_ = a; o.__init___(...a); return o; }
+function mkexit(code) { throw mkexc(E.SystemExit, code); }
+function excStr(e) {
+  if (e.__str___) return e.__str___();
+  const a = e.args_;
+  if (e.sys || a.length > 1) deopt("the text of an exception");
+  if (a.length === 0) return "";
+  if (typeof a[0] !== "string") deopt("the text of an exception");
+  return e instanceof E.KeyError ? repr(a[0]) : a[0];
+}
+function excRepr(e) {
+  if (e.__repr___) return e.__repr___();
+  if (e.sys || e.args_.length > 1 || e.args_.length && typeof e.args_[0] !== "string") deopt("the text of an exception");
+  return e.constructor.name.replace(/_$/, "") + "(" + e.args_.map((x) => repr(x)).join(", ") + ")";
+}
+
+// ---- numbers
+const INTS = (a, b) => Number.isInteger(a) && Number.isInteger(b);
+function add(a, b) { if (typeof a === "number" && typeof b === "number") { const r = a + b; if (r <= MAX && r >= -MAX) return r; } return bigAdd(a, b); }
+function sub(a, b) { if (typeof a === "number" && typeof b === "number") { const r = a - b; if (r <= MAX && r >= -MAX) return r; } return bigSub(a, b); }
+function mul(a, b) { if (typeof a === "number" && typeof b === "number") { const r = a * b; if (r <= MAX && r >= -MAX) return r + 0; } return bigMul(a, b); }
+const exact = (r, a, b) => (r <= MAX && r >= -MAX || !INTS(a, b) ? r : deopt("int or float"));
+const isNum = (x) => typeof x === "number" || typeof x === "boolean";
+function div(a, b) {
+  if (typeof a === "number" && typeof b === "number" && b !== 0) return a / b;
+  if (typeof a === "bigint" || typeof b === "bigint") deopt("a division of large ints");
+  if (!isNum(a) || !isNum(b)) return dop("truediv", "/", a, b);
+  if (b == 0) raise("ZeroDivisionError", "division by zero");
+  return a / b;
+}
+function idiv(a, b) { return div(a, b) + 0; }       // of ints: 0 / -5 is 0.0 only for the int 0
+function fdiv(a, b) {
+  if (typeof a === "number" && typeof b === "number" && b !== 0) return Math.floor(a / b) + 0;
+  if (b == 0) raise("ZeroDivisionError");
+  return bigDiv(a, b);
+}
+function mod(a, b) {
+  if (typeof a === "number" && typeof b === "number" && b !== 0) { const r = a % b; return r !== 0 ? ((r < 0) !== (b < 0) ? r + b : r) : 0; }
+  if (b == 0) raise("ZeroDivisionError");
+  return bigMod(a, b);
+}
+function fmodp(a, b) { a = Number(a); b = Number(b); if (b === 0) raise("ZeroDivisionError"); return Number.isFinite(b) && Number.isFinite(a) ? fmod(a, b) : deopt("% of inf"); }
+function ffdiv(a, b) {
+  a = Number(a); b = Number(b);
+  if (b === 0) raise("ZeroDivisionError");
+  if (!Number.isFinite(a) || !Number.isFinite(b)) deopt("// of inf");
+  const m = a % b;
+  let d = (a - m) / b;
+  if (m !== 0 && (b < 0) !== (m < 0)) d -= 1;
+  if (d === 0) return 0 * (a / b);
+  const f = Math.floor(d);
+  return d - f > 0.5 ? f + 1 : f;
+}
+const low = (a) => a | 0;             // the low 32 bits of a safe int: ToInt32 is exact there
+function mulmod(a, b, c, m) {         // (a * b + c) % m
+  if (typeof a === "number" && typeof b === "number" && typeof c === "number" && typeof m === "number" && m > 0) {
+    const p = a * b + c;
+    if (p <= MAX && p >= -MAX) return mod(p, m);
+    if (m <= 4294967296 && Number.isInteger(Math.log2(m))) return ((Math.imul(low(a), low(b)) + low(c)) >>> 0) % m;
+    if (m < 1073741824 && a >= 0 && b >= 0 && c >= 0 && a < m && b < m && c < m) {
+      const q = Math.floor(p / m);
+      let r = (Math.imul(low(a), low(b)) + low(c) - Math.imul(low(q), m)) | 0;
+      while (r < 0) r += m;
+      while (r >= m) r -= m;
+      return r;
+    }
+  }
+  return mod(add(mul(a, b), c), m);
+}
+function ipowd(a, b) {
+  if (b < 0) deopt("a negative power");
+  if (b === 2) return mul(a, a);
+  return ipow(a, b);
+}
+function powf(a, b) {
+  a = Number(a); b = Number(b);
+  if (b === 2) { const r = a * a; if (Number.isFinite(r)) return r; }
+  if (a === 0 && b < 0) raise("ZeroDivisionError");
+  if (a < 0 && Number.isFinite(b) && !Number.isInteger(b)) deopt("a complex number");
+  const r = b === 0 || a === 1 ? 1 : b === 0.5 ? Math.sqrt(a) : a ** b;
+  if (!Number.isFinite(r) && Number.isFinite(a) && Number.isFinite(b)) deopt("a large power");
+  return r;
+}
+function powm(a, b) { return isNum(a) && isNum(b) ? (INTS(a, b) ? (b >= 0 && Math.abs(a ** b) <= MAX ? a ** b : deopt("int or float")) : powf(a, b)) : dop("pow", "**", a, b); }
+function pow3(a, b, m) {
+  if (b < 0 || typeof b !== "number") deopt("a negative power");
+  let r = 1, x = mod(a, m);
+  while (b > 0) { if (b % 2 === 1) r = mulmod(r, x, 0, m); b = Math.floor(b / 2); if (b > 0) x = mulmod(x, x, 0, m); }
+  return mod(r, m);
+}
+const nn = (a, b) => typeof a === "number" && typeof b === "number" && a >= 0 && b >= 0;
+const hi = (a) => Math.floor(a / 4294967296);
+function band(a, b) {
+  if (small(a, b)) return a & b;
+  if (typeof a === "boolean" && typeof b === "boolean") return a && b;
+  if (nn(a, b)) return (hi(a) & hi(b)) * 4294967296 + ((low(a) & low(b)) >>> 0);
+  return norm(BigInt(a) & BigInt(b));
+}
+function bor(a, b) {
+  if (small(a, b)) return a | b;
+  if (typeof a === "boolean" && typeof b === "boolean") return a || b;
+  if (nn(a, b)) return (hi(a) | hi(b)) * 4294967296 + ((low(a) | low(b)) >>> 0);
+  return norm(BigInt(a) | BigInt(b));
+}
+function bxor(a, b) {
+  if (small(a, b)) return a ^ b;
+  if (typeof a === "boolean" && typeof b === "boolean") return a !== b;
+  if (nn(a, b)) return (hi(a) ^ hi(b)) * 4294967296 + ((low(a) ^ low(b)) >>> 0);
+  return norm(BigInt(a) ^ BigInt(b));
+}
+function lsh(a, b) {
+  if (b < 0) raise("ValueError", "negative shift count");
+  if (b < 53 && typeof a === "number") { const r = a * 2 ** b; if (r <= MAX && r >= -MAX) return r; }
+  return norm(BigInt(a) << BigInt(b));
+}
+function rsh(a, b) {
+  if (b < 0) raise("ValueError", "negative shift count");
+  if (small(a, b)) return b > 31 ? (a < 0 ? -1 : 0) : a >> b;
+  if (typeof a === "number" && b < 1000) return Math.floor(a / 2 ** Number(b));
+  return norm(BigInt(a) >> BigInt(b));
+}
+const inv = (a) => (typeof a === "bigint" ? norm(-a - 1n) : -1 - a);
+const neg = (a) => (typeof a === "bigint" ? norm(-a) : 0 - a);
+const iabs2 = (x) => (x < 0 ? (typeof x === "bigint" ? norm(-x) : -x) : typeof x === "boolean" ? Number(x) : x);
+const big = (x) => (Number.isSafeInteger(x) ? x + 0 : norm(BigInt(x)));
+function roundi(x) { return Number.isFinite(x) ? big(round(x)) : toIntp(x); }
+function roundn(x, n) {               // a float
+  if (!Number.isFinite(x)) return x;
+  if (n < 0 || n > 20 || Math.abs(x) >= 1e21) deopt("round");
+  return Number(fixed(x, n));
+}
+function roundm(x, n) { return Number.isInteger(x) && Math.abs(x) <= MAX && n >= 0 ? x : roundn(x, n); }
+function roundin(x, n) { return n >= 0 ? x : deopt("round"); }
+function asInt(x) { return typeof x === "number" && Number.isInteger(x) ? x : typeof x === "boolean" ? Number(x) : deopt("an int"); }
+function toIntp(x) {
+  if (Number.isNaN(x)) raise("ValueError", "cannot convert float NaN to integer");
+  if (!Number.isFinite(x)) raise("OverflowError", "cannot convert float infinity to integer");
+  return big(Math.trunc(x));
+}
+function intOf(x) {
+  if (typeof x === "number") return toIntp(x);
+  if (typeof x === "string") {
+    if (x.length < 16 && /^[0-9]+$/.test(x)) return Number(x);
+    const r = parseInt_(x);
+    return r instanceof Ok ? r.value : raise("ValueError", `invalid literal for int() with base 10: ${pyRepr(x)}`);
+  }
+  if (typeof x === "boolean") return Number(x);
+  if (typeof x === "bigint") return x;
+  return x instanceof PyObj && x.__int___ ? x.__int___() : deopt("int()");
+}
+function intBase(s, b) {
+  let t = strTrim(s).toLowerCase();
+  const p = { 16: "0x", 2: "0b", 8: "0o" }[b];
+  let sg = 1;
+  if (t[0] === "-" || t[0] === "+") { if (t[0] === "-") sg = -1; t = t.slice(1); }
+  if (p && t.startsWith(p)) t = t.slice(2);
+  if (b < 2 || b > 36) deopt("int()");
+  const digits = "0123456789abcdefghijklmnopqrstuvwxyz".slice(0, b);
+  if (!t || [...t].some((c) => !digits.includes(c))) { if (t.includes("_")) deopt("int()"); raise("ValueError", `invalid literal for int() with base ${b}: ${pyRepr(s)}`); }
+  const n = parseInt(t, b);
+  if (!Number.isSafeInteger(n)) deopt("a large int");
+  return sg * n + 0;
+}
+function floatOf(x) {
+  if (typeof x === "number") return x + 0;
+  if (typeof x === "string") { const r = parseFloat_(x); return r instanceof Ok ? r.value : raise("ValueError", `could not convert string to float: ${pyRepr(x)}`); }
+  return typeof x === "bigint" || typeof x === "boolean" ? Number(x) : deopt("float()");
+}
+function sumi(xs, t) {
+  for (const x of xs) {
+    if (typeof t === "number" && typeof x === "number") { const r = t + x; t = r <= MAX && r >= -MAX ? r : bigAdd(t, x); }
+    else if (prim(x)) t = bigAdd(t, x);
+    else deopt("sum()");
+  }
+  return t;
+}
+function sumf(xs) {                   // floats (and ints among them): compensated, as Python's sum()
+  let t = 0, c = 0, f = false;
+  for (const x of xs) {
+    if (typeof x !== "number") { if (typeof x === "boolean") continue; deopt("sum()"); }
+    f = true;
+    const s = t + x;
+    c += Math.abs(t) >= Math.abs(x) ? (t - s) + x : (x - s) + t;
+    t = s;
+  }
+  return Number.isFinite(c) && c ? t + c : t;
+}
+function summ(xs, t) {                // ints and floats: Python compensates from the first float on
+  let c = 0, f = !Number.isInteger(t);
+  for (const x of xs) {
+    if (typeof x !== "number") deopt("sum()");
+    const s = t + x;
+    if (!f) { if (INTS(t, x)) { if (Math.abs(s) > MAX) deopt("sum()"); t = s; continue; } f = true; }
+    c += Math.abs(t) >= Math.abs(x) ? (t - s) + x : (x - s) + t;
+    t = s;
+  }
+  return f && Number.isFinite(c) && c ? t + c : t;
+}
+function sumAny(xs, t) { for (const x of xs) t = dadd(t, x); return t; }
+function gcd(a, b) { a = iabs2(a); b = iabs2(b); while (b) { const t = mod(a, b); a = b; b = t; } return a; }
+function lcm(a, b) { return a === 0 || b === 0 ? 0 : iabs2(mul(fdiv(a, gcd(a, b)), b)); }
+function isqrt(n) {
+  if (n < 0) raise("ValueError", "isqrt() argument must be nonnegative");
+  if (typeof n !== "number") deopt("a large isqrt");
+  let r = Math.floor(Math.sqrt(n));
+  while (r * r > n) r--;
+  while ((r + 1) * (r + 1) <= n) r++;
+  return r;
+}
+function factorial(n) { if (n < 0 || !Number.isInteger(n)) raise("ValueError"); let r = 1; for (let i = 2; i <= n; i++) r = mul(r, i); return r; }
+function comb(n, k) { if (k < 0 || n < 0) raise("ValueError"); if (k > n) return 0; k = Math.min(k, n - k); let r = 1; for (let i = 1; i <= k; i++) r = fdiv(mul(r, n - k + i), i); return r; }
+function perm(n, k) { if (k < 0 || n < 0) raise("ValueError"); if (k > n) return 0; let r = 1; for (let i = 0; i < k; i++) r = mul(r, n - i); return r; }
+function prod(xs) { let r = 1; for (const x of xs) r = mul(r, x); return r; }
+function fsqrt(x) { x = Number(x); if (x < 0) raise("ValueError"); return Math.sqrt(x); }
+function flog(x, b) { if (x <= 0) raise("ValueError"); const r = Math.log(Number(x)); return b === undefined ? r : r / Math.log(Number(b)); }
+function flog2(x) { if (x <= 0) raise("ValueError"); return Math.log2(Number(x)); }
+function flog10(x) { if (x <= 0) raise("ValueError"); return Math.log10(Number(x)); }
+function fexp(x) { const r = Math.exp(Number(x)); if (r === Infinity && x !== Infinity) raise("OverflowError"); return r; }
+function isclose(a, b) { return a === b || Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)); }
+function divmod(a, b) { return [fdiv(a, b), mod(a, b)]; }
+
+// ---- operators on values whose kinds are not known
+function dop(name, sign_, a, b) {
+  if (a instanceof PyObj && a[`__${name}___`]) return a[`__${name}___`](b);
+  if (b instanceof PyObj && b[`__r${name}___`]) return b[`__r${name}___`](a);
+  return deopt(`${sign_} of two values`);
+}
+function dadd(a, b) {
+  if (typeof a === "number" && typeof b === "number") return exact(a + b, a, b);
+  if (typeof a === "string" && typeof b === "string") return a + b;
+  if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+  if (isNum(a) && isNum(b)) return a + b;
+  if (typeof a === "bigint" && typeof b === "bigint") return norm(a + b);
+  return dop("add", "+", a, b);
+}
+function dsub(a, b) {
+  if (typeof a === "number" && typeof b === "number") return exact(a - b, a, b);
+  if (isNum(a) && isNum(b)) return a - b;
+  if (a instanceof Set && b instanceof Set) return setSub(a, b);
+  return dop("sub", "-", a, b);
+}
+function dmul(a, b) {
+  if (typeof a === "number" && typeof b === "number") return exact(a * b, a, b);
+  if (isNum(a) && isNum(b)) return a * b;
+  if (Array.isArray(a) && Number.isInteger(b)) return reps(a, b);
+  if (typeof a === "string" && Number.isInteger(b)) return strRep(a, b);
+  if (Array.isArray(b) && Number.isInteger(a)) return reps(b, a);
+  if (typeof b === "string" && Number.isInteger(a)) return strRep(b, a);
+  return dop("mul", "*", a, b);
+}
+function dfdiv(a, b) { return isNum(a) && isNum(b) ? (INTS(a, b) ? fdiv(a, b) : ffdiv(a, b)) : dop("floordiv", "//", a, b); }
+function dmod(a, b) { return isNum(a) && isNum(b) ? (INTS(a, b) ? mod(a, b) : fmodp(a, b)) : dop("mod", "%", a, b); }
+function dneg(a) { return typeof a === "number" ? (a === 0 ? deopt("-0") : -a) : a instanceof PyObj && a.__neg___ ? a.__neg___() : deopt("-"); }
+const prim = (x) => typeof x === "number" || typeof x === "boolean" || typeof x === "bigint";
+function dlt(a, b) {
+  if (prim(a) && prim(b)) return a < b;
+  if (a instanceof Set && b instanceof Set) return a.size < b.size && subset(a, b);
+  return dcmp(a, b) < 0;
+}
+function dle(a, b) {
+  if (prim(a) && prim(b)) return a <= b;
+  if (a instanceof PyObj && a.__le___) return truth(a.__le___(b));
+  if (a instanceof PyObj && !a.$order) deopt("an order of two values");
+  if (a instanceof Set && b instanceof Set) return subset(a, b);
+  return dcmp(a, b) <= 0;
+}
+const dgt = (a, b) => (a instanceof PyObj && a.__gt___ ? truth(a.__gt___(b)) : dlt(b, a)), dge = (a, b) => (a instanceof PyObj && a.__ge___ ? truth(a.__ge___(b)) : dle(b, a));
+function dcmp(a, b) {
+  if (prim(a) && prim(b)) return a < b ? -1 : a > b ? 1 : 0;
+  if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const x = a[i], y = b[i];
+      if (typeof x === "number" && typeof y === "number") { if (x !== y) return x < y ? -1 : 1; }
+      else if (!deq(x, y)) return dcmp(x, y);
+    }
+    return a.length - b.length;
+  }
+  if (a instanceof PyObj && a.$arr) return dcmp(a.$arr(), b instanceof PyObj && b.$arr ? b.$arr() : b);
+  if (a instanceof PyObj && a.__lt___) return truth(a.__lt___(b)) ? -1 : truth(b.__lt___(a)) ? 1 : 0;
+  if (b instanceof PyObj && b.__gt___) return truth(b.__gt___(a)) ? -1 : truth(a.__gt___(b)) ? 1 : 0;
+  return deopt("an order of two values");
+}
+function tlt(a, b) {                  // of tuples, the first items mostly numbers
+  const x = a[0], y = b[0];
+  return typeof x === "number" && typeof y === "number" && x !== y ? x < y : dcmp(a, b) < 0;
+}
+const nlt = (a, b) => a < b;
+const ncmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+function deq(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
+    return typeof a === "boolean" && typeof b === "number" || typeof b === "boolean" && typeof a === "number" ? a == b :
+      a instanceof PyObj && a.__eq___ ? truth(a.__eq___(b)) : b instanceof PyObj && b.__eq___ ? truth(b.__eq___(a)) : false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !deq(a[i], b[i])) return false;
+    return true;
+  }
+  if (a instanceof Map) {
+    if (!(b instanceof Map) || a.size !== b.size) return false;
+    if (a.od && b.od) deopt("== of OrderedDicts");
+    for (const [k, v] of a) if (!b.has(k) || !deq(v, b.get(k))) return false;
+    return true;
+  }
+  if (a instanceof Set) return b instanceof Set && a.size === b.size && subset(a, b);
+  if (a instanceof Deque) return b instanceof Deque && deq([...a], [...b]);
+  if (a.__eq___) return truth(a.__eq___(b));
+  if (b.__eq___) return truth(b.__eq___(a));
+  return false;
+}
+function truth(x) {
+  if (typeof x !== "object" || x === null) return typeof x === "number" ? x !== 0 : Boolean(x);
+  if (Array.isArray(x)) return x.length > 0;
+  if (x instanceof Map || x instanceof Set) return x.size > 0;
+  if (x instanceof Deque) return x.n > 0;
+  if (x.__bool___) return truth(x.__bool___());
+  if (x.__len___) return x.__len___() > 0;
+  return true;
+}
+function len(x) {
+  if (typeof x === "string" || Array.isArray(x)) return x.length;
+  if (x instanceof Map || x instanceof Set) return x.size;
+  if (x instanceof Deque) return x.n;
+  if (x instanceof PyObj && x.$arr) return x.$arr().length;
+  return x instanceof PyObj && x.__len___ ? x.__len___() : deopt("len()");
+}
+function hasIn(c, x) {
+  if (Array.isArray(c)) { for (let i = 0; i < c.length; i++) if (c[i] === x || deq(c[i], x)) return true; return false; }
+  if (typeof c === "string") return typeof x === "string" ? c.includes(x) : deopt("in");
+  if (c instanceof Map || c instanceof Set) return c.has(x);
+  if (c instanceof Deque) return hasIn([...c], x);
+  if (c instanceof PyObj && c.__contains___) return truth(c.__contains___(x));
+  for (const y of it(c)) if (deq(x, y)) return true;
+  return false;
+}
+function inRange(x, a, b, s) { return s > 0 ? x >= a && x < b && (x - a) % s === 0 : x <= a && x > b && (a - x) % -s === 0; }
+
+// ---- keys: tuples as the keys of dicts and sets
+function enc(k) {
+  if (typeof k !== "object" || k === null) return typeof k === "boolean" ? Number(k) : k;
+  if (Array.isArray(k)) return "\x01" + encs(k);
+  if (k instanceof FSet) return fkey(k);
+  return k instanceof PyObj ? k.$key ? "\x02" + oid(k.constructor) + k.$key() : k.__hash___ || k.__eq___ ? deopt("a key") : k : deopt("a key");
+}
+function encs(k) {
+  let s = "(";
+  for (let i = 0; i < k.length; i++) {
+    const x = k[i];
+    if (typeof x === "number" || typeof x === "bigint") s += x + ",";
+    else if (typeof x === "string") s += x.length + ":" + x;
+    else if (x === null) s += "N,";
+    else if (typeof x === "boolean") s += Number(x) + ",";
+    else if (Array.isArray(x)) s += encs(x);
+    else if (x instanceof FSet) s += fkey(x);
+    else if (x instanceof PyObj && x.$key) s += "k" + oid(x.constructor) + x.$key();
+    else if (x instanceof PyObj && !x.__hash___ && !x.__eq___) s += "o" + oid(x) + ",";
+    else deopt("a key");
+  }
+  return s + ")";
+}
+const fkey = (x) => "\x03{" + [...x].map((v) => encs([v])).sort().join("") + "}";
+const oids = new WeakMap();
+let noid = 0;
+function oid(x) { let n = oids.get(x); if (n === undefined) oids.set(x, n = ++noid); return n; }
+class TMap extends Map {              // encoded key -> [key, value]
+  constructor(from) { super(); if (from) for (const [k, v] of from) this.set(k, v); }
+  key(k) { return enc(k); }
+  get(k) { const e = super.get(this.key(k)); return e === undefined ? undefined : e[1]; }
+  has(k) { return super.has(this.key(k)); }
+  set(k, v) { const c = this.key(k), e = super.get(c); if (e === undefined) super.set(c, [k, v]); else e[1] = v; return this; }
+  delete(k) { return super.delete(this.key(k)); }
+  *keys() { for (const e of super.values()) yield e[0]; }
+  *values() { for (const e of super.values()) yield e[1]; }
+  entries() { return super.values(); }
+  [Symbol.iterator]() { return super.values(); }
+}
+class TSet extends Set {
+  constructor(from) { super(); this.m = new Map(); if (from) for (const k of from) this.add(k); }
+  key(k) { return enc(k); }
+  has(k) { return this.m.has(this.key(k)); }
+  add(k) { const c = this.key(k); if (!this.m.has(c)) this.m.set(c, k); return this; }
+  delete(k) { return this.m.delete(this.key(k)); }
+  clear() { this.m.clear(); }
+  get size() { return this.m.size; }
+  keys() { return this.m.values(); }
+  values() { return this.m.values(); }
+  [Symbol.iterator]() { return this.m.values(); }
+}
+// keys that are all pairs (or triples) of small ints: one number
+const P2 = (k) => { const a = k[0], b = k[1]; return (a | 0) === a && (b | 0) === b && a >= 0 && b >= 0 && a < 32768 && b < 32768 && k.length === 2 ? a * 32768 + b : enc(k); };
+const P3 = (k) => { const a = k[0], b = k[1], c = k[2]; return (a | 0) === a && (b | 0) === b && (c | 0) === c && a >= 0 && b >= 0 && c >= 0 && a < 1024 && b < 1024 && c < 1024 && k.length === 3 ? a * 1048576 + b * 1024 + c : enc(k); };
+class TMap2 extends TMap { key(k) { return P2(k); } }
+class TMap3 extends TMap { key(k) { return P3(k); } }
+class TSet2 extends TSet { key(k) { return P2(k); } }
+class TSet3 extends TSet { key(k) { return P3(k); } }
+class FSet extends TSet {}
+const like = (x) => x.constructor;
+
+function missing(k) { const e = new E.KeyError(); e.args_ = [k]; if (typeof k !== "string") e.sys = true; throw e; }
+function dkey(d, k) {                 // d[k]
+  const v = d.get(k);
+  if (v !== undefined) return v;
+  if (d.df) { const x = d.df(); d.set(k, x); return x; }
+  return d.cnt ? 0 : missing(k);
+}
+function dd(f, d) { d.df = f; return d; }
+function od(d) { d.od = true; return d; }
+function counter(d, xs) { d.cnt = true; if (xs) count(d, xs); return d; }
+function count(d, xs) { if (xs instanceof Map) for (const [k, v] of xs) d.set(k, (d.get(k) ?? 0) + v); else for (const x of it(xs)) d.set(x, (d.get(x) ?? 0) + 1); }
+function mostCommon(d, n) { const e = items(d).sort((a, b) => ncmp(b[1], a[1])); return n === undefined || n === null ? e : e.slice(0, Math.max(0, n)); }
+function dget(d, k, v) { const x = d.get(k); return x === undefined ? v : x; }
+function setdefault(d, k, v) { const x = d.get(k); if (x !== undefined) return x; d.set(k, v); return v; }
+function dpop(d, k, v) {
+  const x = d.get(k);
+  if (x !== undefined) { d.delete(k); return x; }
+  return v !== undefined ? v : missing(k);
+}
+function ddel(d, k) { if (!d.delete(k)) missing(k); }
+function popitem(d, last) {
+  if (!d.size) raise("KeyError");
+  let e;
+  if (last) for (const x of d) e = x; else e = d.entries().next().value;
+  e = [e[0], e[1]];
+  d.delete(e[0]);
+  return e;
+}
+function toEnd(d, k, last) {
+  const v = d.get(k);
+  if (v === undefined) missing(k);
+  d.delete(k);
+  if (last) { d.set(k, v); return; }
+  const r = items(d);
+  d.clear();
+  d.set(k, v);
+  for (const [a, b] of r) d.set(a, b);
+}
+function dupdate(d, x) { if (x instanceof Map) for (const [k, v] of x) d.set(k, v); else for (const p of it(x)) { const [k, v] = unpackN(p, 2); d.set(k, v); } return d; }
+function dcopy(d) { const o = new (like(d))(); for (const [k, v] of d) o.set(k, v); if (d.df) o.df = d.df; if (d.cnt) o.cnt = true; if (d.od) o.od = true; return o; }
+const items = (d) => Array.from(d, (p) => [p[0], p[1]]);
+const changed = () => deopt("a dict or set that changes while it is read");
+function* during(d, xs) { const n = d.size; for (const k of xs) { yield k; if (d.size !== n) changed(); } }
+
+function subset(a, b) { if (a.size > b.size) return false; for (const x of a) if (!b.has(x)) return false; return true; }
+const asSet = (a, b) => (b instanceof Set || b instanceof Map ? b : new (like(a))(it(b)));
+function setSub(a, b) { const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (!h.has(x)) o.add(x); return o; }
+function setAnd(a, b) { const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (h.has(x)) o.add(x); return o; }
+function setOr(a, b) { const o = new (like(a))(a); for (const x of it(b)) o.add(x); return o; }
+function setXor(a, b) { const o = new (like(a))(); b = asSet(a, b); for (const x of a) if (!b.has(x)) o.add(x); for (const x of b) if (!a.has(x)) o.add(x); return o; }
+function setAdd(a, b) { if (a !== b) for (const x of it(b)) a.add(x); return a; }
+function setDel(a, x) { if (!a.delete(x)) missing(x); }
+function setPop(a) { for (const x of a) { a.delete(x); return x; } return raise("KeyError"); }
+function setCut(a, b) { for (const x of [...it(b)]) a.delete(x); return a; }
+function setKeep(a, b) { const h = asSet(a, b); for (const x of [...a]) if (!h.has(x)) a.delete(x); return a; }
+
+// ---- lists
+function pat(o, i) {                  // o[i], where the quick way did not do
+  if (Array.isArray(o) || typeof o === "string") {
+    const n = o.length;
+    if (typeof i === "boolean") i = Number(i);
+    if (typeof i !== "number" || !Number.isInteger(i)) deopt("an index");
+    if (i < 0) i += n;
+    if (!(i >= 0 && i < n)) raise("IndexError", typeof o === "string" ? "string index out of range" : "list index out of range");
+    const v = o[i];
+    return v === undefined ? deopt("an index") : v;
+  }
+  if (o instanceof Map) return dkey(o, i);
+  if (o instanceof Deque) return o.at(i);
+  if (o instanceof PyObj && o.$arr) return pat(o.$arr(), i);
+  return o instanceof PyObj && o.__getitem___ ? o.__getitem___(i) : deopt("an index");
+}
+function put(o, k, v) {
+  if (Array.isArray(o)) {
+    if (typeof k !== "number") deopt("an index");
+    const n = o.length;
+    if (k < 0) k += n;
+    if (!(k >= 0 && k < n)) raise("IndexError", "list assignment index out of range");
+    o[k] = v;
+  } else if (o instanceof Map) o.set(k, v);
+  else if (o instanceof Deque) o.put(k, v);
+  else if (o instanceof PyObj && o.__setitem___) o.__setitem___(k, v);
+  else deopt("an index");
+}
+function del(o, k) {
+  if (Array.isArray(o)) { if (k < 0) k += o.length; if (!(k >= 0 && k < o.length)) raise("IndexError", "list assignment index out of range"); o.splice(k, 1); }
+  else if (o instanceof Map) ddel(o, k);
+  else if (o instanceof PyObj && o.__delitem___) o.__delitem___(k);
+  else deopt("del");
+}
+function bounds(n, a, b, s) {
+  const c = (i, d, lo, hi) => (i === null ? d : Math.min(hi, i < 0 ? Math.max(lo, i + n) : i));
+  return s > 0 ? [c(a, 0, 0, n), c(b, n, 0, n)] : [c(a, n - 1, -1, n - 1), c(b, -1, -1, n - 1)];
+}
+function slice(xs, a, b, s) {
+  if (typeof xs !== "string" && !Array.isArray(xs)) deopt("a slice");
+  if (s === 1) return xs.slice(a === null ? 0 : a, b === null ? xs.length : b);
+  if (s === 0) raise("ValueError", "slice step cannot be zero");
+  const [lo, hi] = bounds(xs.length, a, b, s), o = [];
+  if (s > 0) for (let i = lo; i < hi; i += s) o.push(xs[i]); else for (let i = lo; i > hi; i += s) o.push(xs[i]);
+  return typeof xs === "string" ? o.join("") : o;
+}
+function putSlice(xs, a, b, s, v) {
+  if (!Array.isArray(xs)) deopt("a slice");
+  const [lo, hi] = bounds(xs.length, a, b, s);
+  v = [...it(v)];
+  if (s === 1) {
+    if (v.length < 10000) { xs.splice(lo, Math.max(0, hi - lo), ...v); return; }
+    const t = xs.slice(Math.max(lo, hi));
+    xs.length = lo;
+    for (const x of v) xs.push(x);
+    for (const x of t) xs.push(x);
+    return;
+  }
+  const n = rangeLen(lo, hi, s);
+  if (n !== v.length) raise("ValueError");
+  for (let i = lo, k = 0; k < n; i += s) xs[i] = v[k++];
+}
+function delSlice(xs, a, b, s) {
+  if (!Array.isArray(xs)) deopt("del");
+  let [lo, hi] = bounds(xs.length, a, b, s);
+  if (s === 1) { if (hi > lo) xs.splice(lo, hi - lo); return; }
+  const gone = new Set(rangeList(lo, hi, s)), keep = xs.filter((_, i) => !gone.has(i));
+  xs.length = 0;
+  for (const x of keep) xs.push(x);
+}
+function reps(xs, n) {
+  n = Number(n);
+  if (xs.length === 1) { const x = xs[0], o = []; if (n > 5000000) return new Array(n).fill(x); for (let i = 0; i < n; i++) o.push(x); return o; }
+  const o = [];
+  for (let k = 0; k < n; k++) for (let i = 0; i < xs.length; i++) o.push(xs[i]);
+  return o;
+}
+function lpop(xs, i) {
+  if (xs.length === 0) raise("IndexError", "pop from empty list");
+  if (i < 0) i += xs.length;
+  if (!(i >= 0 && i < xs.length)) raise("IndexError", "pop index out of range");
+  if (i === xs.length - 1) return xs.pop();
+  return i === 0 ? xs.shift() : xs.splice(i, 1)[0];
+}
+function pop(xs) { return xs.length ? xs.pop() : raise("IndexError", "pop from empty list"); }
+function lremove(xs, x) { for (let i = 0; i < xs.length; i++) if (xs[i] === x || deq(xs[i], x)) { xs.splice(i, 1); return null; } return raise("ValueError", "list.remove(x): x not in list"); }
+function lindex(xs, x, a, b) {
+  const n = xs.length;
+  a = a === undefined ? 0 : a < 0 ? Math.max(0, a + n) : a;
+  b = b === undefined ? n : b < 0 ? b + n : Math.min(n, b);
+  for (let i = a; i < b; i++) if (xs[i] === x || deq(xs[i], x)) return i;
+  return raise("ValueError");
+}
+function lcount(xs, x) { let n = 0; for (const y of xs) if (y === x || deq(x, y)) n++; return n; }
+function linsert(xs, i, x) { const n = xs.length; if (i < 0) i = Math.max(0, i + n); if (i === 0) xs.unshift(x); else xs.splice(Math.min(i, n), 0, x); }
+function lextend(xs, ys) { if (Array.isArray(ys)) for (let i = 0, n = ys.length; i < n; i++) xs.push(ys[i]); else for (const y of it(ys)) xs.push(y); return xs; }
+function iadd(a, b) { return Array.isArray(a) ? lextend(a, b) : a instanceof PyObj && a.__iadd___ ? a.__iadd___(b) : dadd(a, b); }
+function sorter(ks) {                 // how to order these
+  let num = true, st = true;
+  for (let i = 0; i < ks.length; i++) { const k = ks[i]; if (typeof k !== "number") num = false; if (typeof k !== "string") st = false; if (!num && !st) return dcmp; }
+  return ncmp;
+}
+function sortp(xs, key, rev) {        // in place, and stable
+  if (key === null) { const c = sorter(xs); xs.sort(rev ? (a, b) => c(b, a) : c); return xs; }
+  const ks = xs.map((x) => key(x)), c = sorter(ks), ps = ks.map((k, i) => [k, xs[i]]);
+  ps.sort(rev ? (a, b) => c(b[0], a[0]) : (a, b) => c(a[0], b[0]));
+  for (let i = 0; i < ps.length; i++) xs[i] = ps[i][1];
+  return xs;
+}
+function sortCmp(xs, f, rev) { xs.sort(rev ? (a, b) => f(b, a) : f); return xs; }
+function most(xs, key, sign_, dflt) {
+  let m, k, first = true;
+  for (const x of it(xs)) {
+    const c = key === null ? x : key(x);
+    if (first) { m = x; k = c; first = false; } else if (sign_ > 0 ? dgt(c, k) : dlt(c, k)) { m = x; k = c; }
+  }
+  return first ? (dflt === undefined ? raise("ValueError", `${sign_ > 0 ? "max" : "min"}() iterable argument is empty`) : dflt) : m;
+}
+const maxn = (a, b) => (b > a ? b : a), minn = (a, b) => (b < a ? b : a);
+const maxd = (a, b) => (dgt(b, a) ? b : a), mind = (a, b) => (dlt(b, a) ? b : a);
+function unpackN(x, n) {
+  const xs = Array.isArray(x) || typeof x === "string" ? x : [...it(x)];
+  if (xs.length !== n) raise("ValueError", xs.length < n ? `not enough values to unpack (expected ${n}, got ${xs.length})` : undefined);
+  return xs;
+}
+function unpackStar(x, n) { const xs = Array.isArray(x) || typeof x === "string" ? x : [...it(x)]; if (xs.length < n) raise("ValueError"); return xs; }
+function reversed(x) { return Array.isArray(x) ? x.slice().reverse() : typeof x === "string" ? x.split("").reverse() : x instanceof Deque || x instanceof Map ? [...it(x)].reverse() : deopt("reversed()"); }
+
+class Deque {
+  constructor(xs, max) { this.a = new Array(16).fill(null); this.h = 0; this.n = 0; this.max = max ?? Infinity; if (xs) for (const x of it(xs)) this.push(x); }
+  grow() { const m = this.a.length - 1, b = this.a.slice(this.h).concat(this.a.slice(0, this.h)); for (let i = 0; i <= m; i++) b.push(null); this.a = b; this.h = 0; }
+  push(x) { if (this.n >= this.max) { if (this.max === 0) return; this.shift(); } if (this.n === this.a.length) this.grow(); this.a[(this.h + this.n++) & (this.a.length - 1)] = x; }
+  unshift(x) { if (this.n >= this.max) { if (this.max === 0) return; this.pop(); } if (this.n === this.a.length) this.grow(); this.h = (this.h - 1) & (this.a.length - 1); this.a[this.h] = x; this.n++; }
+  shift() { if (!this.n) raise("IndexError", "pop from an empty deque"); const x = this.a[this.h]; this.a[this.h] = null; this.h = (this.h + 1) & (this.a.length - 1); this.n--; return x; }
+  pop() { if (!this.n) raise("IndexError", "pop from an empty deque"); const i = (this.h + --this.n) & (this.a.length - 1), x = this.a[i]; this.a[i] = null; return x; }
+  at(i) { if (i < 0) i += this.n; if (!(i >= 0 && i < this.n)) raise("IndexError", "deque index out of range"); return this.a[(this.h + i) & (this.a.length - 1)]; }
+  put(i, v) { if (i < 0) i += this.n; if (!(i >= 0 && i < this.n)) raise("IndexError", "deque index out of range"); this.a[(this.h + i) & (this.a.length - 1)] = v; }
+  clear() { this.a = new Array(16).fill(null); this.h = this.n = 0; }
+  rotate(k) { if (this.n) { k = mod(k, this.n); while (k-- > 0) this.unshift(this.pop()); } }
+  *[Symbol.iterator]() { const n = this.n; for (let i = 0; i < n; i++) { yield this.a[(this.h + i) & (this.a.length - 1)]; if (this.n !== n) changed(); } }
+}
+function dqExtend(d, xs, left) { for (const x of Array.isArray(xs) ? xs : [...it(xs)]) if (left) d.unshift(x); else d.push(x); }
+function heappush(h, x, lt) {
+  let i = h.length;
+  h.push(x);
+  while (i > 0) { const p = (i - 1) >> 1, y = h[p]; if (!lt(x, y)) break; h[i] = y; i = p; }
+  h[i] = x;
+}
+function siftup(h, i, lt) {
+  const n = h.length, start = i, x = h[i];
+  let c = 2 * i + 1;
+  while (c < n) { const r = c + 1; if (r < n && !lt(h[c], h[r])) c = r; h[i] = h[c]; i = c; c = 2 * i + 1; }
+  while (i > start) { const p = (i - 1) >> 1, y = h[p]; if (!lt(x, y)) break; h[i] = y; i = p; }
+  h[i] = x;
+}
+function heappop(h, lt) {
+  if (!h.length) raise("IndexError", "index out of range");
+  const last = h.pop();
+  if (!h.length) return last;
+  const r = h[0];
+  h[0] = last;
+  siftup(h, 0, lt);
+  return r;
+}
+function heapify(h, lt) { for (let i = (h.length >> 1) - 1; i >= 0; i--) siftup(h, i, lt); }
+function heapreplace(h, x, lt) { if (!h.length) raise("IndexError", "index out of range"); const r = h[0]; h[0] = x; siftup(h, 0, lt); return r; }
+function heappushpop(h, x, lt) { if (h.length && lt(h[0], x)) { const r = h[0]; h[0] = x; siftup(h, 0, lt); return r; } return x; }
+function bisectl(xs, x, lo, hi) { lo = lo ?? 0; hi = hi ?? xs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (dlt(xs[m], x)) lo = m + 1; else hi = m; } return lo; }
+function bisectr(xs, x, lo, hi) { lo = lo ?? 0; hi = hi ?? xs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (dlt(x, xs[m])) hi = m; else lo = m + 1; } return lo; }
+
+function linsort(xs, x, left) { linsert(xs, left ? bisectl(xs, x) : bisectr(xs, x), x); return null; }
+
+// ---- iterators
+function it(x) {                      // something JS can loop over
+  if (Array.isArray(x) || typeof x === "string") return x;
+  if (x === null || typeof x !== "object") deopt("a loop over it");
+  if (x instanceof Map) return x.keys();
+  if (x instanceof Set || x instanceof Deque) return x;
+  if (x.$arr) return x.$arr();
+  if (x instanceof PyObj) return x.__iter___ ? it2(x.__iter___()) : deopt("a loop over it");
+  return x[Symbol.iterator] ? x : deopt("a loop over it");
+}
+function it2(i) {
+  if (!(i instanceof PyObj)) return it(i);
+  if (!i.__next___) deopt("a loop over it");
+  return (function* () {
+    for (;;) {
+      let v;
+      try { v = i.__next___(); } catch (e) { if (e instanceof E.StopIteration) return; throw e; }
+      yield v;
+    }
+  })();
+}
+function iter(x) { return x instanceof PyObj ? it2(x.__iter___()) : it(x)[Symbol.iterator](); }
+function next(i, d) {
+  if (i instanceof PyObj) { try { return i.__next___(); } catch (e) { if (d !== undefined && e instanceof E.StopIteration) return d; throw e; } }
+  if (i === null || typeof i.next !== "function") deopt("next()");
+  const r = i.next();
+  return r.done ? (d === undefined ? raise("StopIteration") : d) : r.value;
+}
+const list = (x) => (Array.isArray(x) ? x.slice() : Array.from(it(x)));
+const arr = (x) => (Array.isArray(x) ? x : Array.from(it(x)));        // to read only
+function rangeList(a, b, s) { if (s === 0) raise("ValueError"); const o = []; if (s > 0) for (let i = a; i < b; i += s) o.push(i); else for (let i = a; i > b; i += s) o.push(i); return o; }
+function rangeLen(a, b, s) { return s > 0 ? Math.max(0, Math.ceil((b - a) / s)) : Math.max(0, Math.ceil((a - b) / -s)); }
+function* enumerate(x, k) { for (const v of it(x)) yield [k++, v]; }
+function* zips(...xs) {
+  const its = xs.map((x) => it(x)[Symbol.iterator]());
+  if (!its.length) return;
+  for (;;) { const o = []; for (const i of its) { const r = i.next(); if (r.done) return; o.push(r.value); } yield o; }
+}
+function* zipLong(fill_, ...xs) { const ls = xs.map(arr), n = Math.max(...ls.map((l) => l.length)); for (let i = 0; i < n; i++) yield ls.map((l) => (i < l.length ? l[i] : fill_)); }
+function* mapf(f, ...xs) { if (xs.length === 1) for (const x of it(xs[0])) yield f(x); else for (const t of zips(...xs)) yield f(...t); }
+function* filterf(f, x) { for (const v of it(x)) if (truth(f === null ? v : f(v))) yield v; }
+function* chain(...xs) { for (const x of xs) yield* it(x); }
+function* chains(xs) { for (const x of it(xs)) yield* it(x); }
+function* countFrom(a, s) { for (;;) { yield a; a = a + s; } }
+function* cycle(x) { const o = arr(x); if (!o.length) return; for (;;) yield* o; }
+function* islice(x, a, b, s) { let i = 0; if (b !== null && b <= a) return; for (const v of it(x)) { if (i >= a && (i - a) % s === 0) yield v; i++; if (b !== null && i >= b) return; } }
+function* accumulate(x, f, init) { let t, first = true; if (init !== undefined) { t = init; first = false; yield t; } for (const v of it(x)) { t = first ? v : f(t, v); first = false; yield t; } }
+function* product(...xs) {
+  const ls = xs.map(arr), n = ls.length, ix = new Array(n).fill(0);
+  if (ls.some((l) => !l.length)) return;
+  for (;;) { yield ls.map((l, i) => l[ix[i]]); let i = n - 1; while (i >= 0 && ++ix[i] === ls[i].length) ix[i--] = 0; if (i < 0) return; }
+}
+function* combinations(x, r) {
+  const p = arr(x), n = p.length;
+  if (r > n) return;
+  const ix = rangeList(0, r, 1);
+  for (;;) { yield ix.map((i) => p[i]); let i = r - 1; while (i >= 0 && ix[i] === i + n - r) i--; if (i < 0) return; ix[i]++; for (let j = i + 1; j < r; j++) ix[j] = ix[j - 1] + 1; }
+}
+function* combinationsR(x, r) { const p = arr(x), n = p.length; if (!n && r) return; const ix = new Array(r).fill(0); for (;;) { yield ix.map((i) => p[i]); let i = r - 1; while (i >= 0 && ix[i] === n - 1) i--; if (i < 0) return; ix.fill(ix[i] + 1, i); } }
+function* permutations(x, r) {
+  const p = arr(x), n = p.length;
+  r = r ?? n;
+  if (r > n) return;
+  const ix = rangeList(0, n, 1), cy = rangeList(n, n - r, -1);
+  yield ix.slice(0, r).map((i) => p[i]);
+  for (;;) {
+    let i = r - 1;
+    for (; i >= 0; i--) {
+      if (--cy[i] === 0) { const t = ix[i]; ix.splice(i, 1); ix.push(t); cy[i] = n - i; }
+      else { const j = n - cy[i], t = ix[i]; ix[i] = ix[j]; ix[j] = t; yield ix.slice(0, r).map((q) => p[q]); break; }
+    }
+    if (i < 0) return;
+  }
+}
+function* groupby(x, key) { let cur, k, first = true; for (const v of it(x)) { const c = key === null ? v : key(v); if (first || !deq(c, k)) { if (!first) yield [k, cur]; cur = []; k = c; first = false; } cur.push(v); } if (!first) yield [k, cur]; }
+function* pairwise(x) { let p, first = true; for (const v of it(x)) { if (!first) yield [p, v]; p = v; first = false; } }
+function* takewhile(f, x) { for (const v of it(x)) { if (!truth(f(v))) return; yield v; } }
+function* dropwhile(f, x) { let on = false; for (const v of it(x)) { if (!on && truth(f(v))) continue; on = true; yield v; } }
+function* repeatn(x, n) { for (let i = 0; n === undefined || i < n; i++) yield x; }
+function* starmap(f, x) { for (const v of it(x)) yield f(...v); }
+function reduce(f, x, t) { let first = t === undefined; for (const v of it(x)) { t = first ? v : f(t, v); first = false; } return first ? raise("TypeError") : t; }
+function anyOf(x) { for (const v of it(x)) if (truth(v)) return true; return false; }
+function allOf(x) { for (const v of it(x)) if (!truth(v)) return false; return true; }
+
+// ---- functions that remember
+function memo1(f) { const m = new Map(); return (a) => { const k = typeof a === "object" ? enc(a) : a; let v = m.get(k); if (v === undefined) m.set(k, v = f(a)); return v; }; }
+function memo2(f) {
+  const m = new Map();
+  return (a, b) => {
+    const k = (a | 0) === a && (b | 0) === b && a >= 0 && b >= 0 && a < 67108864 && b < 67108864 ? a * 67108864 + b : encs([a, b]);
+    let v = m.get(k);
+    if (v === undefined) m.set(k, v = f(a, b));
+    return v;
+  };
+}
+function memo(f) { const m = new Map(); return (...a) => { const k = encs(a); let v = m.get(k); if (v === undefined) m.set(k, v = f(...a)); return v; }; }
+
+// ---- text
+function split(s, sep, n) {
+  if (sep === "") raise("ValueError", "empty separator");
+  if (n === undefined || n < 0) return sep === null ? strSplit(s, "") : s.split(sep);
+  const o = [];
+  if (sep === null) {
+    s = strip(s, null, -1);
+    while (o.length < n && s) { const m = WORDS.exec(s); if (!m) break; o.push(s.slice(0, m.index)); s = s.slice(m.index + m[0].length); }
+    if (s) o.push(o.length < n ? s : strip(s, null, 1));
+    return o;
+  }
+  while (o.length < n) { const i = s.indexOf(sep); if (i < 0) break; o.push(s.slice(0, i)); s = s.slice(i + sep.length); }
+  o.push(s);
+  return o;
+}
+function rsplit(s, sep, n) {
+  if (n === undefined || n < 0) return split(s, sep);
+  if (sep === null || sep === "") deopt("rsplit()");
+  const o = [];
+  while (o.length < n) { const i = s.lastIndexOf(sep); if (i < 0) break; o.unshift(s.slice(i + sep.length)); s = s.slice(0, i); }
+  o.unshift(s);
+  return o;
+}
+const LEFT = new RegExp(`^${SPACE}+`), RIGHT = new RegExp(`${SPACE}+$`);
+function strip(s, cs, side) {
+  if (cs === null) {
+    if (side !== 0) return s.replace(side < 0 ? LEFT : RIGHT, "");
+    const a = s.charCodeAt(0), b = s.charCodeAt(s.length - 1);
+    return a > 32 && a < 127 && b > 32 && b < 127 ? s : strTrim(s);
+  }
+  let a = 0, b = s.length;
+  if (side <= 0) while (a < b && cs.includes(s[a])) a++;
+  if (side >= 0) while (b > a && cs.includes(s[b - 1])) b--;
+  return s.slice(a, b);
+}
+function replaces(s, a, b, n) {
+  if (a === "") deopt("replace()");
+  if (n === undefined || n < 0) return s.replaceAll(a, () => b);
+  for (let i = 0, p = 0; i < n; i++) { const j = s.indexOf(a, p); if (j < 0) break; s = s.slice(0, j) + b + s.slice(j + a.length); p = j + b.length; }
+  return s;
+}
+function sfind(s, x, a, b) { const n = s.length; a = a === undefined ? 0 : a < 0 ? Math.max(0, a + n) : a; b = b === undefined ? n : b < 0 ? b + n : Math.min(b, n); if (a > n) return -1; const i = s.indexOf(x, a); return i >= 0 && i + x.length <= b ? i : -1; }
+function sindex(s, x, a, b) { const i = sfind(s, x, a, b); return i < 0 ? raise("ValueError", "substring not found") : i; }
+function scount(s, x) { if (x === "") return s.length + 1; let n = 0; for (let i = s.indexOf(x); i >= 0; i = s.indexOf(x, i + x.length)) n++; return n; }
+const starts = (s, x, a) => (Array.isArray(x) ? x.some((y) => s.startsWith(y, a)) : s.startsWith(x, a)), ends = (s, x) => (Array.isArray(x) ? x.some((y) => s.endsWith(y)) : s.endsWith(x));
+const ascii = (s) => (/^[\x00-\x7f]*$/.test(s) ? s : deopt("text that is not ASCII"));
+function isdigit(s) { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 127) deopt("text that is not ASCII"); if (c < 48 || c > 57) return false; } return s.length > 0; }
+function isalpha(s) { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 127) deopt("text that is not ASCII"); if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122)) return false; } return s.length > 0; }
+function isalnum(s) { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 127) deopt("text that is not ASCII"); if (!(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122)) return false; } return s.length > 0; }
+const isspace = (s) => s.length > 0 && strTrim(s) === "";
+const isupper = (s) => /[A-Z]/.test(ascii(s)) && !/[a-z]/.test(s), islower = (s) => /[a-z]/.test(ascii(s)) && !/[A-Z]/.test(s);
+const isident = (s) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(ascii(s));
+const capitalize = (s) => ascii(s).slice(0, 1).toUpperCase() + s.slice(1).toLowerCase();
+const title = (s) => ascii(s).toLowerCase().replace(/[a-z]+/g, (w) => w[0].toUpperCase() + w.slice(1));
+const swapcase = (s) => ascii(s).replace(/[a-zA-Z]/g, (c) => (c >= "a" ? c.toUpperCase() : c.toLowerCase()));
+const zfill = (s, n) => (s.length >= n ? s : /^[+-]/.test(s) ? s[0] + s.slice(1).padStart(n - 1, "0") : s.padStart(n, "0"));
+const ljust = (s, n, c) => (s.length >= n ? s : s + c.repeat(n - s.length)), rjust = (s, n, c) => (s.length >= n ? s : c.repeat(n - s.length) + s);
+function center(s, n, c) { const gap = n - s.length; if (gap <= 0) return s; const l = (gap >> 1) + (gap & n & 1); return c.repeat(l) + s + c.repeat(gap - l); }
+function partition(s, x) { const i = s.indexOf(x); return i < 0 ? [s, "", ""] : [s.slice(0, i), x, s.slice(i + x.length)]; }
+function rpartition(s, x) { const i = s.lastIndexOf(x); return i < 0 ? ["", "", s] : [s.slice(0, i), x, s.slice(i + x.length)]; }
+function join(s, xs) { if (!Array.isArray(xs)) xs = [...it(xs)]; for (let i = 0; i < xs.length; i++) if (typeof xs[i] !== "string") raise("TypeError"); return xs.join(s); }
+function ordp(s) { return s.length === 1 ? s.charCodeAt(0) : raise("TypeError"); }
+function chrp(n) { if (!(n >= 0 && n <= 0xffff) || n >= 0xd800 && n < 0xe000) deopt("chr()"); return String.fromCharCode(n); }
+function translate(s, d) { let o = ""; for (let i = 0; i < s.length; i++) { const v = d.get(s.charCodeAt(i)); o += v === undefined ? s[i] : v === null ? "" : typeof v === "number" ? chrp(v) : v; } return o; }
+function maketrans(a, b, c) {
+  const m = new Map();
+  if (a instanceof Map) { for (const [k, v] of a) m.set(typeof k === "string" ? ordp(k) : k, v); return m; }
+  if (a.length !== b.length) raise("ValueError");
+  for (let i = 0; i < a.length; i++) m.set(a.charCodeAt(i), b.charCodeAt(i));
+  if (c) for (const x of c) m.set(x.charCodeAt(0), null);
+  return m;
+}
+function based(n, base, p) { return n < 0 ? "-" + p + neg(n).toString(base) : p + n.toString(base); }
+
+// ---- values as text. d: {n: "i" | "f" | "x" (int or inf) | "m" (int or float)}, L: d, T: [d...] or d, D: [k, v], S: d, Q: d
+function str(v, d) { return typeof v === "string" ? v : v instanceof PyObj ? ostr(v) : repr(v, d); }
+function ostr(v) { return v.__str___ ? v.__str___() : v instanceof BaseException ? excStr(v) : v.__repr___ ? v.__repr___() : deopt("an object as text"); }
+function repr(v, d) {
+  if (typeof v === "string") {
+    for (let i = 0; i < v.length; i++) { const c = v.charCodeAt(i); if (c > 126 || c < 32 && c !== 10 && c !== 13 && c !== 9) return odd(v); }
+    return pyRepr(v);
+  }
+  if (typeof v === "number") {
+    if (d.n === "i") return String(v);
+    if (d.n === "f") return floatRepr(v);
+    if (d.n === "x" && Number.isInteger(v)) return String(v);
+    return !d.n || Number.isInteger(v) ? deopt("int or float") : floatRepr(v);
+  }
+  if (typeof v === "boolean") return v ? "True" : "False";
+  if (v === null) return "None";
+  if (typeof v === "bigint") return String(v);
+  if (Array.isArray(v)) {
+    if (d.T && !d.L) {
+      if (Array.isArray(d.T) && d.T.length !== v.length) deopt("a tuple as text");
+      return "(" + v.map((x, i) => repr(x, Array.isArray(d.T) ? d.T[i] : d.T)).join(", ") + (v.length === 1 ? ",)" : ")");
+    }
+    if (d.T || !d.L) deopt("list or tuple");
+    return "[" + v.map((x) => repr(x, d.L)).join(", ") + "]";
+  }
+  if (v instanceof Map) {
+    if (v.df || v.cnt || v.od || !d.D) deopt("a dict as text");
+    const o = [];
+    for (const [k, x] of v) o.push(repr(k, d.D[0]) + ": " + repr(x, d.D[1]));
+    return "{" + o.join(", ") + "}";
+  }
+  if (v instanceof Set) {
+    if (v instanceof FSet || !d.S || v.size > 1 && [...v].some((x) => typeof x !== "string")) deopt("a set as text");
+    return v.size ? "{" + [...v].map((x) => repr(x, d.S)).join(", ") + "}" : "set()";
+  }
+  if (v instanceof Deque && d.Q && v.max === Infinity) return "deque([" + [...v].map((x) => repr(x, d.Q)).join(", ") + "])";
+  if (v instanceof BaseException) return excRepr(v);
+  return v instanceof PyObj && v.__repr___ ? v.__repr___() : deopt("a value as text");
+}
+function odd(v) {
+  let o = "";
+  for (const c of pyRepr(v)) {
+    const n = c.charCodeAt(0);
+    if (n < 32 || n === 127) o += "\\x" + n.toString(16).padStart(2, "0");
+    else if (n < 127 || n >= 0x3041 && n <= 0x3096 || n >= 0x30a1 && n <= 0x30fa || n >= 0x4e00 && n <= 0x9fff || n >= 0xc0 && n < 0x250) o += c;
+    else deopt("a character");
+  }
+  return o;
+}
+const FMT = new Map();
+function fmt(x, spec, d) {
+  if (spec === "") return str(x, d);
+  const p = FMT.get(spec) ?? parse(spec);
+  if (typeof x === "string") {
+    if (p.kind !== "" && p.kind !== "s" || p.sign || p.comma || p.align === "=" || p.alt) deopt("a format");
+    return pad(p.places === null ? x : x.slice(0, p.places), p, false);
+  }
+  if (typeof x !== "number" && typeof x !== "bigint") return x instanceof PyObj && x.__format___ ? x.__format___(spec) : deopt("a format");
+  if (p.kind === "f") return typeof x === "number" ? pad(sign(group(fixed(x, p.places), p.comma), p), p, true) : deopt("a format");
+  if (p.kind === "") {
+    if (p.places !== null || p.alt) deopt("a format");
+    return pad(sign(group(repr(x, d), p.comma), p), p, true);
+  }
+  if ("dxXbo".includes(p.kind)) {
+    if (p.places !== null || d.n !== "i" && !(d.n === "x" && Number.isInteger(x))) deopt("a format");
+    let s = x.toString({ d: 10, x: 16, X: 16, b: 2, o: 8 }[p.kind]);
+    if (p.kind === "X") s = s.toUpperCase();
+    if (p.alt) { if (p.align === "=") deopt("a format"); s = s.replace(/^-?/, (m) => m + { x: "0x", X: "0X", b: "0b", o: "0o", d: "" }[p.kind]); }
+    if (p.comma && p.kind !== "d") deopt("a format");
+    return pad(sign(group(s, p.comma), p), p, true);
+  }
+  if (typeof x === "bigint" || p.alt) deopt("a format");
+  if (p.kind === "%") return pad(sign(group(fixed(x * 100, p.places ?? 6), p.comma) + "%", p), p, true);
+  if (p.kind === "e") return pad(sign(scie(x, p.places ?? 6), p), p, true);
+  if (p.kind === "g") return pad(sign(group(general(x, p.places ?? 6), p.comma), p), p, true);
+  return deopt("a format");
+}
+function parse(spec) {
+  const m = /^(?:(.?)([<>^=]))?([+ -]?)(#?)(0?)(\d*)([,_]?)(?:\.(\d+))?([a-zA-Z%]?)$/.exec(spec);
+  if (!m) deopt("a format");
+  const p = { fill: m[1] || (m[5] ? "0" : " "), align: m[2] || (m[5] ? "=" : ""), sign: m[3], alt: m[4], width: +m[6] || 0, comma: m[7], places: m[8] === undefined ? null : +m[8], kind: m[9] };
+  if (p.kind === "f" || p.kind === "F") { p.kind = "f"; p.places = p.places ?? 6; }
+  if (p.align === "=" && p.comma || p.places > 60) deopt("a format");
+  if (FMT.size < 1000) FMT.set(spec, p);
+  return p;
+}
+const sign = (s, p) => (p.sign === "+" && s[0] !== "-" ? "+" + s : p.sign === " " && s[0] !== "-" ? " " + s : s);
+const group = (s, c) => (c ? s.replace(/^-?\d+/, (w) => w.replace(/\B(?=(\d{3})+$)/g, c)) : s);
+function pad(s, p, num) {
+  const gap = p.width - s.length;
+  if (gap <= 0) return s;
+  const a = p.align || (num ? ">" : "<");
+  if (a === "<") return s + p.fill.repeat(gap);
+  if (a === ">") return p.fill.repeat(gap) + s;
+  if (a === "^") return p.fill.repeat(gap >> 1) + s + p.fill.repeat(gap - (gap >> 1));
+  return /^[-+ ]/.test(s) ? s[0] + p.fill.repeat(gap) + s.slice(1) : p.fill.repeat(gap) + s;
+}
+function scie(x, n) {
+  if (!Number.isFinite(x)) return special(x);
+  if (x === 0) return (Object.is(x, -0) ? "-" : "") + "0" + (n ? "." + "0".repeat(n) : "") + "e+00";
+  const [d, e] = sci(Math.abs(x), n + 1);
+  return (x < 0 ? "-" : "") + d[0] + (n ? "." + d.slice(1) : "") + "e" + exp2(e);
+}
+function general(x, n) {              // "%.<n>g"
+  if (!Number.isFinite(x)) return special(x);
+  if (x === 0) return Object.is(x, -0) ? "-0" : "0";
+  n = n || 1;
+  const s = x < 0 ? "-" : "", [d, e] = sci(Math.abs(x), n), t = d.replace(/0+$/, "");
+  if (e < -4 || e >= n) return s + t[0] + (t.length > 1 ? "." + t.slice(1) : "") + "e" + exp2(e);
+  if (e < 0) return s + "0." + "0".repeat(-e - 1) + t;
+  return s + d.slice(0, e + 1) + (t.length > e + 1 ? "." + t.slice(e + 1) : "");
+}
+function percent(f, a, d) {           // "%d" % a
+  let i = 0;
+  const many = Array.isArray(a), xs = many ? a : [a];
+  if (many && (!d.T || d.L)) deopt("%");
+  const of = (k) => (many ? (Array.isArray(d.T) ? d.T[k] ?? deopt("%") : d.T) : d);
+  if (/%(?![%]|[- 0]*\d*(\.\d+)?[srdifegxX])/.test(f.replaceAll("%%", ""))) deopt("%");
+  const o = f.replace(/%(%|([- 0]*)(\d*)(?:\.(\d+))?([srdifegxX]))/g, (m, c, fl, w, pl, k) => {
+    if (c === "%") return "%";
+    if (i >= xs.length) raise("TypeError");
+    const x = xs[i], dx = of(i), width = +w || 0, n = pl === undefined ? 6 : +pl;
+    i++;
+    if (fl.includes(" ")) deopt("%");
+    let s;
+    if (k === "s" || k === "r") { s = k === "s" ? str(x, dx) : repr(x, dx); if (pl !== undefined) s = s.slice(0, n); }
+    else if (typeof x !== "number") { if (typeof x !== "bigint" || !"di".includes(k)) deopt("%"); s = String(x); }
+    else if (k === "d" || k === "i") s = String(toIntp(x));
+    else if (k === "f") s = fixed(x, n);
+    else if (k === "e") s = scie(x, n);
+    else if (k === "g") s = general(x, n);
+    else { if (dx.n !== "i") deopt("%"); s = x.toString(16); if (k === "X") s = s.toUpperCase(); }
+    if (s.length >= width) return s;
+    if (fl.includes("-")) return s.padEnd(width);
+    return fl.includes("0") && k !== "s" && k !== "r" ? (s[0] === "-" ? "-" + s.slice(1).padStart(width - 1, "0") : s.padStart(width, "0")) : s.padStart(width);
+  });
+  if (i < xs.length) raise("TypeError");
+  return o;
+}
+function sformat(f, xs, ds, kw) {     // "{} {:>5}".format(...)
+  let auto = 0;
+  return f.replace(/\{\{|\}\}|\{([^{}:!]*)(![rs])?(?::([^{}]*))?\}|[{}]/g, (m, name, conv, spec) => {
+    if (m === "{{") return "{";
+    if (m === "}}") return "}";
+    let x, d;
+    if (name === "") { x = xs[auto]; d = ds[auto++]; } else if (/^\d+$/.test(name)) { x = xs[+name]; d = ds[+name]; } else if (kw && name in kw) [x, d] = kw[name];
+    if (x === undefined) deopt("format()");
+    if (conv === "!r") x = repr(x, d); else if (conv === "!s") x = str(x, d);
+    return fmt(x, spec ?? "", d);
+  });
+}
+
+// ---- random: the Mersenne Twister, as Python uses it
+class Random extends PyObj {
+  constructor(seed) { super(); this.mt = new Uint32Array(624); this.i = 625; this.g = null; this.seed(seed); }
+  seed(s) {
+    if (s === undefined || s === null) s = Math.floor(Math.random() * 2 ** 48);
+    if (typeof s === "boolean") s = Number(s);
+    if (typeof s !== "number" || !Number.isInteger(s)) deopt("a seed");
+    s = Math.abs(s);
+    const key = s >= 4294967296 ? [s % 4294967296, Math.floor(s / 4294967296)] : [s], mt = this.mt;
+    const mix = (k) => mt[k - 1] ^ (mt[k - 1] >>> 30);
+    this.g = null;
+    mt[0] = 19650218;
+    for (let k = 1; k < 624; k++) mt[k] = Math.imul(1812433253, mix(k)) + k;
+    let i = 1, j = 0;
+    for (let k = 624; k; k--) {
+      mt[i] = (mt[i] ^ Math.imul(mix(i), 1664525)) + key[j] + j;
+      if (++i >= 624) { mt[0] = mt[623]; i = 1; }
+      if (++j >= key.length) j = 0;
+    }
+    for (let k = 623; k; k--) {
+      mt[i] = (mt[i] ^ Math.imul(mix(i), 1566083941)) - i;
+      if (++i >= 624) { mt[0] = mt[623]; i = 1; }
+    }
+    mt[0] = 0x80000000;
+    this.i = 624;
+    return null;
+  }
+  u32() {
+    const mt = this.mt;
+    if (this.i >= 624) {
+      for (let k = 0; k < 624; k++) { const y = (mt[k] & 0x80000000) | (mt[k === 623 ? 0 : k + 1] & 0x7fffffff); mt[k] = mt[k < 227 ? k + 397 : k - 227] ^ (y >>> 1) ^ (y & 1 ? 0x9908b0df : 0); }
+      this.i = 0;
+    }
+    let y = mt[this.i++];
+    y ^= y >>> 11; y ^= (y << 7) & 0x9d2c5680; y ^= (y << 15) & 0xefc60000; y ^= y >>> 18;
+    return y >>> 0;
+  }
+  random() { const a = this.u32() >>> 5, b = this.u32() >>> 6; return (a * 67108864 + b) * (1 / 9007199254740992); }
+  bits(k) {
+    if (k <= 32) return k === 0 ? 0 : this.u32() >>> (32 - k);
+    if (k > 53) deopt("many bits");
+    const lo = this.u32();
+    return (this.u32() >>> (64 - k)) * 4294967296 + lo;
+  }
+  below(n) {
+    if (typeof n !== "number") deopt("a large range");
+    let k = 0;
+    for (let m = n; m >= 1; m = Math.floor(m / 2)) k++;
+    let r = this.bits(k);
+    while (r >= n) r = this.bits(k);
+    return r;
+  }
+  randrange(a, b, s) {
+    if (b === undefined) { if (a <= 0) raise("ValueError"); return this.below(a); }
+    const w = b - a;
+    if (s === undefined || s === 1) { if (w <= 0) raise("ValueError"); return a + this.below(w); }
+    const n = s > 0 ? Math.floor((w + s - 1) / s) : Math.floor((w + s + 1) / s);
+    if (!(n > 0)) raise("ValueError");
+    return a + s * this.below(n);
+  }
+  randint(a, b) { return this.randrange(a, b + 1); }
+  choice(xs) { if (typeof xs !== "string" && !Array.isArray(xs)) deopt("choice()"); if (!xs.length) raise("IndexError"); return xs[this.below(xs.length)]; }
+  shuffle(xs) { if (!Array.isArray(xs)) deopt("shuffle()"); for (let i = xs.length - 1; i > 0; i--) { const j = this.below(i + 1), t = xs[i]; xs[i] = xs[j]; xs[j] = t; } return null; }
+  uniform(a, b) { return a + (b - a) * this.random(); }
+  sample(p, k) {
+    if (typeof p !== "string" && !Array.isArray(p)) deopt("sample()");
+    const n = p.length, o = [];
+    if (!(k >= 0 && k <= n)) raise("ValueError");
+    let size = 21;
+    if (k > 5) size += 4 ** Math.ceil(Math.log(k * 3) / Math.log(4));
+    if (n <= size) { const pool = [...p]; for (let i = 0; i < k; i++) { const j = this.below(n - i); o.push(pool[j]); pool[j] = pool[n - i - 1]; } }
+    else { const seen = new Set(); for (let i = 0; i < k; i++) { let j = this.below(n); while (seen.has(j)) j = this.below(n); seen.add(j); o.push(p[j]); } }
+    return o;
+  }
+  choices(p, k) { const n = p.length; if (!n) raise("IndexError"); const o = []; for (let i = 0; i < k; i++) o.push(p[Math.floor(this.random() * n)]); return o; }
+  gauss(mu, sigma) {
+    let z = this.g;
+    this.g = null;
+    if (z === null) { const x = this.random() * 2 * Math.PI, q = Math.sqrt(-2 * Math.log(1 - this.random())); z = Math.cos(x) * q; this.g = Math.sin(x) * q; }
+    return mu + z * sigma;
+  }
+}
+let RND = null;
+const rnd = () => RND ?? (RND = new Random());
+
+// ---- objects
+function copyOf(x) {
+  if (Array.isArray(x)) return x.slice();
+  if (x instanceof Map) return dcopy(x);
+  if (x instanceof Set) return new (like(x))(x);
+  if (x instanceof Deque) return new Deque(x, x.max);
+  if (x instanceof PyObj) return x.__copy___ || x instanceof Random ? deopt("copy()") : x.constructor.$enum ? x : Object.assign(Object.create(Object.getPrototypeOf(x)), x);
+  return typeof x === "object" && x !== null ? deopt("copy()") : x;
+}
+function deepcopy(x, seen) {
+  if (typeof x !== "object" || x === null) return x;
+  seen = seen ?? new Map();
+  if (seen.has(x)) return seen.get(x);
+  let o;
+  if (Array.isArray(x)) { seen.set(x, o = []); for (const y of x) o.push(deepcopy(y, seen)); return o; }
+  if (x instanceof Map) { o = new (like(x))(); if (x.df) o.df = x.df; if (x.cnt) o.cnt = true; if (x.od) o.od = true; seen.set(x, o); for (const [k, v] of x) o.set(k, deepcopy(v, seen)); return o; }
+  if (x instanceof Set) return new (like(x))(x);
+  if (x instanceof Deque) { o = new Deque(null, x.max); seen.set(x, o); for (const y of x) o.push(deepcopy(y, seen)); return o; }
+  if (!(x instanceof PyObj) || x.__deepcopy___ || x instanceof Random) deopt("deepcopy()");
+  if (x.constructor.$enum) return x;
+  o = Object.create(Object.getPrototypeOf(x));
+  seen.set(x, o);
+  for (const k of Object.keys(x)) o[k] = deepcopy(x[k], seen);
+  return o;
+}
+
+function enumItem(C, name, value) {
+  const o = new C();
+  o.name_ = name;
+  o.value_ = value;
+  C[name + "_"] = o;
+  C.$enum = true;
+  (C.$all = C.$all ?? []).push(o);
+}
+function enumOf(C, v) { for (const o of C.$all) if (deq(o.value_, v)) return o; return raise("ValueError"); }
+function enumAt(C, n) { for (const o of C.$all) if (o.name_ === n) return o; return missing(n); }
+
+// ---- the outside world
+let obuf = [], opend = "", osize = 0, odone = 0;
+const oerr = [], T0 = performance.now();
+function pout(s) {
+  obuf.push(s);
+  if ((osize += s.length) > 65536) {
+    opend += obuf.join("");
+    obuf = [];
+    osize = 0;
+    if (CANSEND && performance.now() - T0 > 2000) { flushText(opend); opend = ""; }
+  }
+}
+function flushText(text) {
+  if (EOL !== "\n") text = text.replaceAll("\n", EOL);
+  let data = Buffer.from(text, "utf8");
+  odone += data.length;
+  if (tty) { process.stdout.write(text); return; }
+  while (data.length) {
+    try { data = data.subarray(fs.writeSync(1, data)); }
+    catch (e) { if (e.code === "EAGAIN") continue; process.exit(e.code === "EPIPE" ? 0 : 1); }
+  }
+}
+function perr(s) { oerr.push(s); }
+function pyOpen(path) {
+  const r = readFile(path);
+  if (r instanceof Err) { if (String(r.error).startsWith("FileNotFoundError")) raise("FileNotFoundError"); deopt("a file"); }
+  if (/[\ud800-\udfff]/.test(r.value)) deopt("a character past U+FFFF");
+  return new PyFile(r.value);
+}
+class PyFile {
+  constructor(s) { this.s = s; this.at = 0; }
+  read() { const r = this.s.slice(this.at); this.at = this.s.length; return r; }
+  readline() { if (this.at >= this.s.length) return ""; let i = this.s.indexOf("\n", this.at); i = i < 0 ? this.s.length : i + 1; const r = this.s.slice(this.at, i); this.at = i; return r; }
+  readlines() { return [...this]; }
+  next() { const v = this.readline(); return { done: v === "", value: v }; }
+  [Symbol.iterator]() { return this; }
+}
+function pyRun(main) {
+  Error.stackTraceLimit = 20;
+  let code = 0;
+  try { main(); }
+  catch (e) {
+    const c = e instanceof E.SystemExit ? e.args_[0] : undefined;
+    if (e instanceof E.SystemExit && (c === undefined || c === null)) code = 0;
+    else if (e instanceof E.SystemExit && typeof c === "number") code = c & 255;
+    else if (e instanceof E.SystemExit && typeof c === "string") { perr(c + "\n"); code = 1; }
+    else code = -1;
+    if (code === -1 || code === SMALL || code === ONE || code === 134) {
+      if (WHY) process.stderr.write("deopt: " + (e.stack || e.constructor.name + " " + JSON.stringify(e.args_)) + "\n");
+      process.exit(CANSEND ? DEOPT + Math.min(odone, DEOPT - 1) : SMALL);
+    }
+  }
+  flushText(opend + obuf.join(""));
+  if (oerr.length) process.stderr.write(oerr.join("").replaceAll("\n", EOL));
+  process.exitCode = code === 1 ? ONE : code;        // 1 is what Node.js itself uses when it cannot run the program
+}

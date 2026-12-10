@@ -822,3 +822,13 @@ def test_python_errors_stay_errors():
     assert errors("x = 1 + 'a'\n") == (["E0201"], False)
     codes, _ = errors("def f(n): f(n - 1)\nprint(f(1))")
     assert codes == ["E0201"]
+
+
+def test_errors_that_python_has_not():
+    """Where Aleron's own types say no and Python would say yes, Python is right."""
+    assert errors("r = None\nfor s in range(3):\n    if s == 2:\n        r = (s, s + 1)\nprint('step %d repeats %d' % r)\n") == ([], True)
+    src = "def score(xs):\n    ys = sorted(xs)\n    if ys[0] == 1:\n        return (7,) + tuple(ys)\n    return (8, ys[0])\nprint(max(score([1, 2]), score([3, 4])))\n"
+    assert errors(src) == ([], True)
+    assert errors("x = int() + 1\nprint(x)\n") == ([], True)
+    # what a function gives without `return` is Aleron's: never run as Python
+    assert errors("def f(x): x * 2\ny = int() + f(3)\nprint(y)\n")[1] is False

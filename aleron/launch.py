@@ -6,6 +6,10 @@ is kept in the user's cache folder, with the source it came from. A program runs
     py   the Python code generator's program, in this process
     js   the JavaScript code generator's program, on Node.js: much faster loops, but ~50 ms to start
 
+A Python program that Aleron's own generators do not know (plain.py checked it) runs as Python, fenced in by
+guard.py; if it is likely to run long, or did the last time, it runs as the JavaScript that pyjs.py makes of it.
+That program gives up where JavaScript would not do what Python does: then Python runs it from the start.
+
 Programs with tensors, models, the network or Python functions always use py. ALERON_ENGINE=py|js chooses.
 Node.js runs the program with its permission model on: it can read and write the working folder only if the
 program's effects say so ({fs}), it cannot use the network or start processes, and it gets no environment variables.
@@ -19,6 +23,8 @@ import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+DEOPT = 0x40000000  # the exit code of a translated Python program that gave up, plus the bytes it had printed
+GAVE_UP, ONE = 97, 98                       # the same where exit codes are small; the program's own exit code 1
 SLOW = 0.4          # a py run this long (seconds) is started on js the next time
 
 
@@ -98,7 +104,7 @@ def keep(file: str, r) -> None:
         if c is not None:
             store(file, c)
         elif r.ok and r.beyond is not None:
-            store(file, {"fp": fp, "sources": {os.path.abspath(file): read(file)}, "plain": True})
+            store(file, compile_plain(file, fp))
     except Exception:                        # the check is done; a run reports what is wrong
         if os.environ.get("ALERON_STRICT"):
             raise
@@ -125,8 +131,10 @@ def compile_file(file: str, fp: tuple, r=None):
         except Exception:                    # a fault of the generator: the other one runs the program
             if os.environ.get("ALERON_STRICT"):
                 raise
-    c["has_js"] = c["js"] is not None
     c["heavy"] = engine.work(r.prog, r.checker) > engine.HEAVY
+    if c["js"] is None and not c["tensors"] and len(files) == 1 and not r.checker.pyfiles:
+        c["js"] = translate(read(file), c)
+    c["has_js"] = c["js"] is not None
     c["effects"] = sorted(r.checker.fns["main"].effects)
     c["extern"] = sorted(p for p, tree in r.checker.pyfiles.items() if tree is not None)
     c["writes"] = engine.calls(r.prog, "write_file")
@@ -141,6 +149,39 @@ def compile_file(file: str, fp: tuple, r=None):
         from . import plan
         c["plan"] = plan.choose(r.prog, r.checker)
     return c, None
+
+
+def compile_plain(file: str, fp: tuple) -> dict:
+    """A Python program that Aleron checks and Python runs."""
+    import ast
+    from . import given
+    src = read(file)
+    c = {"fp": fp, "sources": {os.path.abspath(file): src}, "plain": True, "files": [], "js_file": slot(file) + ".js"}
+    c["js"] = translate(src, c)
+    c["has_js"] = c["js"] is not None
+    c["code"] = marshal.dumps(compile(given.program(src) if given.missing(src, ast.parse(src)) else src, os.path.abspath(file), "exec", dont_inherit=True))
+    return c
+
+
+def translate(src: str, c: dict) -> str | None:
+    """A Python program as JavaScript, or None. Sets c's `pyjs`, `heavy`, `effects` and `writes`."""
+    from . import given, jsgen, pyjs
+    try:
+        tree = given.program(src)
+    except (SyntaxError, ValueError):
+        return None
+    c["heavy"] = c.get("heavy") or pyjs.heavy(tree)
+    try:
+        js, reads = pyjs.generate(tree)
+    except pyjs.NoJs:
+        return None
+    except Exception:                        # a fault of the translator: Python runs the program
+        if os.environ.get("ALERON_STRICT"):
+            raise
+        return None
+    c.update(pyjs=True, effects=["fs"] if reads else [], writes=False)
+    flags = f"const CANSEND = {'true' if os.name == 'nt' else 'false'}, WHY = {'true' if os.environ.get('ALERON_WHY') else 'false'};"
+    return "\n".join([jsgen.runtime(), flags, read(os.path.join(HERE, "pyrt.js")), js])
 
 
 def refused(file: str, effects) -> str | None:
@@ -162,7 +203,7 @@ def run(file: str) -> int:
     fp = fingerprint()
     c = load(file, fp)
     if c is not None and c.get("plain"):
-        return run_fenced(file)
+        return run_plain(file, c)
     if c is None or c.get("plan") or c.get("extern"):           # a tensor program: the choice of numpy or torch depends on its data
         try:
             c, r = compile_file(file, fp)
@@ -170,8 +211,9 @@ def run(file: str) -> int:
             print(f"cannot read {file}: {ex.strerror or ex}", file=sys.stderr)
             return 1
         if c is None and r.ok and r.beyond is not None:
-            store(file, {"fp": fp, "sources": {os.path.abspath(file): read(file)}, "plain": True})
-            return run_fenced(file)
+            c = compile_plain(file, fp)
+            store(file, c)
+            return run_plain(file, c)
         if c is None:
             from .cli import _report
             _report(r, file, False)
@@ -183,14 +225,98 @@ def run(file: str) -> int:
     if no:
         print(no)
         return 1
-    want = os.environ.get("ALERON_ENGINE", "auto")
-    if "fs" in c["effects"] and os.environ.get("ALERON_ALLOW_DIR"):
-        want = "py"                          # the permission model of Node.js knows the working folder only
-    if c["has_js"] and (want == "js" or want == "auto" and c["heavy"]) and os.path.isfile(c["js_file"]):
-        node = find_node()
-        if node:
-            return run_js(node, c)
+    node = on_js(c, c["heavy"])
+    if node and not c.get("pyjs"):
+        return run_js(node, c)
+    if node:
+        code = run_translated(node, file, c)
+        if code is not None:
+            return code
     return run_py(file, c)
+
+
+def on_js(c: dict, heavy: bool) -> str | None:
+    """Node.js, if it is to run this program."""
+    want = os.environ.get("ALERON_ENGINE", "auto")
+    if c["has_js"] and "fs" in c["effects"] and os.environ.get("ALERON_ALLOW_DIR"):
+        return None                          # the permission model of Node.js knows the working folder only
+    if c["has_js"] and (want == "js" or want == "auto" and heavy) and os.path.isfile(c["js_file"]):
+        return find_node()
+    return None
+
+
+def run_plain(file: str, c: dict) -> int:
+    """Run a Python program that plain.py has checked."""
+    mark, sign = slot(file) + ".slow", str(zlib.crc32(read(file).encode())).encode()
+    try:
+        with open(mark, "rb") as f:
+            slow = f.read() == sign
+    except OSError:
+        slow = False
+    node = on_js(c, c["heavy"] or slow)
+    if node:
+        code = run_translated(node, file, c)
+        if code is not None:
+            return code
+    log = None
+    if c["has_js"] and not slow:
+        try:                                 # opened now: a program that is fenced in cannot open it
+            log = os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+        except OSError:
+            pass
+    start = time.perf_counter()
+    try:
+        return run_fenced(file, c["code"])
+    finally:
+        if log is not None and time.perf_counter() - start > SLOW:
+            try:
+                os.write(log, sign)
+            except OSError:                  # the program closed it
+                pass
+
+
+def run_translated(node: str, file: str, c: dict) -> int | None:
+    """Run the JavaScript of a Python program. None if it gave up: what it printed is not printed a second time."""
+    code = run_js(node, c)
+    if 0 <= code < 256 and code not in (1, GAVE_UP, ONE, 134):
+        return code
+    if code == ONE:
+        return 1
+    if code in (-2, 130, -0x3FFFFEC6, 0xC000013A):              # the person stopped it
+        return 130
+    c["has_js"] = False
+    c.pop("js", None)
+    store(file, c)
+    if DEOPT <= code < 2 * DEOPT:
+        sys.stdout = skipping(code - DEOPT)
+    return None
+
+
+def skipping(left: int):
+    """Standard output, without the first bytes."""
+    import io
+
+    class Rest(io.RawIOBase):
+        def writable(self):
+            return True
+
+        def isatty(self):
+            return to.isatty()
+
+        def fileno(self):
+            return to.fileno()
+
+        def write(self, b):
+            nonlocal left
+            n = len(b)
+            if left < n:
+                to.write(memoryview(b)[left:])
+                to.flush()
+            left = max(0, left - n)
+            return n
+
+    to = sys.stdout.buffer
+    return io.TextIOWrapper(io.BufferedWriter(Rest()), encoding="utf-8", line_buffering=to.isatty())
 
 
 def run_python(file: str) -> int:
@@ -211,9 +337,8 @@ def run_python(file: str) -> int:
     return run_fenced(file)
 
 
-def run_fenced(file: str) -> int:
-    """Run a file as Python, fenced in."""
-    import runpy
+def run_fenced(file: str, code: bytes | None = None) -> int:
+    """Run a file as Python, fenced in. code: what it was compiled to."""
     from . import guard
     file = os.path.abspath(file)
     guard.keep_env()
@@ -222,15 +347,10 @@ def run_fenced(file: str) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     guard.install([file])
     try:
-        from . import given
-        src = read(file)
-        if file.endswith(".ale") and given.missing(src, compile(src, file, "exec", 0x400)):
-            main = type(sys)("__main__")
-            main.__file__ = file
-            sys.modules["__main__"] = main
-            exec(compile(given.program(src), file, "exec"), main.__dict__)
-        else:
-            runpy.run_path(file, run_name="__main__")
+        main = type(sys)("__main__")
+        main.__file__, main.__builtins__ = file, __builtins__
+        sys.modules["__main__"] = main
+        exec(marshal.loads(code) if code else compile(read(file), file, "exec", dont_inherit=True), main.__dict__)
     except guard.Denied as ex:
         sys.stdout.flush()
         print(f"{file}: {ex}", file=sys.stderr)
@@ -250,6 +370,8 @@ def run_js(node: str, c: dict) -> int:
     env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "LANG", "LC_ALL")}
     sys.stdout.flush()
     if os.name != "nt":
+        if c.get("pyjs"):
+            return os.spawnve(os.P_WAIT, node, args, env)
         os.execve(node, args, env)
     # os.spawnve crashes the process on Windows when the environment lacks variables that the C runtime expects:
     # make the environment of this process the small one (it has nothing left to do but wait)

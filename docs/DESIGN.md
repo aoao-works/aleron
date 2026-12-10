@@ -249,7 +249,18 @@ words mean what they mean in Python: `/` of two Ints is a Float, lists are share
 **Python that Aleron has no form of.** A `.ale` file that is valid Python and uses a class, a generator, a library or
 anything else Aleron does not know is not refused: it is checked as Python (`plain.py`: safety, undefined names,
 attributes and arguments of the standard library, types) and run as Python behind the fence of 4.6. A program with
-Aleron's own forms (`model Net = ...`, `?`, `|>`) is not valid Python and is checked as Aleron only.
+Aleron's own forms (`model Net = ...`, `?`, `|>`) is not valid Python and is checked as Aleron only. The other way
+round, a type error that only Aleron's own types see in a Python program, and the checks of Python do not, is not
+reported: the program runs as Python.
+
+**Python programs as JavaScript.** Such a program is also translated to JavaScript (`pyjs.py`, `pyjslib.py`; the
+runtime is `pyrt.js`) when it is likely to run long or took more than 0.4 s the last time. The translator follows which
+kinds of values reach each variable, attribute and container until nothing changes, and writes the plain JavaScript
+operation where the kinds allow it: an int is a number, or a BigInt past 2^53. A program with anything it has no
+translation for stays with Python. A translated program gives up, with an exit code that says how many bytes it has
+printed, when an error is not caught or a value is not of a kind that was foreseen; then Python runs the program from the
+start without printing those bytes again. 200 of the 280 Python programs in this repository and in a collection of
+everyday programs are translated; all print what Python prints.
 
 **Types of Python programs.** `pytypes.py` reads a Python program by abstract interpretation and reports only what
 must fail when the line is reached: `"a" + 1`, a missing attribute, a wrong number of arguments, a value that
@@ -388,6 +399,7 @@ aleron/
   codegen.py       compilation to Python
   jsgen.py, rt.js  compilation to JavaScript, and its runtime
   launch.py        `aleron run`: the cache of compiled programs, the choice of engine
+  pyjs.py, pyjslib.py, pyrt.js   Python programs as JavaScript, and the runtime of these
   engine.py        is a program long enough for Node.js?
   guard.py         what a running program may reach
   runtime.py       the runtime of generated code (backend choice, Result, capability checks, printing)

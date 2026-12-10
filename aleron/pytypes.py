@@ -316,6 +316,8 @@ METHOD_ARGS = {"list": {"append": (1, 1), "extend": (1, 1), "insert": (2, 2), "p
                "dict": {"get": (1, 2), "items": (0, 0), "keys": (0, 0), "values": (0, 0), "setdefault": (1, 2),
                         "pop": (1, 2), "popitem": (0, 1), "clear": (0, 0), "copy": (0, 0), "update": (0, 1),
                         "most_common": (0, 1), "move_to_end": (1, 2)}}
+METHOD_ARGS["Pattern"] = {"match": (1, 3), "search": (1, 3), "fullmatch": (1, 3), "findall": (1, 3), "finditer": (1, 3), "sub": (2, 3),
+                          "split": (1, 2)}
 for _k in ("OrderedDict", "Counter", "defaultdict"):
     METHOD_ARGS[_k] = METHOD_ARGS["dict"]
 # what functions of the standard library give, and the kinds of their arguments (s: text or a path, n: a number)
@@ -348,7 +350,8 @@ def classes() -> tuple:
                     datetime.timedelta: datetime.timedelta(1), datetime.time: datetime.time(1),
                     decimal.Decimal: decimal.Decimal("1.5"), fractions.Fraction: fractions.Fraction(1, 2),
                     pathlib.Path: pathlib.Path("a")})
-    return (*XSAMPLE, re.Match, re.Pattern, io.TextIOWrapper, io.StringIO)
+    import csv
+    return (*XSAMPLE, re.Match, re.Pattern, io.TextIOWrapper, io.StringIO, csv.DictReader)
 
 
 def find(tree, files=(), implicit=False) -> list:
@@ -1397,6 +1400,8 @@ class Walker:
                 raise Wrong("E0201", f"{article(t)} cannot be iterated over")
         if isinstance(t, XI) and t.cls.__name__ in ("TextIOWrapper", "StringIO"):
             return STR
+        if isinstance(t, XI) and t.cls.__name__ == "DictReader":
+            return self.make(node, Map, "dict", STR, STR)
         if hasattr(t, "sig") and self.torch.is_tensor(t):
             return type(t)(t.cls)
         return ANY
@@ -1594,7 +1599,9 @@ class Walker:
                 except Wrong as w:
                     bad = bad or w
         if not good and bad is not None:
-            return self.wrong(bad, e)
+            self.wrong(bad, e)               # what it was meant to give: nothing at all here would hide the fault in a loop
+            return STR if any(isinstance(x, P) and x.name == "str" for x in (l, r)) and sign in "+%" else \
+                P(l.name) if isinstance(l, P) else ANY if isinstance(l, Un) else l
         return out if out is not None else ANY
 
     def op1(self, sign, fn, a, b, e):
@@ -1728,6 +1735,8 @@ class Walker:
                     raise Wrong("E0201", f"a str never contains {article(a)}")
             elif isinstance(b, (Func, Bound)):
                 raise Wrong("E0201", f"`in` needs something that holds values on its right, got {show(b)}")
+            elif isinstance(b, Map) and self.never(a, b.key):
+                raise Wrong("E0201", f"the keys of this dict are {show(b.key)}, never {show(a)}")
             elif isinstance(b, Map) or isinstance(b, Seq) and b.kind == "set":
                 self.hashable(a)
 
@@ -1856,8 +1865,7 @@ class Walker:
             if cut:
                 raise Wrong("E0201", "a dict cannot be sliced")
             self.hashable(k)
-            if obj.kind in ("dict", "OrderedDict") and obj.key is not None and not set(map(self.group, members(k))) & set(
-                    map(self.group, members(obj.key))) and "?" not in {*map(self.group, members(k)), *map(self.group, members(obj.key))}:
+            if obj.kind in ("dict", "OrderedDict") and self.never(k, obj.key):
                 raise Wrong("E0201", f"the keys of this dict are {show(obj.key)}, never {show(k)}")
             if obj.kind == "defaultdict" and not cut:
                 obj.key = self.wider(obj.key, k)
@@ -1874,6 +1882,13 @@ class Walker:
                 raise Wrong("E0201", f"{article(obj)} has no items: `{ast.unparse(e)[:40]}`")
             return self.method(obj, "__getitem__", [k], e)
         return ANY
+
+    def never(self, k, key) -> bool:
+        """Can `k` not be one of the keys, which are `key`?"""
+        if key is None or k is None:
+            return False
+        have, want = set(map(self.group, members(key))), set(map(self.group, members(k)))
+        return not have & want and "?" not in have | want and want != {"None"}
 
     def group(self, t):
         if isinstance(t, P):
@@ -1936,6 +1951,8 @@ class Walker:
                     raise Wrong("E0101", f"`{t.obj.__name__}` has no `{name}`", near(name, dir(t.obj)))
             return ANY
         if isinstance(t, XI):
+            if t.cls.__name__ == "DictReader" and name in ("line_num", "reader", "restkey", "restval", "dialect"):
+                return ANY
             if t.cls in CHECKED and not hasattr(XSAMPLE.get(t.cls, t.cls), name):
                 raise Wrong("E0101", f"{article(t)} has no `{name}`", near(name, dir(t.cls)))
             if t.cls in XSAMPLE:
@@ -2217,7 +2234,8 @@ class Walker:
         return me
 
     def builtin_method(self, t, name, args, kw, e):
-        kind = t.name if isinstance(t, P) else "tuple" if isinstance(t, Tup) else getattr(t, "kind", None)
+        kind = t.name if isinstance(t, P) else "tuple" if isinstance(t, Tup) else t.cls.__name__ if isinstance(t, XI) else getattr(
+            t, "kind", None)
         if hasattr(t, "sig"):
             return self.torch.method(t, name, args, kw, e)
         for f in (*args, *kw.values()):
@@ -2236,6 +2254,13 @@ class Walker:
             return self.seq_method(t, kind, name, args, kw, e)
         if isinstance(t, Map):
             return self.map_method(t, kind, name, args, kw, e)
+        if isinstance(t, XI):
+            try:
+                inspect.signature(getattr(t.cls, name)).bind(t, *args, **kw)
+            except TypeError as ex:
+                raise Wrong("E0202", f"`.{name}()`: {ex}") from None
+            except (ValueError, AttributeError):
+                pass
         if isinstance(t, XI) and t.cls.__name__ in ("TextIOWrapper", "StringIO"):
             if name in ("read", "readline", "getvalue"):
                 return STR
@@ -2307,6 +2332,8 @@ class Walker:
     def map_method(self, t, kind, name, args, kw, e):
         if name in ("get", "setdefault", "pop", "__getitem__") and args:
             self.hashable(args[0])
+            if name in ("get", "pop") and kind in ("dict", "OrderedDict", "Counter") and self.never(args[0], t.key):
+                raise Wrong("E0201", f"the keys of this dict are {show(t.key)}, never {show(args[0])}")
         val = t.val if t.val is not None else ANY
         if name == "get":
             if t.val is None:
@@ -2752,6 +2779,8 @@ class Walker:
             if isinstance(t, (P, Seq, Map, Tup)) and not (isinstance(t, P) and t.name in ("str", "None")):
                 raise Wrong("E0201", f"`{k}=` of `open` must be a str, got {show(t)}")
         mode = args[1] if len(args) > 1 else kw.get("mode")
+        if isinstance(mode, P) and isinstance(mode.val, str) and not re.fullmatch("[rwaxbt+U]{1,4}", mode.val):
+            raise Wrong("E0201", f"`open` has no mode {mode.val!r}", "open(path, mode)")
         if mode is None or isinstance(mode, P) and isinstance(mode.val, str) and "b" not in mode.val:
             import io
             return XI(io.TextIOWrapper)
@@ -2869,7 +2898,8 @@ class Walker:
         return self.make(e, Seq, "iter", self.make((e,)[0], Seq, "list", STR))
 
     def lib_csv_DictReader(self, args, kw, e):
-        return ANY
+        import csv
+        return XI(csv.DictReader) if not {"restkey", "restval"} & set(kw) else ANY
 
     def lib_itertools_combinations(self, args, kw, e):
         if len(args) == 2:

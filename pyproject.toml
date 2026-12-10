@@ -41,4 +41,4 @@ build-backend = "setuptools.build_meta"
 packages = ["aleron"]
 
 [tool.setuptools.package-data]
-aleron = ["GUIDE.md", "guide/*.md", "rt.js"]
+aleron = ["GUIDE.md", "guide/*.md", "rt.js", "pyrt.js"]

@@ -140,6 +140,12 @@ def native(src: str, path: str | None) -> Result:
         diags = sorted(diags, key=lambda d: (d.line, d.col))
         if chk.vague and not any(d.severity == "error" for d in diags) and (r := plain_python(src, path, chk.vague)):
             return r
+    errors = [d for d in diags if d.severity == "error"]
+    if errors and all((d.code == "E0101" or d.code.startswith("E02")) and not d.msg.startswith("cannot compare") for d in errors) \
+            and (tree := ast_of(src)) is not None and not own_returns(tree):
+        r = plain_python(src, path, errors)  # a type that Aleron has no better idea of: is it wrong in Python as well?
+        if r is not None and r.ok:
+            return r
     told = {d.line for d in place(diags)}
     more = [] if any(d.severity == "error" for d in diags) else [d for d in second(src, path, prog) if d.line not in told]
     return Result(chk.prog, chk, diags + more + extern_safety(chk))
@@ -147,22 +153,44 @@ def native(src: str, path: str | None) -> Result:
 
 def second(src: str, path: str | None, prog: A.Program) -> list[Diag]:
     """A program that is Python too is also followed the way Python would run it."""
-    import ast
-    import builtins
-    if len(diagnostics.FILES) > 1:
+    if len(diagnostics.FILES) > 1 or (tree := ast_of(src)) is None:
         return []
     from . import plain
+    return plain.types(tree, path, implicit=True)
+
+
+def ast_of(src: str):
+    """The tree of a program that is Python, with nothing in it that only Aleron has."""
+    import ast
+    import builtins
     try:
         tree = ast.parse(src)
     except (SyntaxError, ValueError):
-        return []
+        return None
     own = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)} | {
         n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {
         a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | {
         (a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     if any(isinstance(n, ast.Name) and n.id not in own and not hasattr(builtins, n.id) for n in ast.walk(tree)):
-        return []                               # it calls something that only Aleron has
-    return plain.types(tree, path, implicit=True)
+        return None                             # it calls something that only Aleron has
+    return tree
+
+
+def own_returns(tree) -> bool:
+    """Does the program use what a function gives without a `return`, as only Aleron has it?"""
+    import ast
+    statements = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+    used = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and id(n) not in statements and isinstance(n.func, (ast.Name, ast.Attribute))}
+
+    def gives(s) -> bool:
+        if isinstance(s, ast.If):
+            return gives(s.body[-1]) or bool(s.orelse) and gives(s.orelse[-1])
+        return isinstance(s, ast.Expr) and not isinstance(s.value, (ast.Yield, ast.YieldFrom, ast.Await)) and not (
+            isinstance(s.value, ast.Constant)) and not (isinstance(s.value, ast.Call) and not (
+                isinstance(s.value.func, ast.Name) and s.value.func.id != "print"))
+
+    return any(isinstance(n, ast.FunctionDef) and n.name in used and gives(n.body[-1]) for n in ast.walk(tree))
 
 
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:

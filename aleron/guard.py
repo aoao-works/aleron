@@ -159,11 +159,14 @@ class Denied(PermissionError):
 def install(files=()) -> None:
     """From here on, this process stays in the working folder, on the allowed hosts, and starts nothing.
     files: what it may read elsewhere besides Python's own folders."""
-    import tempfile
     real = os.path.realpath
     cwd, home = real("."), real(os.path.expanduser("~"))
     dirs = [real(d) for d in allowed_dirs()]
-    temp = real(tempfile.gettempdir())
+    temp = next((d for d in map(os.environ.get, ("TMPDIR", "TEMP", "TMP")) if d and os.path.isdir(d)), None)
+    if temp is None:
+        import tempfile
+        temp = tempfile.gettempdir()
+    temp = real(temp)
     python = [real(p) for p in {sys.prefix, sys.base_prefix, sys.exec_prefix, *sys.path, os.path.dirname(__file__)} if p]
     python += [os.path.join(home, p) for p in (".cache", ".matplotlib", os.path.join("AppData", "Local", "aleron"))]
     given = {os.path.normcase(real(f)) for f in files}
