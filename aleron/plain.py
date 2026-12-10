@@ -40,10 +40,11 @@ def check(src: str, path: str | None) -> list | None:
     unsafe = unsafe or ([d for _, d in safety_tree([path], allowed_hosts())] if path else
                         safety_checks(src, allowed_hosts()))
     known = {n for text in lacks for n in given.gives(text)}
+    from . import unset
     if unsafe:                      # (the shapes of a PyTorch program are found by running a part of it)
-        out = names(tree, table, known) + calls(tree) + attributes(tree)
+        out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
         return sorted(unsafe + out + types(tree, path, {(d.line, d.code) for d in out}), key=lambda d: (d.line, d.col))
-    out = names(tree, table, known) + calls(tree) + attributes(tree)
+    out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
     out += types(tree, path, {(d.line, d.code) for d in out})
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)

@@ -65,13 +65,19 @@ def unused(fn, chk) -> None:
                 chk.error("W0108", f"the items of this loop, {what}, are never used", n,
                           fix="use them in the body, or name them `_`")
         elif isinstance(n, A.Let) and reads.get(n.name) and reads[n.name] == own.get(n.name) \
-                and not n.name.startswith("_") and not n.name.endswith(REBOUND):
+                and not n.name.startswith("_") and not n.name.endswith(REBOUND) and not (
+                    isinstance(n.value, A.Name) and getattr(n.value, "ty", None) is not None and shared(n.value.ty)):
             writes = [x.value for x in nodes if isinstance(x, (A.Assign, A.AssignAt)) and x.name == n.name]
             if any(isinstance(y, A.Call) and isinstance(y.func, A.Name) and y.func.name == "step"
                    for v in [n.value, *writes] for y in walk(v)):
                 continue                 # losses collected and not shown: harmless
             chk.error("W0108", f"`{n.name}` is updated but its value is never used", n,
                       fix="use the result where it was meant to go (return it, store it, print it)")
+
+
+def shared(ty) -> bool:
+    """Is a second name for such a value the same value, as in Python?"""
+    return type(ty).__name__ in ("ListT", "DictT")
 
 
 # ---------------------------------------------------------------- W0113
@@ -142,6 +148,14 @@ class Bounds:
             elif isinstance(n, A.Call):
                 for _, x in getattr(n, "changes", ()):
                     made[x] = 2
+            # a list with two names may grow under the other one
+            also = [n.value] if isinstance(n, (A.Let, A.Assign, A.AssignAt)) else n.items if isinstance(
+                n, (A.ListLit, A.TupleLit)) else []
+            for x in also:
+                if isinstance(x, A.Name) and getattr(x, "ty", None) is not None and shared(x.ty):
+                    made[x.name] = 2
+                    if isinstance(n, A.Let):
+                        made[n.name] = 2
         self.made, self.deep = made, deep
         self.values = {n.name: n.value for n in walk(fn.body) if isinstance(n, A.Let) and made[n.name] == 1}
         self.busy: set = set()

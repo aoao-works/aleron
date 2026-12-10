@@ -2789,13 +2789,18 @@ class Walker:
 
     def lib_heapq_heappush(self, args, kw, e):
         if len(args) == 2:
+            self.changed(args[0])
             self.put(args[0], args[1])
         return NONE
 
     def lib_heapq_heappop(self, args, kw, e):
+        if args:
+            self.changed(args[0])
         return self.filled(args[0], e) or ANY
 
     def lib_heapq_heapify(self, args, kw, e):
+        if args:
+            self.changed(args[0])
         return NONE
 
     def lib_copy_deepcopy(self, args, kw, e):
