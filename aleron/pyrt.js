@@ -440,6 +440,166 @@ class TMap3 extends TMap { key(k) { return P3(k); } }
 class TSet2 extends TSet { key(k) { return P2(k); } }
 class TSet3 extends TSet { key(k) { return P3(k); } }
 class FSet extends TSet {}
+
+// A set of ints, or of tuples of ints, that is read in the order it has in CPython: the same hash table (Objects/setobject.c).
+let HL = 0, HH = 0;                   // the two halves of a hash
+function mul64(al, ah, bl, bh) {
+  const a0 = al & 0xffff, a1 = al >>> 16, b0 = bl & 0xffff, b1 = bl >>> 16;
+  const t = a0 * b0, u = a1 * b0 + (t >>> 16), v = a0 * b1 + (u & 0xffff);
+  HH = (a1 * b1 + (u >>> 16) + (v >>> 16) + Math.imul(al, bh) + Math.imul(ah, bl)) | 0;
+  HL = Math.imul(al, bl);
+}
+function hash(k) {
+  if (typeof k === "number") {
+    if ((k | 0) === k) { if (k === -1) k = -2; HL = k; HH = k < 0 ? -1 : 0; return; }
+    if (!Number.isSafeInteger(k)) deopt("a hash");
+    const h = Math.floor(k / 4294967296);
+    HL = (k - h * 4294967296) | 0; HH = h | 0;
+  } else if (typeof k === "boolean") { HL = k ? 1 : 0; HH = 0; }
+  else if (Array.isArray(k)) {
+    let al = 0x165667c5, ah = 0x27d4eb2f;
+    for (let i = 0; i < k.length; i++) {
+      hash(k[i]);
+      mul64(HL, HH, 0x27d4eb4f, 0xc2b2ae3d);
+      const l = (al >>> 0) + (HL >>> 0), h = (ah + HH + (l > 4294967295 ? 1 : 0)) | 0;
+      mul64((l << 31) | (h >>> 1), (h << 31) | ((l | 0) >>> 1), 0x85ebca87, 0x9e3779b1);
+      al = HL; ah = HH;
+    }
+    const l = (al >>> 0) + ((k.length ^ 0x165667c5 ^ 3527539) >>> 0);
+    HH = (ah + 0x27d4eb2f + (l > 4294967295 ? 1 : 0)) | 0; HL = l | 0;
+    if (HL === -1 && HH === -1) { HL = 1546275796; HH = 0; }
+  } else deopt("a hash");
+}
+const GONE = Symbol("gone");
+const same = (a, b) => a === b || (typeof a === "object" ? deq(a, b) : typeof b !== "object" && a == b);
+class OSet extends Set {
+  constructor(from) { super(); this.finger = 0; this.clear(); if (from) this.join(from); }
+  clear() { this.mask = 7; this.fill = this.used = 0; this.t = new Array(8).fill(undefined); this.l = new Int32Array(8); this.h = new Int32Array(8); }
+  get size() { return this.used; }
+  place(k) {                          // where it is, or else -1 - the place where it would go
+    const lo = HL, hi = HH, t = this.t, mask = this.mask;
+    let i = lo & mask, pl = lo, ph = hi, free = -1;
+    for (;;) {
+      let n = i + 9 <= mask ? 9 : 0, j = i;
+      do {
+        const x = t[j];
+        if (x === undefined) return -1 - (free < 0 ? j : free);
+        if (x === GONE) free = j;
+        else if (this.l[j] === lo && this.h[j] === hi && same(x, k)) return j;
+        j++;
+      } while (n-- > 0);
+      pl = (pl >>> 5) | (ph << 27); ph >>>= 5;
+      i = (Math.imul(i, 5) + 1 + pl) & mask;
+    }
+  }
+  has(k) { hash(k); return this.place(k) >= 0; }
+  add(k) { hash(k); this.put(k); return this; }
+  put(k) {
+    let j = this.place(k);
+    if (j >= 0) return;
+    j = -1 - j;
+    const again = this.t[j] === GONE;
+    this.t[j] = k; this.l[j] = HL; this.h[j] = HH;
+    this.used++;
+    if (again) return;
+    this.fill++;
+    if (this.fill * 5 >= this.mask * 3) this.resize(this.used > 50000 ? this.used * 2 : this.used * 4);
+  }
+  clean(k, lo, hi) {                  // it is not in the table, and nothing was removed from that
+    const t = this.t, mask = this.mask;
+    let i = lo & mask, pl = lo, ph = hi;
+    for (;;) {
+      let n = i + 9 <= mask ? 9 : 0, j = i;
+      do { if (t[j] === undefined) { t[j] = k; this.l[j] = lo; this.h[j] = hi; return; } j++; } while (n-- > 0);
+      pl = (pl >>> 5) | (ph << 27); ph >>>= 5;
+      i = (Math.imul(i, 5) + 1 + pl) & mask;
+    }
+  }
+  resize(least) {
+    let n = 8;
+    while (n <= least) n *= 2;
+    const { t, l, h } = this;
+    if (n === 8 && t.length === 8 && this.fill === this.used) return;
+    this.mask = n - 1; this.t = new Array(n).fill(undefined); this.l = new Int32Array(n); this.h = new Int32Array(n);
+    for (let j = 0; j < t.length; j++) if (t[j] !== undefined && t[j] !== GONE) this.clean(t[j], l[j], h[j]);
+    this.fill = this.used;
+  }
+  delete(k) {
+    hash(k);
+    const j = this.place(k);
+    if (j < 0) return false;
+    this.t[j] = GONE;
+    this.used--;
+    return true;
+  }
+  shift() {                           // s.pop()
+    if (!this.used) raise("KeyError", "pop from an empty set");
+    let j = this.finger & this.mask;
+    while (this.t[j] === undefined || this.t[j] === GONE) j = j === this.mask ? 0 : j + 1;
+    const k = this.t[j];
+    this.t[j] = GONE;
+    this.used--;
+    this.finger = j + 1;
+    return k;
+  }
+  join(o) {                           // all of `o` as well
+    if (o === this) return this;
+    if (o instanceof Map && !o.cnt && !o.df && !o.od) {
+      if ((this.fill + o.size) * 5 >= this.mask * 3) this.resize((this.used + o.size) * 2);
+      for (const k of o.keys()) this.add(k);
+    } else if (o instanceof OSet) {
+      if (o.used === 0) return this;
+      if ((this.fill + o.used) * 5 >= this.mask * 3) this.resize((this.used + o.used) * 2);
+      const { t, l, h } = o;
+      if (this.fill === 0 && this.mask === o.mask && o.fill === o.used) { this.t = t.slice(); this.l = l.slice(); this.h = h.slice(); this.fill = this.used = o.used; return this; }
+      const none = this.fill === 0;
+      if (none) this.fill = this.used = o.used;
+      for (let j = 0; j < t.length; j++) {
+        const k = t[j];
+        if (k === undefined || k === GONE) continue;
+        if (none) this.clean(k, l[j], h[j]); else { HL = l[j]; HH = h[j]; this.put(k); }
+      }
+    } else if (o instanceof Set && o.size > 1 && [...o].some((x) => typeof x !== "string")) deopt("the order of a set");
+    else for (const k of it(o)) this.add(k);
+    return this;
+  }
+  and(o) {
+    const out = new OSet();
+    let a = this;
+    if (o instanceof OSet) { if (o === a) return new OSet(a); if (o.used > a.used) [a, o] = [o, a]; }
+    for (const k of it(o)) if (a.has(k)) out.add(k);
+    return out;
+  }
+  cut(o) {
+    if (o === this) { this.clear(); return this; }
+    for (const k of it(o)) this.delete(k);
+    if (this.fill - this.used > this.mask / 4) this.resize(this.used > 50000 ? this.used * 2 : this.used * 4);
+    return this;
+  }
+  minus(o) {
+    if (!(o instanceof Set || o instanceof Map) || this.used >> 2 > o.size) return new OSet(this).cut(o);
+    const out = new OSet();
+    for (const k of this) if (!o.has(k)) out.add(k);
+    return out;
+  }
+  xor(o) {
+    const out = new OSet(o);
+    for (const k of this) if (!out.delete(k)) out.add(k);
+    return out;
+  }
+  become(o) { for (const f of ["mask", "fill", "used", "t", "l", "h"]) this[f] = o[f]; return this; }
+  *[Symbol.iterator]() {
+    const t = this.t, n = this.used;
+    for (let j = 0; j < t.length; j++) {
+      const k = t[j];
+      if (k === undefined || k === GONE) continue;
+      yield k;
+      if (this.used !== n) deopt("a set that changes while it is read");
+    }
+  }
+  keys() { return this[Symbol.iterator](); }
+  values() { return this[Symbol.iterator](); }
+}
 // keys that should be texts or numbers, as far as the program can be followed
 const atom = (k) => (typeof k === "object" && k !== null ? deopt("a key") : k);
 class PMap extends Map {
@@ -523,15 +683,15 @@ function* during(d, xs) { const n = d.size; for (const k of xs) { yield k; if (d
 
 function subset(a, b) { if (a.size > b.size) return false; for (const x of a) if (!b.has(x)) return false; return true; }
 const asSet = (a, b) => (b instanceof Set || b instanceof Map ? b : new (like(a))(it(b)));
-function setSub(a, b) { const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (!h.has(x)) o.add(x); return o; }
-function setAnd(a, b) { const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (h.has(x)) o.add(x); return o; }
-function setOr(a, b) { const o = new (like(a))(a); for (const x of it(b)) o.add(x); return o; }
-function setXor(a, b) { const o = new (like(a))(); b = asSet(a, b); for (const x of a) if (!b.has(x)) o.add(x); for (const x of b) if (!a.has(x)) o.add(x); return o; }
-function setAdd(a, b) { if (a !== b) for (const x of it(b)) a.add(x); return a; }
+function setSub(a, b) { if (a instanceof OSet) return a.minus(b); const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (!h.has(x)) o.add(x); return o; }
+function setAnd(a, b) { if (a instanceof OSet) return a.and(b); const o = new (like(a))(), h = asSet(a, b); for (const x of a) if (h.has(x)) o.add(x); return o; }
+function setOr(a, b) { if (a instanceof OSet) return a === b ? new OSet(a) : new OSet(a).join(b); const o = new (like(a))(a); for (const x of it(b)) o.add(x); return o; }
+function setXor(a, b) { if (a instanceof OSet) return a.xor(b); const o = new (like(a))(); b = asSet(a, b); for (const x of a) if (!b.has(x)) o.add(x); for (const x of b) if (!a.has(x)) o.add(x); return o; }
+function setAdd(a, b) { if (a instanceof OSet) return a.join(b); if (a !== b) for (const x of it(b)) a.add(x); return a; }
 function setDel(a, x) { if (!a.delete(x)) missing(x); }
-function setPop(a) { for (const x of a) { a.delete(x); return x; } return raise("KeyError"); }
-function setCut(a, b) { for (const x of [...it(b)]) a.delete(x); return a; }
-function setKeep(a, b) { const h = asSet(a, b); for (const x of [...a]) if (!h.has(x)) a.delete(x); return a; }
+function setPop(a) { if (a instanceof OSet) return a.shift(); for (const x of a) { a.delete(x); return x; } return raise("KeyError"); }
+function setCut(a, b) { if (a instanceof OSet) return a.cut(b); for (const x of [...it(b)]) a.delete(x); return a; }
+function setKeep(a, b) { if (a instanceof OSet) return a.become(a.and(b)); const h = asSet(a, b); for (const x of [...a]) if (!h.has(x)) a.delete(x); return a; }
 
 // ---- lists
 function pat(o, i) {                  // o[i], where the quick way did not do
@@ -943,7 +1103,7 @@ function repr(v, d) {
     return "{" + o.join(", ") + "}";
   }
   if (v instanceof Set) {
-    if (v instanceof FSet || !d.S || v.size > 1 && [...v].some((x) => typeof x !== "string")) deopt("a set as text");
+    if (v instanceof FSet || !d.S || !(v instanceof OSet) && v.size > 1 && [...v].some((x) => typeof x !== "string")) deopt("a set as text");
     return v.size ? "{" + [...v].map((x) => repr(x, d.S)).join(", ") + "}" : "set()";
   }
   if (v instanceof Deque && d.Q && v.max === Infinity) return "deque([" + [...v].map((x) => repr(x, d.Q)).join(", ") + "])";

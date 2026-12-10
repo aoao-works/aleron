@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sys
 
 from . import pyjslib
 
@@ -28,6 +29,10 @@ INTS, FLOATS = frozenset("ib"), frozenset("fe")
 
 class NoJs(Exception):
     pass
+
+
+class Exact(Exception):
+    """The order of a set matters: its sets must have CPython's (OSet of pyrt.js)."""
 
 
 class Kinds(set):
@@ -232,7 +237,20 @@ def only(ty, *kinds) -> bool:
     return bool(ty) and all(isinstance(t, Site) and t.kind in kinds for t in ty)
 
 
+def hashed(t) -> bool:
+    """An int, a bool, or a tuple of them?"""
+    return t in ("i", "b") or isinstance(t, Site) and t.kind == "tuple" and all(
+        map(hashed, frozenset().union(*t.items) if t.items is not None else t.elem))
+
+
+def anyhow(t) -> bool:
+    """A text, or a tuple with one: CPython's hash of it is another one in every run."""
+    return t == "s" or isinstance(t, Site) and t.kind == "tuple" and t.items is not None and any(
+        x and all(map(anyhow, x)) for x in t.items)
+
+
 class Gen(pyjslib.Library):
+    exact = False                    # see Exact
     def __init__(self, tree):
         self.tree = tree
         self.memo: dict = {}         # (node, what) -> Site, Cls, Func
@@ -322,8 +340,15 @@ class Gen(pyjslib.Library):
         if loose:
             return
         for t in ty:
-            if isinstance(t, Site) and (t.kind == "set" and t.elem - {"s"} or t.loose):
+            if isinstance(t, Site) and t.loose or self.unordered(t):
+                if not self.exact:
+                    raise Exact
                 raise NoJs("the order of a set")
+
+    def unordered(self, t) -> bool:
+        """Is it a set whose order in Python is not known here? (That of texts is another one in every run of Python.)"""
+        return isinstance(t, Site) and t.kind == "set" and not all(map(anyhow, t.elem)) and not (
+            self.exact and not t.frozen and all(map(hashed, t.elem)))
 
     def touch(self, ty, name, *args) -> frozenset:
         """What a method that Python calls by itself gives."""
@@ -366,8 +391,11 @@ class Gen(pyjslib.Library):
     # ---- how a value is shown
     def desc(self, ty) -> str:
         ty = frozenset(t for t in ty if t not in ("s", "b", "n"))
-        if any(isinstance(t, Site) and t.loose for t in ty):
-            raise NoJs("the order of a set")
+        for t in ty:
+            if isinstance(t, Site) and t.loose or self.unordered(t) and self.exact is False:
+                if not self.exact:
+                    raise Exact
+                raise NoJs("the order of a set")
         if ty not in self.descs:
             self.descs[ty] = f"$D{len(self.descs)}"
             parts = []
@@ -1012,6 +1040,8 @@ class Gen(pyjslib.Library):
                 xs = self.constant(xs)
         else:
             xs, ty = self.expr(e)
+            if isinstance(e, ast.Set) and xs.startswith("new OSet(new OSet("):     # CPython reads the frozenset itself
+                xs = xs[9:-1]
         self.ordered(ty, loose)
         each = self.elems(ty)
         if only(ty, "list", "tuple", "view") or ty == {"s"}:
@@ -1125,7 +1155,7 @@ class Gen(pyjslib.Library):
                 if e in nums and t != "i" or isinstance(t, Site) and t.kind not in ("dict", "list"):
                     return False
         over = self.expr(loop.iter)[1]
-        if any(isinstance(t, Site) and (t.kind == "set" and t.elem - {"s"} or t.loose) for t in over):
+        if any(isinstance(t, Site) and t.loose or self.unordered(t) for t in over):
             for e in marks:
                 for t in self.expr(e)[1]:
                     if isinstance(t, Site) and t.kind == "dict" and not t.loose:
@@ -1605,8 +1635,10 @@ class Gen(pyjslib.Library):
 
     def e_Set(self, e):
         st = self.site(e, "set")
-        code = self.spread(e.elts, st)
-        return f"new {self.setcls(st)}({code})", {st}
+        code, cls = self.spread(e.elts, st), self.setcls(st)
+        if cls == "OSet" and len(e.elts) > 2 and all(map(constant, e.elts)):     # CPython: a frozenset, and a set of what is in it
+            code = f"new OSet({code})"
+        return f"new {cls}({code})", {st}
 
     def e_Dict(self, e):
         st = self.site(e, "dict")
@@ -1652,7 +1684,7 @@ class Gen(pyjslib.Library):
         return self.keyclass(st.key, "Map", "TMap")
 
     def setcls(self, st) -> str:
-        return "FSet" if st.frozen else self.keyclass(st.elem, "Set", "TSet")
+        return "FSet" if st.frozen else "OSet" if self.exact and all(map(hashed, st.elem)) else self.keyclass(st.elem, "Set", "TSet")
 
     def e_NamedExpr(self, e):
         code, ty = self.expr(e.value)
@@ -2287,11 +2319,24 @@ def own_nodes(fn):
 Cls.made_methods = frozenset()
 
 
+def constant(e) -> bool:
+    if isinstance(e, ast.UnaryOp):
+        return constant(e.operand)
+    return isinstance(e, ast.Constant) or isinstance(e, ast.Tuple) and all(map(constant, e.elts))
+
+
 def generate(tree) -> tuple:
     """(JavaScript, does it read files?)"""
     g = Gen(tree)
     try:
-        return g.generate(), g.reads_files
+        try:
+            return g.generate(), g.reads_files
+        except Exact:
+            if sys.version_info[:2] != (3, 15):          # the one whose sets are known
+                raise NoJs("the order of a set") from None
+            g = Gen(tree)
+            g.exact = True
+            return g.generate(), g.reads_files
     except RecursionError:
         raise NoJs("too deep") from None
 
