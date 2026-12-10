@@ -1,0 +1,111 @@
+def tokenize(s):
+    toks = []
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == " " or ch == "\t":
+            i += 1
+        elif ch.isdigit():
+            j = i
+            while j < len(s) and s[j].isdigit():
+                j += 1
+            toks.append(("n", int(s[i:j])))
+            i = j
+        elif ch in "+-*/()":
+            toks.append(("o", ch))
+            i += 1
+        else:
+            return None
+    return toks
+
+
+def cur(P):
+    if P["pos"] < len(P["toks"]):
+        return P["toks"][P["pos"]]
+    return None
+
+
+def expr(P):
+    v = term(P)
+    while True:
+        t = cur(P)
+        if t is None or t[0] != "o" or t[1] not in ("+", "-"):
+            break
+        P["pos"] += 1
+        r = term(P)
+        if t[1] == "+":
+            v = v + r
+        else:
+            v = v - r
+    return v
+
+
+def term(P):
+    v = unary(P)
+    while True:
+        t = cur(P)
+        if t is None or t[0] != "o" or t[1] not in ("*", "/"):
+            break
+        P["pos"] += 1
+        r = unary(P)
+        if t[1] == "*":
+            v = v * r
+        else:
+            if r == 0:
+                P["dz"] = True
+                v = 0
+            else:
+                v = v // r
+    return v
+
+
+def unary(P):
+    t = cur(P)
+    if t is not None and t[0] == "o" and t[1] == "-":
+        P["pos"] += 1
+        return -unary(P)
+    return primary(P)
+
+
+def primary(P):
+    t = cur(P)
+    if t is None:
+        P["err"] = True
+        return 0
+    if t[0] == "n":
+        P["pos"] += 1
+        return t[1]
+    if t == ("o", "("):
+        P["pos"] += 1
+        v = expr(P)
+        if cur(P) == ("o", ")"):
+            P["pos"] += 1
+        else:
+            P["err"] = True
+        return v
+    P["err"] = True
+    return 0
+
+
+text = open("exprs.txt").read()
+total = 0
+number = 0
+for line in text.splitlines():
+    number += 1
+    toks = tokenize(line)
+    if toks is None or len(toks) == 0:
+        print(f"{number}: syntax error")
+        continue
+    P = {"toks": toks, "pos": 0, "err": False, "dz": False}
+    v = expr(P)
+    if P["pos"] != len(toks):
+        P["err"] = True
+    if P["err"]:
+        print(f"{number}: syntax error")
+    elif P["dz"]:
+        print(f"{number}: division by zero")
+    else:
+        print(f"{number}: {v}")
+        total += v
+
+print(f"sum {total}")

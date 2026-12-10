@@ -1,0 +1,46 @@
+levels = {"INFO": 0, "WARN": 0, "ERROR": 0}
+services = {}
+errors_by_hour = {}
+good = 0
+bad = 0
+for line in open("app.txt").read().splitlines():
+    parts = line.split(" ")
+    if len(parts) != 4:
+        bad += 1
+        continue
+    clock, level, service, ms = parts
+    hh = clock[:2]
+    mm = clock[3:]
+    valid = (len(clock) == 5 and clock[2] == ":" and hh.isdigit() and mm.isdigit()
+             and int(hh) <= 23 and int(mm) <= 59)
+    valid = valid and level in levels and ms.isdigit()
+    if not valid:
+        bad += 1
+        continue
+    good += 1
+    value = int(ms)
+    levels[level] += 1
+    if service in services:
+        total, count, biggest = services[service]
+        services[service] = [total + value, count + 1, max(biggest, value)]
+    else:
+        services[service] = [value, 1, value]
+    if level == "ERROR":
+        hour = int(hh)
+        errors_by_hour[hour] = errors_by_hour.get(hour, 0) + 1
+
+print("lines=" + str(good) + " bad=" + str(bad))
+for level in sorted(levels):
+    print(level + " " + str(levels[level]))
+ranked = sorted(services, key=lambda name: (-(services[name][0] / services[name][1]), name))
+for name in ranked:
+    total, count, biggest = services[name]
+    print(name + " avg=" + "%.1f" % (total / count) + " max=" + str(biggest))
+worst = 0
+worst_count = -1
+for hour in range(24):
+    count = errors_by_hour.get(hour, 0)
+    if count > worst_count:
+        worst = hour
+        worst_count = count
+print("worst_hour=" + "%02d" % worst + " errors=" + str(worst_count))

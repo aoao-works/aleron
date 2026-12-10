@@ -1,0 +1,28 @@
+text = open("deps.txt").read()
+needs = {}
+for line in text.splitlines():
+    if line.strip() == "":
+        continue
+    left, _, right = line.partition(":")
+    needs[left.strip()] = right.split()
+
+remaining = set(needs)
+built = set()
+order = []
+while True:
+    ready = [m for m in remaining if all(d in built for d in needs[m])]
+    if not ready:
+        break
+    m = min(ready)
+    remaining.remove(m)
+    built.add(m)
+    order.append(m)
+
+depth = {}
+for m in order:
+    vals = [depth[d] for d in needs[m]]
+    depth[m] = 1 + (max(vals) if vals else 0)
+
+print("order: " + " ".join(order))
+print("stuck: " + " ".join(sorted(remaining)))
+print(f"depth: {max(depth.values()) if depth else 0}")

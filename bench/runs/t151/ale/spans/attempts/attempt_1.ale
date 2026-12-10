@@ -1,0 +1,65 @@
+def to_minutes(text):
+    if len(text) != 5 or text[2] != ":":
+        return None
+    hh = text[:2]
+    mm = text[3:]
+    if not (hh.isdigit() and mm.isdigit()):
+        return None
+    if int(hh) > 23 or int(mm) > 59:
+        return None
+    return int(hh) * 60 + int(mm)
+
+
+def clock(minutes):
+    return "%02d:%02d" % (minutes // 60, minutes % 60)
+
+
+rooms = {}
+invalid = 0
+for line in open("bookings.csv").read().splitlines()[1:]:
+    parts = line.split(",")
+    if len(parts) != 3:
+        invalid += 1
+        continue
+    room, start_text, end_text = parts
+    start = to_minutes(start_text)
+    end = to_minutes(end_text)
+    if start is None or end is None or end <= start:
+        invalid += 1
+        continue
+    rooms.setdefault(room, []).append((start, end))
+
+for room in sorted(rooms):
+    bookings = sorted(rooms[room])
+    merged = []
+    for start, end in bookings:
+        if merged and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+
+    busy = sum(end - start for start, end in merged)
+
+    best_gap = 0
+    best_span = None
+    previous = 540
+    for start, end in merged:
+        gap = start - previous
+        if gap > best_gap:
+            best_gap = gap
+            best_span = (previous, start)
+        previous = max(previous, end)
+    gap = 1080 - previous
+    if gap > best_gap:
+        best_gap = gap
+        best_span = (previous, 1080)
+
+    spans = " ".join(clock(s) + "-" + clock(e) for s, e in merged)
+    if best_span is None:
+        gap_text = "none"
+    else:
+        gap_text = clock(best_span[0]) + "-" + clock(best_span[1])
+    print(room + ": " + spans + " busy=" + str(busy) + " gap=" + gap_text)
+
+print("invalid=" + str(invalid))

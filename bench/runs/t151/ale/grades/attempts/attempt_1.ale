@@ -1,0 +1,51 @@
+scores = {}
+for line in open("grades.csv").read().splitlines()[1:]:
+    name, score = line.split(",")
+    scores.setdefault(name, [])
+    if score != "absent":
+        scores[name].append(float(score))
+
+entries = [name for name in scores if scores[name]]
+ranked = sorted(entries, key=lambda name: (-(sum(scores[name]) / len(scores[name])), name))
+
+table = []
+rank = 0
+previous_avg = None
+for i, name in enumerate(ranked):
+    values = scores[name]
+    avg = sum(values) / len(values)
+    if avg != previous_avg:
+        rank = i + 1
+        previous_avg = avg
+    table.append([str(rank), name, "%.2f" % avg, "%.1f" % max(values), str(len(values))])
+
+header = ["rank", "name", "avg", "best", "n"]
+rows = [header] + table
+widths = []
+for k in range(5):
+    widths.append(max(len(row[k]) for row in rows))
+
+
+def format_row(row):
+    cells = []
+    for k in range(5):
+        if k == 1:
+            cells.append(row[k].ljust(widths[k]))
+        else:
+            cells.append(row[k].rjust(widths[k]))
+    return "  ".join(cells).rstrip()
+
+
+for row in rows:
+    print(format_row(row))
+
+everything = sorted(v for name in entries for v in scores[name])
+count = len(everything)
+if count % 2 == 1:
+    median = everything[count // 2]
+else:
+    median = (everything[count // 2 - 1] + everything[count // 2]) / 2
+print("median=" + "%.2f" % median)
+
+absent_only = sorted(name for name in scores if not scores[name])
+print("absent only: " + ", ".join(absent_only))
