@@ -144,6 +144,7 @@ function bxor(a, b) {
 }
 function lsh(a, b) {
   if (b < 0) raise("ValueError", "negative shift count");
+  if (b < 31 && (a | 0) === a) { const r = a << b; if (r >> b === a) return r; }
   if (b < 53 && typeof a === "number") { const r = a * 2 ** b; if (r <= MAX && r >= -MAX) return r; }
   return norm(BigInt(a) << BigInt(b));
 }
@@ -306,7 +307,10 @@ function dcmp(a, b) {
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) {
       const x = a[i], y = b[i];
-      if (typeof x === "number" && typeof y === "number") { if (x !== y) return x < y ? -1 : 1; }
+      if (x === y) continue;
+      const t = typeof x;
+      if (t === typeof y && (t === "number" || t === "string")) return x < y ? -1 : 1;
+      if (Array.isArray(x) && Array.isArray(y)) { const c = dcmp(x, y); if (c !== 0) return c; }
       else if (!deq(x, y)) return dcmp(x, y);
     }
     return a.length - b.length;
@@ -430,9 +434,44 @@ class TMap3 extends TMap { key(k) { return P3(k); } }
 class TSet2 extends TSet { key(k) { return P2(k); } }
 class TSet3 extends TSet { key(k) { return P3(k); } }
 class FSet extends TSet {}
+// keys that should be texts or numbers, as far as the program can be followed
+const atom = (k) => (typeof k === "object" && k !== null ? deopt("a key") : k);
+class PMap extends Map {
+  get(k) { return super.get(atom(k)); }
+  has(k) { return super.has(atom(k)); }
+  set(k, v) { return super.set(atom(k), v); }
+  delete(k) { return super.delete(atom(k)); }
+}
+class PSet extends Set {
+  has(k) { return super.has(atom(k)); }
+  add(k) { return super.add(atom(k)); }
+  delete(k) { return super.delete(atom(k)); }
+}
+// a value that should be of this kind
+const isN = (x) => typeof x === "number" || typeof x === "bigint";
+const addI = (a, b) => (isN(a) && isN(b) ? add(a, b) : dadd(a, b)), subI = (a, b) => (isN(a) && isN(b) ? sub(a, b) : dsub(a, b)),
+  mulI = (a, b) => (isN(a) && isN(b) ? mul(a, b) : dmul(a, b)), fdivI = (a, b) => (isN(a) && isN(b) ? fdiv(a, b) : dfdiv(a, b)),
+  modI = (a, b) => (isN(a) && isN(b) ? mod(a, b) : dmod(a, b)), ipowdI = (a, b) => (isN(a) && isN(b) ? ipowd(a, b) : powm(a, b));
+const notStr = (x) => (typeof x === "string" ? deopt("a kind") : x);
+const isList = (x) => (Array.isArray(x) ? x : deopt("a kind"));
+const isStr = (x) => (typeof x === "string" ? x : deopt("a kind"));
+const isDict = (x) => (x instanceof Map ? x : deopt("a kind"));
+const isSet = (x) => (x instanceof Set ? x : deopt("a kind"));
+const isDeque = (x) => (x instanceof Deque ? x : deopt("a kind"));
+const isInst = (x) => (x instanceof PyObj ? x : deopt("a kind"));
 const like = (x) => x.constructor;
 
 function missing(k) { const e = new E.KeyError(); e.args_ = [k]; if (typeof k !== "string") e.sys = true; throw e; }
+function bitCount(n) {
+  if (typeof n === "number" && n >= 0 && n <= 0x7fffffff) {
+    n -= (n >>> 1) & 0x55555555;
+    n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+    return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+  }
+  let k = 0;
+  for (const c of (n < 0 ? neg(n) : n).toString(2)) if (c === "1") k++;
+  return k;
+}
 function dkey(d, k) {                 // d[k]
   const v = d.get(k);
   if (v !== undefined) return v;
@@ -590,9 +629,44 @@ function sorter(ks) {                 // how to order these
   for (let i = 0; i < ks.length; i++) { const k = ks[i]; if (typeof k !== "number") num = false; if (typeof k !== "string") st = false; if (!num && !st) return dcmp; }
   return ncmp;
 }
+function columns(ks) {                // tuples that are alike: the first items of all, the second items, ...; null if they are not
+  if (!Array.isArray(ks[0])) return null;
+  const m = ks[0].length, n = ks.length, out = [];
+  for (let i = 1; i < n; i++) if (!Array.isArray(ks[i]) || ks[i].length !== m) return null;
+  for (let j = 0; j < m; j++) {
+    const t = typeof ks[0][j], c = new Array(n);
+    for (let i = 0; i < n; i++) c[i] = ks[i][j];
+    if (t === "object") { const more = columns(c); if (more === null) return null; out.push(...more); continue; }
+    if (t !== "number" && t !== "string") return null;
+    for (let i = 0; i < n; i++) if (typeof c[i] !== t || c[i] !== c[i]) return null;
+    out.push(t === "number" ? Float64Array.from(c) : c);
+  }
+  return out.length ? out : null;
+}
+function ordered(cols, n, lo, hi) {   // where each of them goes
+  const at = new Array(n), [c, d] = cols, k = cols.length;
+  for (let i = 0; i < n; i++) at[i] = i;
+  if (k === 1) return at.sort((a, b) => { const x = c[a], y = c[b]; return x < y ? lo : x > y ? hi : 0; });
+  return at.sort((a, b) => {
+    const x = c[a], y = c[b];
+    if (x !== y) return x < y ? lo : hi;
+    const z = d[a], w = d[b];
+    if (z !== w) return z < w ? lo : hi;
+    for (let j = 2; j < k; j++) { const p = cols[j][a], q = cols[j][b]; if (p !== q) return p < q ? lo : hi; }
+    return 0;
+  });
+}
 function sortp(xs, key, rev) {        // in place, and stable
-  if (key === null) { const c = sorter(xs); xs.sort(rev ? (a, b) => c(b, a) : c); return xs; }
-  const ks = xs.map((x) => key(x)), c = sorter(ks), ps = ks.map((k, i) => [k, xs[i]]);
+  if (xs.length > 100) {
+    const ks = key === null ? xs : xs.map((x) => key(x)), cols = columns(ks);
+    if (cols !== null) { const at = ordered(cols, xs.length, rev ? 1 : -1, rev ? -1 : 1), old = xs.slice(); for (let i = 0; i < at.length; i++) xs[i] = old[at[i]]; return xs; }
+    return sortBy(xs, key === null ? null : ks, rev);
+  }
+  return sortBy(xs, key === null ? null : xs.map((x) => key(x)), rev);
+}
+function sortBy(xs, ks, rev) {
+  if (ks === null) { const c = sorter(xs); xs.sort(rev ? (a, b) => c(b, a) : c); return xs; }
+  const c = sorter(ks), ps = ks.map((k, i) => [k, xs[i]]);
   ps.sort(rev ? (a, b) => c(b[0], a[0]) : (a, b) => c(a[0], b[0]));
   for (let i = 0; i < ps.length; i++) xs[i] = ps[i][1];
   return xs;
@@ -1104,6 +1178,97 @@ function enumItem(C, name, value) {
 }
 function enumOf(C, v) { for (const o of C.$all) if (deq(o.value_, v)) return o; return raise("ValueError"); }
 function enumAt(C, n) { for (const o of C.$all) if (o.name_ === n) return o; return missing(n); }
+
+// ---- regular expressions
+class Rx {
+  constructor(src, flags, n, names, order, ascii, safe) {
+    Object.assign(this, { src, flags, n, names, order, ascii, safe, last: "", one: null, rest: null, full: null });
+  }
+  check(s) {
+    if (s !== this.last) {
+      if (this.ascii && /[^\x00-\x7f]/.test(s)) deopt("a regular expression on text that is not ASCII");
+      this.last = s;
+    }
+  }
+  exec(how, s, pos) {
+    if (this.ascii) this.check(s);
+    const r = this[how] ??= new RegExp(how === "full" ? `(?:${this.src})(?![^])` : this.src, this.flags + (how === "rest" ? "g" : "y"));
+    r.lastIndex = pos < 0 ? 0 : pos;
+    const m = r.exec(s);
+    return m;
+  }
+  match(s, pos = 0) { const m = this.exec("one", s, pos); return m && new Mt(this, m, pos); }
+  fullmatch(s, pos = 0) { const m = this.exec("full", s, pos); return m && new Mt(this, m, pos); }
+  search(s, pos = 0) { const m = this.exec("rest", s, pos); return m && new Mt(this, m, pos); }
+  *each(s) {
+    for (let pos = 0; pos <= s.length;) {
+      const m = this.exec("rest", s, pos);
+      if (m === null) return;
+      yield m;
+      pos = m.index + m[0].length;
+      if (m[0] === "") {
+        if (!this.safe) deopt("an empty match");
+        pos++;
+      }
+    }
+  }
+  all(s) { const o = []; for (const m of this.each(s)) o.push(new Mt(this, m, 0)); return o; }
+  findall(s) {
+    const o = [];
+    for (const m of this.each(s)) o.push(this.n === 0 ? m[0] : this.n === 1 ? m[1] ?? "" : Array.from(m).slice(1).map((x) => x ?? ""));
+    return o;
+  }
+  split(s, n) {
+    const o = [];
+    let at = 0, k = 0;
+    for (const m of this.each(s)) {
+      if (n > 0 && k++ >= n) break;
+      o.push(s.slice(at, m.index));
+      for (let i = 1; i <= this.n; i++) o.push(m[i] ?? null);
+      at = m.index + m[0].length;
+    }
+    o.push(s.slice(at));
+    return o;
+  }
+  sub(f, s, n, raw) {
+    let o = "", at = 0, k = 0;
+    for (const m of this.each(s)) {
+      if (n > 0 && k++ >= n) break;
+      o += s.slice(at, m.index) + f(raw ? m : new Mt(this, m, 0));
+      at = m.index + m[0].length;
+    }
+    return at === 0 && o === "" ? s : o + s.slice(at);
+  }
+}
+class Mt {
+  constructor(rx, m, pos) { this.rx = rx; this.m = m; this.pos = pos; }
+  get string() { return this.m.input; }
+  get lastindex() { for (let k = this.rx.order.length - 1; k >= 0; k--) if (this.m[this.rx.order[k]] !== undefined) return this.rx.order[k]; return null; }
+  get lastgroup() { const i = this.lastindex; return i === null ? null : this.rx.names[i - 1]; }
+  number(k) {
+    const i = typeof k === "string" ? this.rx.names.indexOf(k) + 1 : Number(k);
+    if (!(i >= 0 && i <= this.rx.n) || typeof k === "string" && i === 0) raise("IndexError", "no such group");
+    return i;
+  }
+  group(k) { return this.m[this.number(k)] ?? null; }
+  groups(other = null) { return Array.from(this.m).slice(1).map((x) => x ?? other); }
+  groupdict() { const d = new Map(); this.rx.names.forEach((k, i) => { if (k !== null) d.set(k, this.m[i + 1] ?? null); }); return d; }
+  place(k) {
+    const i = this.number(k);
+    if (i === 0) return [this.m.index, this.m.index + this.m[0].length];
+    const r = new RegExp(`(?:${this.rx.src})`, this.rx.flags + "dy");
+    r.lastIndex = this.m.index;
+    const m = r.exec(this.m.input);
+    if (m === null || m[0].length !== this.m[0].length) deopt("a match");
+    return m.indices[i] ?? [-1, -1];
+  }
+  start(k = 0) { return k === 0 ? this.m.index : this.place(k)[0]; }
+  end(k = 0) { return k === 0 ? this.m.index + this.m[0].length : this.place(k)[1]; }
+}
+function plainly(text) {
+  if (text.includes("\\")) deopt("a backslash in what re.sub puts in");
+  return () => text;
+}
 
 // ---- the outside world
 let obuf = [], opend = "", osize = 0, odone = 0;

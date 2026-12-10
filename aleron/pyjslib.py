@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import ast
 import builtins
+import collections
 import json
 import re
 import string
+import sys
 
 MODULES = {"math", "random", "sys", "time", "collections", "heapq", "itertools", "functools", "copy", "bisect", "operator", "string", "dataclasses",
-           "typing", "abc", "enum", "__future__"}
+           "typing", "abc", "enum", "re", "__future__"}
 EXCEPTIONS = set("""BaseException Exception ArithmeticError LookupError ValueError TypeError RuntimeError OSError AssertionError AttributeError NameError
 StopIteration EOFError MemoryError SystemExit KeyboardInterrupt ZeroDivisionError OverflowError IndexError KeyError NotImplementedError RecursionError
 FileNotFoundError PermissionError TimeoutError ConnectionError UnicodeDecodeError""".split())
@@ -22,8 +24,22 @@ def exception(n):
     return n if n in EXCEPTIONS else "OSError" if n == "IOError" else None
 
 
-def unparsed(node) -> str:
-    return ast.unparse(node)
+def known(name) -> bool:
+    """A module whose import does nothing that is seen; using one of those that are not in MODULES is what NoJs is for."""
+    top = name.split(".")[0]
+    return name in MODULES or top in sys.stdlib_module_names and top not in ("antigravity", "this", "idlelib", "turtle", "tkinter", "test")
+
+
+def constant_texts(tree) -> dict:
+    """The names at the top of the program that only ever hold one text, and that text."""
+    count: dict = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            count[n.id] = count.get(n.id, 0) + 1
+        for k in (n.names if isinstance(n, ast.Global) else [n.name] if isinstance(n, (ast.FunctionDef, ast.ClassDef)) else [n.arg] if isinstance(n, ast.arg) else ()):
+            count[k] = 9
+    return {s.targets[0].id: s.value.value for s in tree.body if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
+            and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str) and count[s.targets[0].id] == 1}
 
 
 class Library:
@@ -139,7 +155,11 @@ class Library:
             if live and all(isinstance(t, Inst) for t in live):
                 return self.inst_call(o, live, f.attr, *self.args(e), e)
             if any(isinstance(t, Inst) for t in live):
-                self.nojs("a method")
+                objects = frozenset(t for t in live if isinstance(t, Inst) and t.cls.method(f.attr))
+                kind = {"s": str, "list": list, "tuple": tuple, "dict": dict, "set": set, "i": int, "f": float, "b": bool}
+                if not objects or any(not isinstance(t, Inst) and hasattr(kind.get(getattr(t, "kind", t), object), f.attr) for t in live):
+                    self.nojs("a method")
+                return self.inst_call(f"isInst({o})", objects, f.attr, *self.args(e), e)
             if not live:
                 args, kws = self.args(e)
                 return f"{o}.{f.attr}_({', '.join(a.code for a in [*args, *kws.values()])})", frozenset()
@@ -218,6 +238,9 @@ class Library:
                     self.add(f.types[f.names[0]], {c.inst})
         if c.enum:
             return [a.code for a in args]
+        if c.exc and c.node is not None:
+            for a in [*args, *kws.values()]:
+                self.add(self.site(c.node, "tuple", "args").elem, a.ty)
         f = c.method("__init__")
         if f is not None:
             return self.layout(f, 1, args, kws)
@@ -374,6 +397,8 @@ class Library:
                 for k in base.mro():
                     if k.node is not None and "__init__" in k.methods:
                         self.nojs("super")
+                for a in args:
+                    self.add(self.site(c.node, "tuple", "args").elem, a.ty)
                 return f"(this.args_ = [{', '.join(a.code for a in args)}], null)", NONE
             if name == "__init__":
                 if base is not None and base.fields is not None:
@@ -527,7 +552,7 @@ class Library:
         for k, v in kws.items():
             c, t = self.expr(v)
             self.add(st.key, {"s"})
-            self.add(st.val, t)
+            self.add_val(st, json.dumps(k), t)
             pairs.append(f"new Map([[{json.dumps(k)}, {c}]])")
         self.key_ok(st.key)
         code = f"new {self.mapcls(st)}()"
@@ -541,7 +566,7 @@ class Library:
         for t in ty:
             if isinstance(t, Site) and t.kind == "dict":
                 self.add(st.key, t.key)
-                self.add(st.val, t.val)
+                self.add_vals(st, t)
                 if t.loose and not st.loose:
                     st.loose = self.changed = True
             else:
@@ -776,9 +801,13 @@ class Library:
     def b_divmod(self, args, kws, node):
         a, at = self.expr(args[0])
         b, bt = self.expr(args[1])
-        if (at | bt) - {"i", "b"}:
-            self.nojs("divmod()")
+        a, b = (f"U({c} ?? undefined)" if "n" in t and len(t) > 1 else c for c, t in ((a, at), (b, bt)))
         st = self.site(node, "tuple", "divmod")
+        if (at | bt) - {"i", "b", "n"}:
+            if (at | bt) - NUMS or not ({"f"} == at or {"f"} == bt):
+                self.nojs("divmod()")
+            self.set_items(st, [frozenset("f"), frozenset("f")])
+            return f"((a, b) => [ffdiv(a, b), fmodp(a, b)])({a}, {b})", {st}
         self.set_items(st, [frozenset("i"), frozenset("i")])
         return f"divmod({a}, {b})", {st}
 
@@ -912,7 +941,14 @@ class Library:
         if any(getattr(a, "star", False) for a in args):
             self.nojs("*")
         if len(kinds) > 1 and not (kinds <= {"list", "deque"} and name in ("append", "clear")) and not (kinds <= {"list", "view", "tuple"} and name in ("index", "count")):
-            self.nojs(f"the method {name}")
+            py = {"s": str, "list": list, "tuple": tuple, "dict": dict, "set": set, "deque": collections.deque, "view": tuple, "i": int, "f": float,
+                  "b": bool, "e": float}
+            left = {k for k in kinds if hasattr(py.get(k, object), name) or k not in py}
+            test = {"s": "isStr", "list": "isList", "dict": "isDict", "set": "isSet", "deque": "isDeque"}.get(next(iter(left), ""))
+            if len(left) != 1 or not test:
+                self.nojs(f"the method {name}")
+            o, kinds = f"{test}({o})", left
+            oty = frozenset(t for t in oty if (t.kind if isinstance(t, Site) else t) in left)
         k = kinds.pop()
         m = getattr(self, f"m_{ {'s': 'str', 'view': 'list', 'i': 'int', 'f': 'float'}.get(k, k)}", None)
         if m is None:
@@ -973,6 +1009,9 @@ class Library:
             return f"s{name}({', '.join([o, *a])})", "i"
         if name == "rfind" and len(a) == 1:
             return f"{o}.lastIndexOf({a[0]})", "i"
+        if name == "count" and len(a) == 1 and a[0] == '"1"' and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
+                isinstance(v := node.func.value, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "bin" and self.find("bin") is None:
+            return f"bitCount({self.expr(v.args[0])[0]})", "i"
         if name == "count" and len(a) == 1:
             return f"scount({o}, {a[0]})", "i"
         if name == "startswith" and a:
@@ -1048,6 +1087,8 @@ class Library:
         a = [x.code for x in args]
         key, val = (frozenset().union(*(getattr(t, k) for t in oty)) for k in ("key", "val"))
         special = {getattr(t, "factory", False) for t in oty}
+        if name in ("get", "pop", "setdefault") and a:
+            val = frozenset().union(*(self.val_of(t, a[0]) for t in oty))
 
         def new(kind, what=""):
             st = self.site(node, kind, what)
@@ -1072,7 +1113,7 @@ class Library:
             ty = args[1].ty if len(args) > 1 else NONE
             for t in oty:
                 self.add(t.key, args[0].ty)
-                self.add(t.val, ty)
+                self.add_val(t, a[0], ty)
                 self.key_ok(t.key)
             return f"setdefault({o}, {a[0]}, {a[1] if len(a) > 1 else 'null'})", val | ty
         if name == "pop" and a:
@@ -1092,7 +1133,7 @@ class Library:
                     self.pairs(t, x.ty)
                 for k, x in kws.items():
                     self.add(t.key, {"s"})
-                    self.add(t.val, x.ty)
+                    self.add_val(t, json.dumps(k), x.ty)
             code = o
             for x in a:
                 code = f"dupdate({code}, {x})"
@@ -1105,7 +1146,8 @@ class Library:
             st = new("dict")
             st.factory = next((x for x in special if x), False)
             self.add(st.key, key)
-            self.add(st.val, val)
+            for t in oty:
+                self.add_vals(st, t)
             return f"dcopy({o})", {st}
         if name == "popitem":
             st = self.site(node, "tuple", "item")
@@ -1204,11 +1246,167 @@ class Library:
             return "null", NONE
         self.nojs(f"file.{name}")
 
+    # ---- regular expressions
+    FLAGS = {"I": 2, "IGNORECASE": 2, "M": 8, "MULTILINE": 8, "S": 16, "DOTALL": 16, "X": 64, "VERBOSE": 64, "U": 0, "UNICODE": 0}
+
+    def flags_of(self, node) -> int:
+        if node is None or isinstance(node, ast.Constant) and node.value == 0:
+            return 0
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitOr, ast.Add)):
+            return self.flags_of(node.left) | self.flags_of(node.right)
+        name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+        if name not in self.FLAGS or not self.is_ext(node, f"re.{name}"):
+            self.nojs("a flag of re")
+        return self.FLAGS[name]
+
+    def text_of(self, node):
+        """The text that this expression always is, or None."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name) and self.find(node.id) is self.top:
+            return self.texts.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            a, b = self.text_of(node.left), self.text_of(node.right)
+            return None if a is None or b is None else a + b
+        return None
+
+    def regex(self, fn, args, kws, node):
+        from . import pyjsre
+        if fn == "escape" or not args or any(getattr(a, "star", False) for a in args):
+            self.nojs(f"re.{fn}")
+        at = {"compile": 1, "sub": 4, "split": 3}.get(fn, 2)
+        flags = kws.pop("flags", None) or (args.pop(at) if len(args) > at else None)
+        text = self.text_of(args[0].node)
+        p = pyjsre.pattern(text, self.flags_of(flags.node if flags else None)) if text is not None else None
+        if p is None:
+            if len(args[0].ty) == 1 and getattr(next(iter(args[0].ty)), "kind", "") == "rx" and fn != "compile":
+                return self.m_rx(args[0].code, args[0].ty, fn, args[1:], kws, node)
+            self.nojs("a regular expression")
+        p.text = text
+        names = [None] * p.n
+        for k, i in p.names.items():
+            names[i - 1] = k
+        code = self.constant(f"new Rx({json.dumps(p.source)}, {json.dumps(p.flags)}, {p.n}, {json.dumps(names)}, {json.dumps(p.order)}, {json.dumps(p.ascii)}, {json.dumps(p.safe)})")
+        if fn == "compile":
+            st = self.site(node, "rx")
+            st.rx = p
+            return code, {st}
+        return self.rx_call(code, p, fn, args[1:], kws, node)
+
+    def m_rx(self, o, oty, name, args, kws, node):
+        if len(oty) > 1:
+            self.nojs("two regular expressions")
+        return self.rx_call(o, next(iter(oty)).rx, name, args, kws, node)
+
+    def joined(self, ps):
+        """What is known of a match that is of one of these expressions."""
+        if len(ps) == 1:
+            return ps[0]
+        from types import SimpleNamespace
+        if len({p.n for p in ps}) > 1:
+            self.nojs("a match")
+        return SimpleNamespace(n=ps[0].n, some=set().union(*(p.some for p in ps)), names={})
+
+    def rx_call(self, o, p, name, args, kws, node):
+        st = self.site(node, "rm")
+        st.rx = p
+        a = [x.code for x in args]
+        at = 1 if name == "sub" else 0
+        if len(args) <= at or args[at].ty - {"s"}:
+            self.nojs(f"re.{name}")
+        if name in ("match", "search", "fullmatch") and not kws and len(a) < 3:
+            return f"{o}.{name}({', '.join(a)})", {"n", st}
+        if name in ("findall", "finditer") and not kws and len(a) == 1:
+            if name == "finditer":
+                return f"{o}.all({a[0]})", {self.new_list(node, {st}, "view")}
+            if p.n < 2:
+                return f"{o}.findall({a[0]})", {self.new_list(node, {"s"})}
+            tup = self.site(node, "tuple", "groups")
+            self.set_items(tup, [frozenset("s")] * p.n)
+            return f"{o}.findall({a[0]})", {self.new_list(node, {tup})}
+        if name == "split":
+            self.kw(kws, "maxsplit")
+            n = a[1] if len(a) > 1 else kws["maxsplit"].code if kws else "0"
+            return f"{o}.split({a[0]}, {n})", {self.new_list(node, {"s", "n"} if p.some else {"s"})}
+        if name == "sub":
+            from . import pyjsre
+            self.kw(kws, "count")
+            n = a[2] if len(a) > 2 else kws["count"].code if kws else "0"
+            text = self.text_of(args[0].node)
+            if text is not None:
+                t = pyjsre.template(text, p)
+                if t is None:
+                    self.nojs("re.sub")
+                return f"{o}.sub((m) => {t}, {a[1]}, {n}, true)", "s"
+            if args[0].ty == {"s"}:
+                return f"{o}.sub(plainly({a[0]}), {a[1]}, {n}, true)", "s"
+            f, ty = self.fnval(args[0], frozenset({st}))
+            if ty - {"s"}:
+                self.nojs("re.sub")
+            return f"{o}.sub({f}, {a[1]}, {n}, false)", "s"
+        self.nojs(f"re.{name}")
+
+    def group(self, o, ps, k):
+        """Group k (JavaScript) of a match of one of the expressions ps."""
+        if len(ps) > 1:
+            if k == "0":
+                return f"{o}.m[0]", "s"
+            if k.isdigit() and not any(int(k) in p.some or int(k) > p.n for p in ps):
+                return f"{o}.m[{k}]", "s"
+            return f"{o}.group({k})", frozenset("sn")
+        p = ps[0]
+        if re.fullmatch(r"\d+", k):
+            i = int(k)
+        elif k.startswith('"') and json.loads(k) in p.names:
+            i = p.names[json.loads(k)]
+        else:
+            return f"{o}.group({k})", frozenset("sn")
+        if i > p.n:
+            self.nojs("a group")
+        return (f"{o}.m[{i}]", "s") if i not in p.some else (f"({o}.m[{i}] ?? null)", frozenset("sn"))
+
+    def m_rm(self, o, oty, name, args, kws, node):
+        if kws:
+            self.nojs("a match")
+        ps = [t.rx for t in oty]
+        a = [x.code for x in args]
+        if name == "group":
+            if len(a) < 2:
+                return self.group(o, ps, a[0] if a else "0")
+            if not re.fullmatch(r"[\w$]+", o):
+                self.nojs("a match")
+            got = [self.group(o, ps, k) for k in a]
+            tup = self.site(node, "tuple", "groups")
+            self.set_items(tup, [frozenset(t) for _, t in got])
+            return "[" + ", ".join(c for c, _ in got) + "]", {tup}
+        if name == "groups" and len(a) < 2:
+            p = self.joined(ps)
+            tup = self.site(node, "tuple", "groups")
+            other = args[0].ty if a else NONE
+            self.set_items(tup, [frozenset("s") | (other if i in p.some else frozenset()) for i in range(1, p.n + 1)])
+            return f"{o}.groups({', '.join(a)})", {tup}
+        if name == "groupdict" and not a:
+            if len(ps) > 1:
+                self.nojs("a match")
+            p = ps[0]
+            st = self.site(node, "dict")
+            self.add(st.key, {"s"})
+            for k, i in p.names.items():
+                self.add_val(st, json.dumps(k), {"s", "n"} if i in p.some else {"s"})
+            return f"{o}.groupdict()", {st}
+        if name in ("start", "end") and len(a) < 2:
+            return f"{o}.{name}({', '.join(a)})", "i"
+        if name == "span" and len(a) < 2:
+            tup = self.site(node, "tuple", "span")
+            self.set_items(tup, [frozenset("i")] * 2)
+            return f"[{o}.start({', '.join(a)}), {o}.end({', '.join(a)})]", {tup}
+        self.nojs(f"match.{name}")
+
     def m_int(self, o, oty, name, args, kws, node):
         if name == "bit_length" and not args:
             return f"iabs2({o}).toString(2).length * ({o} !== 0)", "i"
         if name == "bit_count" and not args:
-            return f"(iabs2({o}).toString(2).split(\"1\").length - 1)", "i"
+            return f"bitCount({o})", "i"
         self.nojs(f"int.{name}")
 
     def m_float(self, o, oty, name, args, kws, node):
@@ -1248,6 +1446,8 @@ class Library:
 
     # ---- modules
     def member(self, mod, name):
+        if mod not in MODULES:
+            self.nojs(f"{mod}.{name}")
         if mod == "math" and name in ("pi", "e", "tau", "inf", "nan"):
             return {"pi": ("Math.PI", frozenset("f")), "e": ("Math.E", frozenset("f")), "tau": ("(2 * Math.PI)", frozenset("f")), "inf": ("Infinity", frozenset("e")), "nan": ("NaN", frozenset("e"))}[name]
         if mod == "string" and isinstance(v := getattr(string, name, None), str):
@@ -1312,6 +1512,8 @@ class Library:
             if fn == "getrecursionlimit":
                 return "1000", "i"
             self.nojs(name)
+        if mod == "re":
+            return self.regex(fn, args, kws, node)
         if mod == "collections":
             return self.collection(fn, args, kws, node)
         if mod == "heapq":
@@ -1526,4 +1728,4 @@ class Held(ast.AST):
         self.arg = arg
 
 
-assert TYPES <= set(dir(builtins)) and unparsed
+assert TYPES <= set(dir(builtins))

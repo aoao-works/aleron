@@ -247,19 +247,27 @@ def on_js(c: dict, heavy: bool) -> str | None:
 
 def run_plain(file: str, c: dict) -> int:
     """Run a Python program that plain.py has checked."""
-    mark, sign = slot(file) + ".slow", str(zlib.crc32(read(file).encode())).encode()
-    try:
-        with open(mark, "rb") as f:
-            slow = f.read() == sign
-    except OSError:
-        slow = False
-    node = on_js(c, c["heavy"] or slow)
+    mark, sign = slot(file) + ".slow", str(zlib.crc32(read(file).encode()))
+    try:                                     # how long it took on py (seconds), 0 if that was shorter than on js
+        with open(mark) as f:
+            had, took = f.read().split()
+            took = float(took) if had == sign else None
+    except (OSError, ValueError):
+        took = None
+    node = on_js(c, c["heavy"] if took is None else took > 0)
     if node:
+        start = time.perf_counter()
         code = run_translated(node, file, c)
         if code is not None:
+            if took and time.perf_counter() - start > took:
+                try:
+                    with open(mark, "w") as f:
+                        f.write(sign + " 0")
+                except OSError:
+                    pass
             return code
     log = None
-    if c["has_js"] and not slow:
+    if c["has_js"] and took is None:
         try:                                 # opened now: a program that is fenced in cannot open it
             log = os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
         except OSError:
@@ -268,9 +276,10 @@ def run_plain(file: str, c: dict) -> int:
     try:
         return run_fenced(file, c["code"])
     finally:
-        if log is not None and time.perf_counter() - start > SLOW:
+        took = time.perf_counter() - start
+        if log is not None and took > SLOW:
             try:
-                os.write(log, sign)
+                os.write(log, f"{sign} {took:.3f}".encode())
             except OSError:                  # the program closed it
                 pass
 

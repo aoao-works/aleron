@@ -2132,6 +2132,8 @@ class Checker:
                 return self.call_named("_with_all", [f.obj] + list(call.args), call, expected)
             alias = METHOD_NAMES.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name)
             more = prelude.METHODS.get(ot.name if isinstance(ot, Prim) else type(ot).__name__, {}).get(f.name, {})
+            if f.name == "split" and len(call.args) == 2 and isinstance(call.args[0], A.NoneLit) and not call.kwargs:
+                return self.call_named("_split_words", [f.obj, call.args[1]], call, expected)
             if len(call.args) in more and not call.kwargs:       # s.rjust(5), xs.index(x): fns written in Aleron
                 return self.call_named(more[len(call.args)], [f.obj] + list(call.args), call, expected)
             if f.name == "copy" and not call.args and isinstance(ot, (ListT, DictT)):

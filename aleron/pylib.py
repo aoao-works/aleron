@@ -21,7 +21,7 @@ _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 # module -> {name: the fn below, a builtin, or a value}
 MODULES = {
     "math": {"sqrt": "sqrt", "exp": "exp", "log": "log", "floor": "floor", "ceil": "ceil", "sin": "sin", "cos": "cos",
-             "fabs": "abs", "pi": 3.141592653589793, "e": 2.718281828459045, "inf": float("inf"), "gcd": "_gcd",
+             "fabs": "_fabs", "pi": 3.141592653589793, "e": 2.718281828459045, "inf": float("inf"), "gcd": "_gcd",
              "lcm": "_lcm", "isqrt": "_isqrt", "prod": "_prod", "hypot": "_hypot", "log2": "_log2", "log10": "_log10",
              "factorial": "_factorial", "comb": "_comb", "pow": "_float_pow", "tau": 6.283185307179586},
     "sys": {"exit": "_exit", "setrecursionlimit": "_nothing", "maxsize": 2 ** 63 - 1, "stderr": "_stderr", "stdout": "_stdout"},
@@ -41,6 +41,8 @@ MODULES = {
 IGNORED = {"typing", "__future__", "abc", "dataclasses"}
 
 SOURCE = '''
+def _fabs(x): abs(x) * 1.0
+
 def _gcd(a, b):
     a, b = abs(a), abs(b)
     while b > 0:
