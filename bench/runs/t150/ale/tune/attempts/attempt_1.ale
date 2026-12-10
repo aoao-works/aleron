@@ -1,0 +1,40 @@
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+
+x, y = tr[:, :10], tr[:, 10].long()
+xt, yt = te[:, :10], te[:, 10].long()
+
+mu = x.mean(0)
+sd = x.std(0)
+x = (x - mu) / sd
+xt = (xt - mu) / sd
+
+# Choose lr and epochs on a validation split (last 120 training rows).
+xa, ya = x[:480], y[:480]
+xv, yv = x[480:], y[480:]
+
+best_acc = -1.0
+best_lr = 0.0
+best_ep = 0
+for lr in [0.03, 0.003]:
+    model = nn.Sequential(nn.Linear(10, 128), nn.ReLU(), nn.Linear(128, 3))
+    opt = adam(model, lr=lr)
+    for e in range(40):
+        for xb, yb in batches(xa, ya, size=32):
+            step(opt, F.cross_entropy(model(xb), yb))
+        acc = accuracy(model(xv), yv)
+        if acc > best_acc:
+            best_acc = acc
+            best_lr = lr
+            best_ep = e + 1
+
+# Retrain on all training rows with the chosen settings.
+model = nn.Sequential(nn.Linear(10, 128), nn.ReLU(), nn.Linear(128, 3))
+opt = adam(model, lr=best_lr)
+for e in range(best_ep):
+    for xb, yb in batches(x, y, size=32):
+        step(opt, F.cross_entropy(model(xb), yb))
+
+print(f"lr={best_lr}")
+print(f"epochs={best_ep}")
+print(f"test_acc={accuracy(model(xt), yt)}")

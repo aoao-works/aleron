@@ -1,0 +1,24 @@
+train = read_csv("train.csv")
+test = read_csv("test.csv")
+
+Xtr = train[:, :8]
+ytr = train[:, 8].long()
+Xte = test[:, :8]
+yte = test[:, 8].long()
+
+mu = Xtr.mean(dim=0)
+sd = Xtr.std(dim=0)
+Xtr = (Xtr - mu) / sd
+Xte = (Xte - mu) / sd
+
+torch.manual_seed(0)
+model = nn.Sequential(nn.Linear(8, 64), nn.ReLU(), nn.Linear(64, 3))
+opt = adam(model, lr=0.01)
+for epoch in range(30):
+    losses = []
+    for xb, yb in batches(Xtr, ytr, size=32):
+        losses.append(step(opt, F.cross_entropy(model(xb), yb)))
+    print(f"epoch={epoch} loss={sum(losses) / len(losses)}")
+
+test_acc = accuracy(model(Xte), yte)
+print(f"test_acc={test_acc}")

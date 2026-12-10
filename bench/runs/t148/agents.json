@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130; Python with the words of Aleron's guide",
+ "note": "Two Python and two Aleron sessions at the same time (t147 and t148): the ten ML tasks of t129/t130 again. A control: here the Python sessions were told, as Aleron's guide does, 'Write each program straight down and run `pyflakes`: it finds wrong names. Nothing needs working out beforehand.'",
+ "sessions": {
+  "py/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 67326,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 62202,
+   "first_submissions_passed": 10
+  }
+ }
+}

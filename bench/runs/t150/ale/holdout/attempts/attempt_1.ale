@@ -1,0 +1,40 @@
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+
+sh = shuffle(tr, seed=0)
+fit, mon = sh[:640], sh[640:]
+
+x, y = fit[:, :8], fit[:, 8].long()
+xm, ym = mon[:, :8], mon[:, 8].long()
+xt, yt = te[:, :8], te[:, 8].long()
+
+mu = x.mean(0)
+sd = x.std(0)
+x = (x - mu) / sd
+xm = (xm - mu) / sd
+xt = (xt - mu) / sd
+
+model = nn.Sequential(nn.Linear(8, 64), nn.ReLU(), nn.Linear(64, 3))
+opt = adam(model, lr=0.01)
+
+# No validation file: 160 training rows are held out and monitored.
+best_acc = -1.0
+best_epoch = -1
+best_model = None
+bad = 0
+for epoch in range(50):
+    for xb, yb in batches(x, y, size=32):
+        step(opt, F.cross_entropy(model(xb), yb))
+    acc = accuracy(model(xm), ym)
+    if acc > best_acc:
+        best_acc = acc
+        best_epoch = epoch
+        best_model = copy(model)
+        bad = 0
+    else:
+        bad += 1
+        if bad == 5:
+            break
+
+print(f"best_epoch={best_epoch}")
+print(f"test_acc={accuracy(best_model(xt), yt)}")

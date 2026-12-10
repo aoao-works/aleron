@@ -1,0 +1,33 @@
+tr = read_csv("train.csv")
+va = read_csv("val.csv")
+te = read_csv("test.csv")
+xtr, ytr = tr[:, :6], tr[:, 6].long()
+xva, yva = va[:, :6], va[:, 6].long()
+xte, yte = te[:, :6], te[:, 6].long()
+mu = xtr.mean(0)
+sd = xtr.std(0)
+xtr = (xtr - mu) / sd
+xva = (xva - mu) / sd
+xte = (xte - mu) / sd
+model = nn.Sequential(nn.Linear(6, 32), nn.ReLU(), nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 4))
+opt = adam(model, lr=0.005)
+best_acc = -1.0
+best_epoch = 0
+best_model = None
+bad = 0
+for epoch in range(40):
+    for xb, yb in batches(xtr, ytr, size=50):
+        step(opt, F.cross_entropy(model(xb), yb))
+    a = accuracy(model(xva), yva)
+    if a > best_acc:
+        best_acc = a
+        best_epoch = epoch
+        best_model = copy(model)
+        bad = 0
+    else:
+        bad += 1
+        if bad == 3:
+            break
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_acc}")
+print(f"test_acc={accuracy(best_model(xte), yte)}")

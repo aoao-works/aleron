@@ -1,0 +1,19 @@
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+
+x = tr[:, :64].reshape(-1, 1, 8, 8)
+y = tr[:, 64].long()
+xt = te[:, :64].reshape(-1, 1, 8, 8)
+yt = te[:, 64].long()
+
+model = nn.Sequential(
+    nn.Conv2d(1, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Flatten(), nn.Linear(16 * 2 * 2, 4),
+)
+opt = adam(model, lr=0.01)
+for epoch in range(15):
+    for xb, yb in batches(x, y, size=64):
+        step(opt, F.cross_entropy(model(xb), yb))
+
+print(f"test_acc={accuracy(model(xt), yt)}")
