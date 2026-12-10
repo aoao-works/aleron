@@ -1,0 +1,90 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+def cents(text):
+    if "." in text:
+        parts = text.split(".")
+        whole = parts[0]
+        if whole == "":
+            whole = "0"
+        frac = (parts[1] + "00")[:2]
+        return int(whole) * 100 + int(frac)
+    return int(text) * 100
+
+
+def money(c):
+    neg = c < 0
+    a = abs(c)
+    s = str(a // 100) + "." + ("%02d" % (a % 100))
+    if neg:
+        s = "-" + s
+    return s
+
+
+def main():
+    lines = read_lines("moves.csv")
+    lots = {}
+    profit = {}
+    refused = 0
+    for i in range(1, len(lines)):
+        p = lines[i].split(",")
+        item = p[0].strip()
+        kind = p[1].strip()
+        qty = int(p[2].strip())
+        price = cents(p[3].strip())
+        if kind == "buy":
+            if item not in lots:
+                lots[item] = []
+                profit[item] = 0
+            lots[item].append([qty, price])
+        else:
+            stock = 0
+            if item in lots:
+                for lot in lots[item]:
+                    stock = stock + lot[0]
+            if item not in lots or qty > stock:
+                refused = refused + 1
+            else:
+                queue = lots[item]
+                remaining = qty
+                cost = 0
+                while remaining > 0:
+                    lot = queue[0]
+                    use = lot[0]
+                    if use > remaining:
+                        use = remaining
+                    cost = cost + use * lot[1]
+                    lot[0] = lot[0] - use
+                    remaining = remaining - use
+                    if lot[0] == 0:
+                        queue.pop(0)
+                profit[item] = profit[item] + qty * price - cost
+
+    names = sorted(lots.keys())
+    best_item = ""
+    best_value = 0
+    first = True
+    for name in names:
+        left = 0
+        for lot in lots[name]:
+            left = left + lot[0]
+        print(name.ljust(8) + str(left).rjust(5) + money(profit[name]).rjust(10))
+        if first or profit[name] > best_value:
+            best_value = profit[name]
+            best_item = name
+            first = False
+
+    print("refused " + str(refused))
+    print("best " + best_item)
+
+
+main()

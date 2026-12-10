@@ -1,0 +1,107 @@
+def tokenize(line):
+    toks = []
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if c == " ":
+            i = i + 1
+        elif c.isdigit():
+            j = i
+            while j < len(line) and line[j].isdigit():
+                j = j + 1
+            toks.append(line[i:j])
+            i = j
+        else:
+            toks.append(c)
+            i = i + 1
+    return toks
+
+def parse_primary(st):
+    toks = st["toks"]
+    p = st["pos"]
+    if p >= len(toks):
+        st["ok"] = False
+        return 0
+    t = toks[p]
+    if t[0].isdigit():
+        st["pos"] = p + 1
+        return int(t)
+    if t == "(":
+        st["pos"] = p + 1
+        v = parse_expr(st)
+        if st["ok"] and st["pos"] < len(toks) and toks[st["pos"]] == ")":
+            st["pos"] = st["pos"] + 1
+        else:
+            st["ok"] = False
+        return v
+    st["ok"] = False
+    return 0
+
+def parse_unary(st):
+    if not st["ok"]:
+        return 0
+    toks = st["toks"]
+    if st["pos"] < len(toks) and toks[st["pos"]] == "-":
+        st["pos"] = st["pos"] + 1
+        return -parse_unary(st)
+    return parse_primary(st)
+
+def parse_term(st):
+    value = parse_unary(st)
+    toks = st["toks"]
+    while st["ok"] and st["pos"] < len(toks) and (toks[st["pos"]] == "*" or toks[st["pos"]] == "/"):
+        op = toks[st["pos"]]
+        st["pos"] = st["pos"] + 1
+        right = parse_unary(st)
+        if op == "*":
+            value = value * right
+        else:
+            if right == 0:
+                st["div0"] = True
+                value = 0
+            else:
+                value = value // right
+    return value
+
+def parse_expr(st):
+    value = parse_term(st)
+    toks = st["toks"]
+    while st["ok"] and st["pos"] < len(toks) and (toks[st["pos"]] == "+" or toks[st["pos"]] == "-"):
+        op = toks[st["pos"]]
+        st["pos"] = st["pos"] + 1
+        right = parse_term(st)
+        if op == "+":
+            value = value + right
+        else:
+            value = value - right
+    return value
+
+def evaluate(line):
+    toks = tokenize(line)
+    if len(toks) == 0:
+        return "syntax error"
+    st = {"toks": toks, "pos": 0, "ok": True, "div0": False}
+    v = parse_expr(st)
+    if not st["ok"] or st["pos"] != len(toks):
+        return "syntax error"
+    if st["div0"]:
+        return "division by zero"
+    return v
+
+text = open("exprs.txt").read()
+raw_lines = text.split("\n")
+if len(raw_lines) > 0 and raw_lines[-1] == "":
+    raw_lines.pop()
+
+total = 0
+number = 0
+for raw in raw_lines:
+    number = number + 1
+    line = raw.rstrip("\r")
+    res = evaluate(line)
+    if isinstance(res, str):
+        print(str(number) + ": " + res)
+    else:
+        total = total + res
+        print(str(number) + ": " + str(res))
+print("sum " + str(total))

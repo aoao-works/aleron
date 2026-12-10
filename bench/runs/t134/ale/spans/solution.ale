@@ -1,0 +1,75 @@
+text = open("bookings.csv").read()
+lines = []
+for raw in text.split("\n"):
+    line = raw.strip()
+    if line != "":
+        lines.append(line)
+
+def parse_time(s):
+    if len(s) != 5 or s[2] != ":":
+        return None
+    h = s[0:2]
+    m = s[3:5]
+    if not (h.isdigit() and m.isdigit()):
+        return None
+    hh = int(h)
+    mm = int(m)
+    if hh > 23 or mm > 59:
+        return None
+    return hh * 60 + mm
+
+def fmt(t):
+    return "%02d:%02d" % (t // 60, t % 60)
+
+rooms = {}
+invalid = 0
+for line in lines[1:]:
+    parts = line.split(",")
+    if len(parts) != 3:
+        invalid = invalid + 1
+        continue
+    room = parts[0].strip()
+    s = parse_time(parts[1].strip())
+    e = parse_time(parts[2].strip())
+    if s is None or e is None or e <= s:
+        invalid = invalid + 1
+        continue
+    if room not in rooms:
+        rooms[room] = []
+    rooms[room].append((s, e))
+
+for room in sorted(rooms.keys()):
+    spans = sorted(rooms[room])
+    merged = []
+    for s, e in spans:
+        if len(merged) > 0 and s <= merged[-1][1]:
+            if e > merged[-1][1]:
+                merged[-1][1] = e
+        else:
+            merged.append([s, e])
+    busy = 0
+    for s, e in merged:
+        busy = busy + (e - s)
+    cur = 540
+    best_len = 0
+    best_gap = None
+    for s, e in merged:
+        if s > cur:
+            if s - cur > best_len:
+                best_len = s - cur
+                best_gap = (cur, s)
+        if e > cur:
+            cur = e
+    if 1080 > cur and 1080 - cur > best_len:
+        best_len = 1080 - cur
+        best_gap = (cur, 1080)
+    parts_out = []
+    for s, e in merged:
+        parts_out.append(fmt(s) + "-" + fmt(e))
+    if best_gap is None:
+        gap_text = "none"
+    else:
+        gap_text = fmt(best_gap[0]) + "-" + fmt(best_gap[1])
+    print(room + ": " + " ".join(parts_out) + " busy=" + str(busy) + " gap=" + gap_text)
+
+print("invalid=" + str(invalid))

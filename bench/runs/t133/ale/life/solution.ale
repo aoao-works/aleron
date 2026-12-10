@@ -1,0 +1,109 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+def key_of(g):
+    s = ""
+    for row in g:
+        for v in row:
+            if v == 1:
+                s = s + "#"
+            else:
+                s = s + "."
+    return s
+
+
+def rows_of(g):
+    rows = []
+    for row in g:
+        s = ""
+        for v in row:
+            if v == 1:
+                s = s + "#"
+            else:
+                s = s + "."
+        rows.append(s)
+    return rows
+
+
+def live_count(g):
+    n = 0
+    for row in g:
+        for v in row:
+            n = n + v
+    return n
+
+
+def step(g, H, W):
+    new = []
+    for r in range(H):
+        row = []
+        for c in range(W):
+            n = 0
+            for dr in [-1, 0, 1]:
+                for dc in [-1, 0, 1]:
+                    if dr != 0 or dc != 0:
+                        n = n + g[(r + dr) % H][(c + dc) % W]
+            if g[r][c] == 1:
+                if n == 2 or n == 3:
+                    row.append(1)
+                else:
+                    row.append(0)
+            else:
+                if n == 3:
+                    row.append(1)
+                else:
+                    row.append(0)
+        new.append(row)
+    return new
+
+
+def main():
+    lines = read_lines("grid.txt")
+    H = len(lines)
+    W = len(lines[0])
+    g = []
+    for line in lines:
+        row = []
+        for ch in line:
+            if ch == "#":
+                row.append(1)
+            else:
+                row.append(0)
+        g.append(row)
+
+    seen = {}
+    seen[key_of(g)] = 0
+    best = live_count(g)
+    best_step = 0
+    repeat_text = "no repeat"
+    s = 0
+    while s < 300:
+        g = step(g, H, W)
+        s = s + 1
+        k = key_of(g)
+        if k in seen:
+            repeat_text = "step " + str(s) + " repeats step " + str(seen[k])
+            break
+        seen[k] = s
+        cnt = live_count(g)
+        if cnt > best:
+            best = cnt
+            best_step = s
+
+    for line in rows_of(g):
+        print(line)
+    print("live " + str(live_count(g)))
+    print(repeat_text)
+    print("most " + str(best) + " at step " + str(best_step))
+
+
+main()

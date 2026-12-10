@@ -1,0 +1,106 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+def tmin(s):
+    parts = s.split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+def tstr(t):
+    return "%02d:%02d" % (t // 60, t % 60)
+
+
+def main():
+    trains = []
+    for line in read_lines("trains.txt"):
+        p = line.split()
+        trains.append((p[0], p[1], tmin(p[2]), tmin(p[3])))
+    n = len(trains)
+
+    order = []
+    for k in range(n):
+        order.append((trains[k][2], k))
+    order.sort()
+
+    # busiest: departures per station
+    dep_count = {}
+    for tr in trains:
+        dep_count[tr[0]] = dep_count.get(tr[0], 0) + 1
+
+    out = []
+    minutes_list = []
+    for line in read_lines("trips.txt"):
+        p = line.split()
+        src = p[0]
+        dst = p[1]
+        t0 = tmin(p[2])
+        if src == dst:
+            out.append(src + " -> " + dst + ": " + tstr(t0) + " (0 trains, 0 min)")
+            minutes_list.append(0)
+            continue
+
+        # best[k] = fewest trains of a journey that ends by riding train k (-1: impossible)
+        best = []
+        for k in range(n):
+            best.append(-1)
+        for entry in order:
+            k = entry[1]
+            f = trains[k][0]
+            dep = trains[k][2]
+            cnt = -1
+            if f == src and dep >= t0:
+                cnt = 1
+            for q in range(n):
+                if best[q] >= 0 and trains[q][1] == f and trains[q][3] + 4 <= dep:
+                    c = best[q] + 1
+                    if cnt < 0 or c < cnt:
+                        cnt = c
+            best[k] = cnt
+
+        bestarr = -1
+        bestcnt = 0
+        for k in range(n):
+            if best[k] >= 0 and trains[k][1] == dst:
+                a = trains[k][3]
+                if bestarr < 0 or a < bestarr or (a == bestarr and best[k] < bestcnt):
+                    bestarr = a
+                    bestcnt = best[k]
+
+        if bestarr < 0:
+            out.append(src + " -> " + dst + ": no way")
+        else:
+            mins = bestarr - t0
+            word = "train"
+            if bestcnt != 1:
+                word = "trains"
+            out.append(src + " -> " + dst + ": " + tstr(bestarr) + " (" + str(bestcnt) + " "
+                       + word + ", " + str(mins) + " min)")
+            minutes_list.append(mins)
+
+    for line in out:
+        print(line)
+    if len(minutes_list) > 0:
+        total = 0
+        for v in minutes_list:
+            total = total + v
+        print("mean %.1f" % (total / len(minutes_list)))
+
+    best_station = ""
+    best_count = -1
+    for station in sorted(dep_count.keys()):
+        if dep_count[station] > best_count:
+            best_count = dep_count[station]
+            best_station = station
+    print("busiest " + best_station + " (" + str(best_count) + ")")
+
+
+main()

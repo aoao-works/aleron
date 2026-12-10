@@ -1,0 +1,52 @@
+text = open("moves.csv").read()
+lines = []
+for raw in text.split("\n"):
+    line = raw.strip()
+    if line != "":
+        lines.append(line)
+
+lots = {}
+profit = {}
+refused = 0
+for line in lines[1:]:
+    item, kind, qty_text, price_text = line.split(",")
+    qty = int(qty_text)
+    cents = int(round(float(price_text) * 100))
+    if kind == "buy":
+        if item not in lots:
+            lots[item] = []
+            profit[item] = 0
+        lots[item].append([qty, cents])
+    else:
+        have = 0
+        if item in lots:
+            for lot in lots[item]:
+                have = have + lot[0]
+        if qty > have:
+            refused = refused + 1
+        else:
+            remaining = qty
+            while remaining > 0:
+                lot = lots[item][0]
+                if lot[0] < remaining:
+                    take = lot[0]
+                else:
+                    take = remaining
+                profit[item] = profit[item] + take * (cents - lot[1])
+                lot[0] = lot[0] - take
+                remaining = remaining - take
+                if lot[0] == 0:
+                    lots[item].pop(0)
+
+best = None
+for item in sorted(lots.keys()):
+    left = 0
+    for lot in lots[item]:
+        left = left + lot[0]
+    p = profit[item] / 100.0
+    print(item.ljust(8) + str(left).rjust(5) + ("%.2f" % p).rjust(10))
+    if best is None or profit[item] > profit[best]:
+        best = item
+
+print("refused " + str(refused))
+print("best " + best)

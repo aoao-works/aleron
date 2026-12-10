@@ -1,0 +1,111 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+formulas = {}
+results = {}
+in_progress = {}
+
+
+def operand_value(tok):
+    if tok[0].isdigit():
+        return (True, int(tok))
+    return value_of(tok)
+
+
+def value_of(cell):
+    if cell not in formulas:
+        return (True, 0)
+    if cell in results:
+        return results[cell]
+    if cell in in_progress:
+        return (False, 0)
+    in_progress[cell] = True
+    res = eval_formula(formulas[cell])
+    results[cell] = res
+    return res
+
+
+def eval_formula(tokens):
+    terms = []
+    sign = 1
+    cur = []
+    for t in tokens:
+        if t == "+" or t == "-":
+            terms.append((sign, cur))
+            cur = []
+            if t == "+":
+                sign = 1
+            else:
+                sign = -1
+        elif t == "*":
+            pass
+        else:
+            cur.append(t)
+    terms.append((sign, cur))
+
+    total = 0
+    for term in terms:
+        s = term[0]
+        p = 1
+        for tok in term[1]:
+            v = operand_value(tok)
+            if not v[0]:
+                return (False, 0)
+            p = p * v[1]
+        total = total + s * p
+    return (True, total)
+
+
+def main():
+    cells = []
+    used = {}
+    for line in read_lines("cells.txt"):
+        parts = line.split("=")
+        name = parts[0].strip()
+        tokens = parts[1].split()
+        formulas[name] = tokens
+        cells.append(name)
+        for t in tokens:
+            if not t[0].isdigit() and t != "+" and t != "-" and t != "*":
+                used[t] = True
+
+    order = []
+    for name in cells:
+        order.append((name[0], int(name[1:]), name))
+    order.sort()
+
+    total = 0
+    errors = 0
+    out = []
+    for item in order:
+        name = item[2]
+        res = value_of(name)
+        if res[0]:
+            out.append(name + " " + str(res[1]))
+            total = total + res[1]
+        else:
+            out.append(name + " error")
+            errors = errors + 1
+
+    unused = []
+    for item in order:
+        if item[2] not in used:
+            unused.append(item[2])
+
+    for line in out:
+        print(line)
+    print("sum " + str(total))
+    print("errors " + str(errors))
+    print("unused " + " ".join(unused))
+
+
+main()

@@ -1,0 +1,145 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+RANKS = {"J": 11, "Q": 12, "K": 13, "A": 14}
+KINDS = ["high card", "pair", "two pairs", "three", "straight", "flush",
+         "full house", "four", "straight flush"]
+
+
+def card_rank(text):
+    r = text[:-1]
+    if r in RANKS:
+        return RANKS[r]
+    return int(r)
+
+
+def hand_key(cards):
+    ranks = []
+    suits = {}
+    for c in cards:
+        ranks.append(card_rank(c))
+        suits[c[-1]] = True
+    flush = len(suits) == 1
+
+    counts = {}
+    for r in ranks:
+        counts[r] = counts.get(r, 0) + 1
+    groups = []
+    for r in counts:
+        groups.append((counts[r], r))
+    groups.sort()
+    groups.reverse()
+    cnts = []
+    rks = []
+    for g in groups:
+        cnts.append(g[0])
+        rks.append(g[1])
+
+    uniq = []
+    for r in counts:
+        uniq.append(r)
+    uniq.sort()
+    straight = False
+    high = 0
+    if len(uniq) == 5:
+        if uniq[4] - uniq[0] == 4:
+            straight = True
+            high = uniq[4]
+        elif uniq == [2, 3, 4, 5, 14]:
+            straight = True
+            high = 5
+
+    if straight and flush:
+        cat = 8
+        tb = [high]
+    elif cnts[0] == 4:
+        cat = 7
+        tb = rks
+    elif cnts[0] == 3 and cnts[1] == 2:
+        cat = 6
+        tb = rks
+    elif flush:
+        cat = 5
+        tb = rks
+    elif straight:
+        cat = 4
+        tb = [high]
+    elif cnts[0] == 3:
+        cat = 3
+        tb = rks
+    elif cnts[0] == 2 and cnts[1] == 2:
+        cat = 2
+        tb = rks
+    elif cnts[0] == 2:
+        cat = 1
+        tb = rks
+    else:
+        cat = 0
+        tb = rks
+
+    key = cat
+    for i in range(5):
+        if i < len(tb):
+            key = key * 15 + tb[i]
+        else:
+            key = key * 15
+    return (key, KINDS[cat])
+
+
+def main():
+    wins = {}
+    out = []
+    game_no = 0
+    for line in read_lines("hands.txt"):
+        game_no = game_no + 1
+        names = []
+        keys = []
+        kinds = []
+        for h in line.split(" | "):
+            parts = h.split(":")
+            name = parts[0].strip()
+            cards = parts[1].split()
+            k = hand_key(cards)
+            names.append(name)
+            keys.append(k[0])
+            kinds.append(k[1])
+            if name not in wins:
+                wins[name] = 0
+        best = keys[0]
+        for k in keys:
+            if k > best:
+                best = k
+        winners = []
+        kind = ""
+        for i in range(len(names)):
+            if keys[i] == best:
+                winners.append(names[i])
+                kind = kinds[i]
+        if len(winners) == 1:
+            wins[winners[0]] = wins[winners[0]] + 1
+            out.append(str(game_no) + ": " + winners[0] + " with " + kind)
+        else:
+            winners.sort()
+            out.append(str(game_no) + ": tie of " + ", ".join(winners) + " with " + kind)
+
+    for line in out:
+        print(line)
+    print("")
+    players = []
+    for name in wins:
+        players.append((-wins[name], name))
+    players.sort()
+    for p in players:
+        print(p[1].ljust(6) + str(-p[0]).rjust(3))
+
+
+main()

@@ -1,0 +1,96 @@
+def read_lines(name):
+    text = open(name).read()
+    out = []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line != "":
+            out.append(line)
+    return out
+
+formulas = {}
+for line in read_lines("cells.txt"):
+    parts = line.split(" = ")
+    cell = parts[0].strip()
+    formulas[cell] = parts[1].split()
+
+def cell_key(c):
+    return (c[0], int(c[1:]))
+
+cells = sorted(formulas.keys(), key=cell_key)
+
+used = set()
+for c in cells:
+    for tok in formulas[c]:
+        if tok != "+" and tok != "-" and tok != "*" and not tok.isdigit():
+            used.add(tok)
+
+ERR = "error"
+memo = {}
+visiting = set()
+
+def value(cell):
+    if cell not in formulas:
+        return 0
+    if cell in memo:
+        return memo[cell]
+    if cell in visiting:
+        return ERR
+    visiting.add(cell)
+    toks = formulas[cell]
+    vals = []
+    ops = []
+    bad = False
+    for i in range(len(toks)):
+        tok = toks[i]
+        if i % 2 == 0:
+            if tok.isdigit():
+                v = int(tok)
+            else:
+                v = value(tok)
+            if v == ERR:
+                bad = True
+            vals.append(v)
+        else:
+            ops.append(tok)
+    if bad:
+        result = ERR
+    else:
+        total = 0
+        sign = 1
+        term = vals[0]
+        for k in range(len(ops)):
+            op = ops[k]
+            v = vals[k + 1]
+            if op == "*":
+                term = term * v
+            else:
+                total = total + sign * term
+                if op == "+":
+                    sign = 1
+                else:
+                    sign = -1
+                term = v
+        total = total + sign * term
+        result = total
+    visiting.remove(cell)
+    memo[cell] = result
+    return result
+
+sum_v = 0
+errors = 0
+for c in cells:
+    v = value(c)
+    if v == ERR:
+        print(c + " error")
+        errors = errors + 1
+    else:
+        print(c + " " + str(v))
+        sum_v = sum_v + v
+
+print("sum " + str(sum_v))
+print("errors " + str(errors))
+unused = []
+for c in cells:
+    if c not in used:
+        unused.append(c)
+print("unused " + " ".join(unused))

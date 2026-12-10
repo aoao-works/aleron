@@ -1,0 +1,98 @@
+def read_lines(name):
+    text = open(name).read()
+    out = []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line != "":
+            out.append(line)
+    return out
+
+def to_min(s):
+    p = s.split(":")
+    return int(p[0]) * 60 + int(p[1])
+
+def fmt(t):
+    return "%02d:%02d" % (t // 60, t % 60)
+
+trains = []
+for line in read_lines("trains.txt"):
+    p = line.split()
+    trains.append((to_min(p[2]), to_min(p[3]), p[0], p[1]))
+trains.sort()
+
+def add_label(labels, new):
+    r, c = new
+    for lr, lc in labels:
+        if lr <= r and lc <= c:
+            return labels
+    kept = []
+    for lr, lc in labels:
+        if not (r <= lr and c <= lc):
+            kept.append((lr, lc))
+    kept.append((r, c))
+    return kept
+
+def solve(F, G, T):
+    # returns (arrival, number of trains) or None
+    if F == G:
+        return (T, 0)
+    labels = {}
+    labels[F] = [(T, 0)]
+    best = None
+    for dep, arr, a, b in trains:
+        if a not in labels:
+            continue
+        usable = []
+        for r, c in labels[a]:
+            if r <= dep:
+                usable.append(c)
+        if len(usable) == 0:
+            continue
+        cnt = min(usable) + 1
+        if b == G:
+            cand = (arr, cnt)
+            if best is None or cand < best:
+                best = cand
+        if b not in labels:
+            labels[b] = []
+        labels[b] = add_label(labels[b], (arr + 4, cnt))
+    return best
+
+trips_out = []
+total_min = 0
+ways = 0
+for line in read_lines("trips.txt"):
+    p = line.split()
+    F = p[0]
+    G = p[1]
+    T = to_min(p[2])
+    res = solve(F, G, T)
+    if res is None:
+        trips_out.append(F + " -> " + G + ": no way")
+    else:
+        arr, n = res
+        minutes = arr - T
+        total_min = total_min + minutes
+        ways = ways + 1
+        if n == 1:
+            ntxt = "1 train"
+        else:
+            ntxt = str(n) + " trains"
+        trips_out.append(F + " -> " + G + ": " + fmt(arr) + " (" + ntxt + ", " + str(minutes) + " min)")
+
+for t in trips_out:
+    print(t)
+
+if ways > 0:
+    print("mean " + ("%.1f" % (total_min / ways)))
+else:
+    print("mean 0.0")
+
+departs = {}
+for dep, arr, a, b in trains:
+    departs[a] = departs.get(a, 0) + 1
+busiest = None
+for s in sorted(departs.keys()):
+    if busiest is None or departs[s] > departs[busiest]:
+        busiest = s
+print("busiest " + busiest + " (" + str(departs[busiest]) + ")")

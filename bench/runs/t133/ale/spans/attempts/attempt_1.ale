@@ -1,0 +1,92 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+def parse_time(s):
+    if len(s) != 5 or s[2] != ":":
+        return -1
+    h = s[0:2]
+    m = s[3:5]
+    if not h.isdigit() or not m.isdigit():
+        return -1
+    hh = int(h)
+    mm = int(m)
+    if hh > 23 or mm > 59:
+        return -1
+    return hh * 60 + mm
+
+
+def fmt(t):
+    return "%02d:%02d" % (t // 60, t % 60)
+
+
+def main():
+    lines = read_lines("bookings.csv")
+    rooms = {}
+    invalid = 0
+    for i in range(1, len(lines)):
+        p = lines[i].split(",")
+        if len(p) != 3:
+            invalid = invalid + 1
+            continue
+        room = p[0].strip()
+        a = parse_time(p[1].strip())
+        b = parse_time(p[2].strip())
+        if room == "" or a < 0 or b < 0 or b <= a:
+            invalid = invalid + 1
+            continue
+        if room not in rooms:
+            rooms[room] = []
+        rooms[room].append((a, b))
+
+    for room in sorted(rooms.keys()):
+        bks = sorted(rooms[room])
+        merged = []
+        for bk in bks:
+            a = bk[0]
+            b = bk[1]
+            if len(merged) > 0 and a <= merged[-1][1]:
+                if b > merged[-1][1]:
+                    merged[-1][1] = b
+            else:
+                merged.append([a, b])
+
+        busy = 0
+        spans = []
+        for m in merged:
+            busy = busy + (m[1] - m[0])
+            spans.append(fmt(m[0]) + "-" + fmt(m[1]))
+
+        best_len = 0
+        best_start = 0
+        best_end = 0
+        cur = 540
+        for m in merged:
+            if m[0] - cur > best_len:
+                best_len = m[0] - cur
+                best_start = cur
+                best_end = m[0]
+            cur = m[1]
+        if 1080 - cur > best_len:
+            best_len = 1080 - cur
+            best_start = cur
+            best_end = 1080
+        if best_len > 0:
+            gap = fmt(best_start) + "-" + fmt(best_end)
+        else:
+            gap = "none"
+
+        print(room + ": " + " ".join(spans) + " busy=" + str(busy) + " gap=" + gap)
+
+    print("invalid=" + str(invalid))
+
+
+main()
