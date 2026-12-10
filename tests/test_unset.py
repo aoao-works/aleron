@@ -53,3 +53,14 @@ def test_append_to_nothing(src):
 ])
 def test_grows_elsewhere(src):
     assert analyze(src, None).diags == []
+
+
+@pytest.mark.parametrize("src", [
+    "ts = []\nfor c in '1+2':\n    if c.isdigit():\n        ts.append(('num', int(c)))\n    else:\n        ts.append(('op', c))\nprint(ts[1][1] == '+')\n",
+    "def f(s):\n    ts = []\n    for c in s:\n        if c == '-' and (not ts or ts[-1][1] in '+-('):\n            ts.append(('neg', 0))\n"
+    "        elif c.isdigit():\n            ts.append(('num', int(c)))\n        else:\n            ts.append(('op', c))\n    return ts\nprint(f('-2'))\n",
+    "C = ('a', 'b')\nprint('a' in C)\n",
+])
+def test_tagged_tuples(src):
+    r = analyze(src, None)
+    assert r.diags == [] and not r.beyond

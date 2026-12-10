@@ -20,6 +20,7 @@ from .diagnostics import Diag, show_line, split_line
 from . import prelude, pylib, torchops
 from .guard import static_path
 from .parser import python_call
+from .lift import walk
 from .scopes import REBOUND
 from .dims import ONE, Dim, product, shape_str
 from .types import (BOOL, DTYPES, FLOAT, FLOAT_DTYPES, INT, NEVER, PRIMS, STR, UNIT, UNKNOWN, ApiT, DictT, DTypeT,
@@ -2575,6 +2576,8 @@ class Checker:
             self.error("E0201", f"`xs` of `push` must be a List, got {xs}", xe, expected="List[T]", got=str(xs),
                        fix="declare it as a list first: var h = []")
             return UNKNOWN
+        if self.py and isinstance(v, TupleT) and isinstance(xe, A.Name) and (mixed := self.mixed(xe.name)):
+            v = TupleT(tuple(UNKNOWN if i in mixed else t for i, t in enumerate(v.items)))
         if xs.elem is UNKNOWN:
             return ListT(v)
         if self.fits(xs.elem, v):
@@ -2586,6 +2589,28 @@ class Checker:
                        fix=conv_fix(xs.elem, v, ve), python=True)
             return xs
         return ListT(merge(xs.elem, v))
+
+    def mixed(self, name: str) -> set:
+        """The places of the tuples that this fn appends to the list `name` (`("num", 3)`, `("op", "+")`) whose values
+        are of several types."""
+        known = self.cur.node.__dict__.setdefault("mixed", {})
+        if name in known:
+            return known[name]
+        kinds, tags, out = {}, set(), set()
+        for n in walk(self.cur.node.body):
+            if isinstance(n, A.Call) and isinstance(n.func, A.Name) and n.func.name == "push" and len(n.args) == 2 \
+                    and isinstance(n.args[0], A.Name) and n.args[0].name == name and isinstance(n.args[1], A.TupleLit):
+                items = n.args[1].items
+                if isinstance(items[0], A.StrLit):
+                    tags.add(items[0].value)
+                for i, x in enumerate(items):
+                    k = {A.StrLit: "str", A.Num: "int", A.FloatLit: "float", A.BoolLit: "bool"}.get(type(x))
+                    kinds.setdefault(i, []).append((k, "") if k else (None, src_of(x)))
+        for i, ks in kinds.items():
+            if len({k for k, _ in ks if k}) > 1 or len(tags) > 1 and i and len(set(ks)) > 1:
+                out.add(i)
+        known[name] = out
+        return out
 
     def bi_extreme2(self, name, call) -> Ty:
         """max(a, b) / min(a, b) of two numbers."""
@@ -3760,10 +3785,11 @@ class Checker:
 
     def check_in(self, e, lt, rt) -> Ty:
         """`x in xs`, `k in d`, `"ab" in s`."""
-        want = rt.elem if isinstance(rt, ListT) else rt.key if isinstance(rt, DictT) else STR if rt == STR else None
+        want = rt.elem if isinstance(rt, ListT) else rt.key if isinstance(rt, DictT) else STR if rt == STR else \
+            rt.items[0] if self.py and isinstance(rt, TupleT) and rt.items else None
         if want is None:
             self.error("E0201", f"`in` needs a List, Dict or Str on its right, got {rt}", e.right, got=str(rt), python=isinstance(rt, StructT))
-        elif not compatible(want, lt):
+        elif not compatible(want, lt) and not (isinstance(rt, TupleT) and any(compatible(t, lt) for t in rt.items)):
             self.error("E0201", f"a {rt} holds {want}, so it can never contain this {lt}", e.left, expected=str(want),
                        got=str(lt), fix=conv_fix(want, lt, e.left))
         return BOOL
