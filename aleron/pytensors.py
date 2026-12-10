@@ -130,7 +130,7 @@ class Torch:
                 raise Wrong("E0202" if "argument" in str(ex) else "E0201", f"`{name}`: {first(ex)}") from None
         except (RuntimeError, ValueError, IndexError, AssertionError) as ex:
             text = first(ex)
-            if exact and text and not any(x in text.lower() for x in ("meta", "device", "generator", "internal", "not implemented",
+            if exact and text and not any(x in text.lower() for x in ("meta", "device", "generator", "internal", "not implemented", "cuda", "complex",
                                                                       "storage", "data-dependent")):
                 raise Wrong("E0303" if "dtype" in text or "scalar type" in text else "E0301", f"`{name}`: {text}") from None
         except Exception:
@@ -267,7 +267,7 @@ class Torch:
             return None
         known = mod == "torch.nn.functional" or getattr(torch, name, None) is obj and "torch" in (mod or "torch") or \
             getattr(nn.functional, name, None) is obj
-        if not known or name in BAD or name.startswith(("set_", "get_", "is_", "use_")):
+        if not known or name in BAD or name.startswith("_") or name.startswith(("set_", "get_", "is_", "use_")):
             if known and name in GIVES:
                 return TO(torch.Tensor)
             return None
