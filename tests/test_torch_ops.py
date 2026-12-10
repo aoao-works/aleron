@@ -99,3 +99,11 @@ def test_optimizers_follow_pytorch(tmp_path):
            "    print(f'{l:.4f}')\n")
     out = run(src, tmp_path)
     assert out[0] == out[1] == out[2] and float(out[0]) > 0
+
+
+def test_batches_of_two_loops_are_apart():
+    """`xb` of the first loop is not the `xb` of the second."""
+    assert codes("for e in range(2):\n    for xb, yb in batches((x, y), size=2, seed=e):\n        l = step(sgd(m, lr=0.1), cross_entropy(m(xb), yb))\n"
+                 "h = m(x)\nhead = Net2(seed=0)\n"
+                 "for xb, yb in batches((h, y), size=1, seed=0):\n    print(head(xb))\n".replace("Net2(seed=0)", "copy(m)")
+                 .replace("print(head(xb))", "print(xb.shape)")) == []

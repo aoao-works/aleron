@@ -118,7 +118,7 @@ class Fn:
                     uses.append((x.line, 10 ** 6 if new else x.col, new))
                 elif isinstance(x, A.LetTuple) and name in x.names:
                     uses.append((x.line, 10 ** 6, True))
-                elif isinstance(x, A.For) and name in (x.names or [x.var]):
+                elif isinstance(x, (A.For, A.ForBatch)) and name in (x.names or [x.var]):
                     uses.append((x.line, 10 ** 6, True))
                 elif isinstance(x, A.ListComp) and name in (x.names or [x.var]):
                     own = True
