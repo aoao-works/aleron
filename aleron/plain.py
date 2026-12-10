@@ -47,10 +47,25 @@ def check(src: str, path: str | None, imports_all=False) -> list | None:
         out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
         return sorted(unsafe + out + types(whole, path, {(d.line, d.code) for d in out}), key=lambda d: (d.line, d.col))
     out = names(tree, table, known) + calls(tree) + attributes(tree) + unset.find(tree)
+    out += lost(tree)
     out += types(whole, path, {(d.line, d.code) for d in out})
     if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         out += pytorch(path)
     return sorted(out, key=lambda d: (d.line, d.col))
+
+
+def lost(tree) -> list:
+    """A function whose value is used, and whose last line works something out that nobody gets: no `return`."""
+    alone = {id(n.value.func) for n in trees.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)}
+    used = {n.id if isinstance(n, ast.Name) else n.attr for n in trees.walk(tree) if isinstance(n, (ast.Name, ast.Attribute)) and id(
+        n) not in alone}
+    out = []
+    for n in trees.walk(tree):
+        if isinstance(n, ast.FunctionDef) and n.name in used and isinstance(s := n.body[-1], ast.Expr) and isinstance(s.value, (
+                ast.Compare, ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.IfExp, ast.JoinedStr, ast.List, ast.Tuple, ast.Dict, ast.Name)):
+            out.append(Diag("E0201", f"`{n.name}` gives nothing back: its last line has no `return`", s.lineno, s.col_offset + 1,
+                            fix="write `return` in front of it"))
+    return out
 
 
 def here(d: Diag, file: str, path: str) -> Diag:

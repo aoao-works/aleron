@@ -239,6 +239,11 @@ def interpolates(src: str) -> bool:
     return False
 
 
+def aleron_only(src: str) -> bool:
+    """Would Python do something else with this program?"""
+    return interpolates(src) or (tree := ast_of(src)) is None or own_returns(tree)
+
+
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:
     """A Python program with something in it that Aleron does not know (`beyond`)."""
     if not beyond or len(diagnostics.FILES) > 1 or interpolates(src):

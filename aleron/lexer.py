@@ -26,6 +26,7 @@ OPS = [
 _LINE_END = re.compile(r"[ \t\r]*((#|//)[^\n]*)?(\n|$)")
 _NUM = re.compile(r"\d+(\.\d+)?([eE][+-]?\d+)?")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TIMES = re.compile(r"\{\d+(,\d*)?\}")
 _FSTR = re.compile(r"""(?<!\w)[fF][rR]?["']""")
 _PYTHON = re.compile(r"^(?:def|class|import|from) ", re.M)
 _BRACES = re.compile(r"^(?:fn|struct|enum|api|extern) |//[^\n]*[a-z] [a-z]+ [a-z]", re.M)
@@ -161,13 +162,18 @@ def lex(src: str, braces: bool | None = None) -> list[Tok]:
         if c in "\"'":
             quote = c
             j, buf, parts = i + 1, [], []      # parts: ("text", s) / ("expr", source, column offset)
-            raw, plain, prefix = "r" in prefix, not braces and "f" not in prefix, ""
+            raw, formatted, prefix = "r" in prefix, "f" in prefix, ""
+            plain = not formatted and (raw or not braces)
             while j < n and src[j] != quote:
                 if src[j] == "\n":
                     fail("unterminated string")
                 if plain and src[j] in "{}":
                     buf.append(src[j])
                     j += 1
+                    continue
+                if src[j] == "{" and not formatted and (times := _TIMES.match(src, j)):      # "\\d{4}": a pattern
+                    buf.append(times[0])
+                    j = times.end()
                     continue
                 if src[j] in "{}" and src[j + 1:j + 2] == src[j]:      # {{ and }} are literal braces
                     buf.append(src[j])

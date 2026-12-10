@@ -925,3 +925,44 @@ def test_more_mistakes(src, want):
 ])
 def test_no_mistakes(src):
     assert not [d for d in plain.check(src, None, imports_all=True) if d.severity == "error"]
+
+
+def test_a_last_line_without_return(tmp_path, capfd, monkeypatch):
+    src = "class A:\n    def __len__(self): return 5\ndef safe(q, c):\n    q != c\nprint(safe(1, 2), len(A()))\n"
+    assert [(d.line, d.code) for d in analyze(src).diags] == [(4, "E0201")]
+    assert [(d.line, d.code) for d in plain.check(src, None, imports_all=True)] == [(4, "E0201")]
+    assert not plain.check(src.replace("print(safe(1, 2), len(A()))", "safe(1, 2)"), None, imports_all=True)
+
+
+@pytest.mark.parametrize("engine", ["py", "js"])
+def test_only_aleron_reads_it_like_this(tmp_path, capfd, monkeypatch, engine):
+    """A program that is Python to look at, and whose loops Aleron's JavaScript has no form of."""
+    monkeypatch.setenv("ALERON_ENGINE", engine)
+    monkeypatch.setenv("ALERON_CACHE", str(tmp_path / "cache"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "q.ale").write_text("""
+def safe(queens, c):
+    row = len(queens)
+    all(q != c and abs(q - c) != row - r for r, q in enumerate(queens))
+
+def solve(n, queens):
+    if len(queens) == n: return 1
+    sum(solve(n, queens + [c]) for c in range(n) if safe(queens, c))
+
+print("solutions={solve(6, [])}")
+""", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "q.ale"], capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert r.stdout == "solutions=4\n", r.stderr
+
+
+@pytest.mark.parametrize("engine", ["py", "js"])
+def test_braces_of_a_pattern(tmp_path, engine):
+    (tmp_path / "q.ale").write_text(r'''import re
+m = re.match(r"^(\d{4})-(\d{2,})$", "2026-10")
+year = int(m.group(1))
+print("year {year}", re.sub("a{2,3}", "b", "aaaab"), r"{year}")
+''', encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "aleron", "run", "q.ale"], capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "PYTHONPATH": str(ROOT), "ALERON_ENGINE": engine, "ALERON_CACHE": str(tmp_path / "c")})
+    assert r.stdout == "year 2026 bab {year}\n", r.stderr

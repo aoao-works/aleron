@@ -119,7 +119,7 @@ def keep(file: str, r) -> None:
 def compile_file(file: str, fp: tuple, r=None):
     """(the compiled program, None) or (None, what the check found)."""
     from . import diagnostics, engine, jsgen
-    from .compiler import analyze, as_python
+    from .compiler import aleron_only, analyze, as_python
     from .codegen import generate
     if r is None:
         r = analyze(read(file), file)
@@ -138,7 +138,7 @@ def compile_file(file: str, fp: tuple, r=None):
             if os.environ.get("ALERON_STRICT"):
                 raise
     c["heavy"] = engine.work(r.prog, r.checker) > engine.HEAVY
-    if c["js"] is None and not c["tensors"] and len(files) == 1 and not r.checker.pyfiles:
+    if c["js"] is None and not c["tensors"] and len(files) == 1 and not r.checker.pyfiles and not aleron_only(read(file)):
         c["js"] = translate(read(file), c)
     c["has_js"] = c["js"] is not None
     c["effects"] = sorted(r.checker.fns["main"].effects)
