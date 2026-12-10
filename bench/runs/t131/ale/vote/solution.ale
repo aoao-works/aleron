@@ -1,0 +1,67 @@
+def main():
+    text = open("ballots.txt").read()
+    lines = text.split("\n")
+    while len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    ballots = []
+    candidates = {}
+    for line in lines:
+        prefs = line.split(">")
+        ballots.append(prefs)
+        for p in prefs:
+            candidates[p] = True
+
+    eliminated = {}
+    rnd = 0
+    while True:
+        rnd += 1
+        active = []
+        for c in candidates.keys():
+            if c not in eliminated:
+                active.append(c)
+        counts = {}
+        for c in active:
+            counts[c] = 0
+        exhausted = 0
+        for prefs in ballots:
+            placed = False
+            for p in prefs:
+                if p not in eliminated:
+                    counts[p] += 1
+                    placed = True
+                    break
+            if not placed:
+                exhausted += 1
+
+        order = sorted(active, key=lambda c: (-counts[c], c))
+        total = 0
+        for c in active:
+            total += counts[c]
+
+        parts = []
+        for c in order:
+            parts.append("%s %d" % (c, counts[c]))
+        print("round %d: %s exhausted %d" % (rnd, ", ".join(parts), exhausted))
+
+        if len(order) == 0:
+            break
+        top = order[0]
+        if counts[top] * 2 > total:
+            print("winner %s in round %d" % (top, rnd))
+            break
+        if len(order) == 1:
+            print("winner %s in round %d" % (top, rnd))
+            break
+
+        low = order[len(order) - 1]
+        low_votes = counts[low]
+        out = None
+        for c in order:
+            if counts[c] == low_votes:
+                if out is None or c > out:
+                    out = c
+        eliminated[out] = True
+
+
+main()

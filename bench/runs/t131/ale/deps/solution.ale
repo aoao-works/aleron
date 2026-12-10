@@ -1,0 +1,59 @@
+def main():
+    text = open("deps.txt").read()
+    lines = text.split("\n")
+
+    deps = {}
+    for line in lines:
+        if line.strip() == "":
+            continue
+        pos = line.find(":")
+        name = line[0:pos].strip()
+        rest = line[pos + 1:]
+        needs = []
+        for w in rest.split(" "):
+            if w != "":
+                needs.append(w)
+        deps[name] = needs
+
+    names = sorted(deps.keys())
+    built = []
+    done = {}
+    progress = True
+    while progress:
+        progress = False
+        for m in names:
+            if m in done:
+                continue
+            ready = True
+            for d in deps[m]:
+                if d not in done:
+                    ready = False
+                    break
+            if ready:
+                done[m] = True
+                built.append(m)
+                progress = True
+                break
+
+    stuck = []
+    for m in names:
+        if m not in done:
+            stuck.append(m)
+
+    depth = {}
+    best = 0
+    for m in built:
+        d_best = 0
+        for d in deps[m]:
+            if depth[d] > d_best:
+                d_best = depth[d]
+        depth[m] = d_best + 1
+        if depth[m] > best:
+            best = depth[m]
+
+    print("order: " + " ".join(built))
+    print("stuck: " + " ".join(stuck))
+    print("depth: %d" % best)
+
+
+main()

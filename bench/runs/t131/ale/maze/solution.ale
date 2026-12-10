@@ -1,0 +1,91 @@
+INF = 1000000000
+DIGITS = "0123456789"
+
+
+def main():
+    text = open("maze.txt").read()
+    lines = text.split("\n")
+    while len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    H = len(lines)
+    W = len(lines[0])
+    N = H * W
+
+    cost = [-1] * N
+    s = -1
+    e = -1
+    walls = []
+    for r in range(H):
+        row = lines[r]
+        count = 0
+        for c in range(W):
+            ch = row[c]
+            i = r * W + c
+            if ch == "#":
+                cost[i] = -1
+                count += 1
+            elif ch == "S":
+                cost[i] = 0
+                s = i
+            elif ch == "E":
+                cost[i] = 0
+                e = i
+            elif ch in DIGITS:
+                cost[i] = int(ch)
+            else:
+                cost[i] = 1
+        walls.append(count)
+
+    dist = [INF] * N
+    done = [False] * N
+    dist[s] = 0
+    while True:
+        best = -1
+        bd = INF
+        for i in range(N):
+            if not done[i] and dist[i] < bd:
+                bd = dist[i]
+                best = i
+        if best == -1:
+            break
+        done[best] = True
+        r = best // W
+        c = best % W
+        nbrs = []
+        if r > 0:
+            nbrs.append(best - W)
+        if r < H - 1:
+            nbrs.append(best + W)
+        if c > 0:
+            nbrs.append(best - 1)
+        if c < W - 1:
+            nbrs.append(best + 1)
+        for j in nbrs:
+            if cost[j] >= 0 and not done[j]:
+                nd = bd + cost[j]
+                if nd < dist[j]:
+                    dist[j] = nd
+
+    reachable = 0
+    for i in range(N):
+        if dist[i] < INF:
+            reachable += 1
+
+    print("size: %dx%d" % (H, W))
+    if e >= 0 and dist[e] < INF:
+        print("cost: %d" % dist[e])
+    else:
+        print("cost: none")
+    print("reachable: %d" % reachable)
+
+    best_row = 0
+    best_walls = -1
+    for r in range(H):
+        if walls[r] > best_walls:
+            best_walls = walls[r]
+            best_row = r
+    print("walls: %d in row %d" % (best_walls, best_row))
+
+
+main()

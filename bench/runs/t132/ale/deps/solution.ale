@@ -1,0 +1,47 @@
+f = open("deps.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+lines = text.split("\n")
+if lines[-1] == "":
+    lines = lines[:-1]
+
+deps = {}
+for line in lines:
+    if ":" not in line:
+        continue
+    left, right = line.split(":", 1)
+    deps[left.strip()] = right.split()
+
+remaining = sorted(deps.keys())
+depth = {}
+order = []
+while True:
+    ready = []
+    for m in remaining:
+        ok = True
+        for d in deps[m]:
+            if d not in depth:
+                ok = False
+                break
+        if ok:
+            ready.append(m)
+    if len(ready) == 0:
+        break
+    pick = ready[0]
+    best = 0
+    for d in deps[pick]:
+        if depth[d] > best:
+            best = depth[d]
+    depth[pick] = best + 1
+    order.append(pick)
+    remaining.remove(pick)
+
+longest = 0
+for m in order:
+    if depth[m] > longest:
+        longest = depth[m]
+
+print("order: " + " ".join(order))
+print("stuck: " + " ".join(remaining))
+print("depth: " + str(longest))

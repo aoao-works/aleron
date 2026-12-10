@@ -1,0 +1,116 @@
+def tokenize(line):
+    toks = []
+    cur = ""
+    for ch in line:
+        if ch.isdigit():
+            cur += ch
+            continue
+        if cur != "":
+            toks.append(cur)
+            cur = ""
+        if ch == " ":
+            continue
+        if ch in "+-*/()":
+            toks.append(ch)
+        else:
+            return None
+    if cur != "":
+        toks.append(cur)
+    return toks
+
+
+# Each parse function returns (ok, value, next_index).
+# value is None when a division by zero happened (syntax is still checked).
+
+def parse_expr(toks, i):
+    ok, v, i = parse_term(toks, i)
+    if not ok:
+        return False, None, i
+    while i < len(toks) and (toks[i] == "+" or toks[i] == "-"):
+        op = toks[i]
+        ok, w, i = parse_term(toks, i + 1)
+        if not ok:
+            return False, None, i
+        if v is None or w is None:
+            v = None
+        elif op == "+":
+            v = v + w
+        else:
+            v = v - w
+    return True, v, i
+
+
+def parse_term(toks, i):
+    ok, v, i = parse_unary(toks, i)
+    if not ok:
+        return False, None, i
+    while i < len(toks) and (toks[i] == "*" or toks[i] == "/"):
+        op = toks[i]
+        ok, w, i = parse_unary(toks, i + 1)
+        if not ok:
+            return False, None, i
+        if v is None or w is None:
+            v = None
+        elif op == "*":
+            v = v * w
+        elif w == 0:
+            v = None
+        else:
+            v = v // w
+    return True, v, i
+
+
+def parse_unary(toks, i):
+    if i < len(toks) and toks[i] == "-":
+        ok, v, i = parse_unary(toks, i + 1)
+        if not ok:
+            return False, None, i
+        if v is not None:
+            v = -v
+        return True, v, i
+    return parse_primary(toks, i)
+
+
+def parse_primary(toks, i):
+    if i >= len(toks):
+        return False, None, i
+    t = toks[i]
+    if t[0].isdigit():
+        return True, int(t), i + 1
+    if t == "(":
+        ok, v, j = parse_expr(toks, i + 1)
+        if not ok:
+            return False, None, j
+        if j < len(toks) and toks[j] == ")":
+            return True, v, j + 1
+        return False, None, j
+    return False, None, i
+
+
+f = open("exprs.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+lines = text.split("\n")
+if lines[-1] == "":
+    lines = lines[:-1]
+
+total = 0
+n = 0
+for line in lines:
+    n += 1
+    toks = tokenize(line)
+    if toks is None or len(toks) == 0:
+        print(str(n) + ": syntax error")
+        continue
+    ok, v, j = parse_expr(toks, 0)
+    if not ok or j != len(toks):
+        print(str(n) + ": syntax error")
+        continue
+    if v is None:
+        print(str(n) + ": division by zero")
+        continue
+    print(str(n) + ": " + str(v))
+    total += v
+
+print("sum " + str(total))

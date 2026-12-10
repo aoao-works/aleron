@@ -1,0 +1,125 @@
+DIGITS = "0123456789"
+
+
+def tokenize(s):
+    toks = []
+    i = 0
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == " ":
+            i += 1
+        elif c in DIGITS:
+            j = i
+            while j < n and s[j] in DIGITS:
+                j += 1
+            toks.append(s[i:j])
+            i = j
+        elif c in "+-*/()":
+            toks.append(c)
+            i += 1
+        else:
+            return None
+    return toks
+
+
+def peek(T, P):
+    if P[0] < len(T):
+        return T[P[0]]
+    return ""
+
+
+def parse_expr(T, P, flags):
+    v = parse_term(T, P, flags)
+    if v is None:
+        return None
+    while peek(T, P) == "+" or peek(T, P) == "-":
+        op = T[P[0]]
+        P[0] += 1
+        w = parse_term(T, P, flags)
+        if w is None:
+            return None
+        if op == "+":
+            v = v + w
+        else:
+            v = v - w
+    return v
+
+
+def parse_term(T, P, flags):
+    v = parse_unary(T, P, flags)
+    if v is None:
+        return None
+    while peek(T, P) == "*" or peek(T, P) == "/":
+        op = T[P[0]]
+        P[0] += 1
+        w = parse_unary(T, P, flags)
+        if w is None:
+            return None
+        if op == "*":
+            v = v * w
+        else:
+            if w == 0:
+                flags[0] = True
+                v = 0
+            else:
+                v = v // w
+    return v
+
+
+def parse_unary(T, P, flags):
+    if peek(T, P) == "-":
+        P[0] += 1
+        w = parse_unary(T, P, flags)
+        if w is None:
+            return None
+        return -w
+    return parse_primary(T, P, flags)
+
+
+def parse_primary(T, P, flags):
+    t = peek(T, P)
+    if t == "(":
+        P[0] += 1
+        v = parse_expr(T, P, flags)
+        if v is None:
+            return None
+        if peek(T, P) != ")":
+            return None
+        P[0] += 1
+        return v
+    if t != "" and t[0] in DIGITS:
+        P[0] += 1
+        return int(t)
+    return None
+
+
+def main():
+    text = open("exprs.txt").read()
+    lines = text.split("\n")
+    if len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    total = 0
+    for idx in range(len(lines)):
+        num = idx + 1
+        line = lines[idx]
+        toks = tokenize(line)
+        if toks is None or len(toks) == 0:
+            print("%d: syntax error" % num)
+            continue
+        P = [0]
+        flags = [False]
+        v = parse_expr(toks, P, flags)
+        if v is None or P[0] != len(toks):
+            print("%d: syntax error" % num)
+        elif flags[0]:
+            print("%d: division by zero" % num)
+        else:
+            print("%d: %d" % (num, v))
+            total += v
+
+    print("sum %d" % total)
+
+
+main()

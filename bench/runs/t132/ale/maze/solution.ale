@@ -1,0 +1,81 @@
+f = open("maze.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+rows = text.split("\n")
+if rows[-1] == "":
+    rows = rows[:-1]
+
+R = len(rows)
+C = len(rows[0])
+print("size: " + str(R) + "x" + str(C))
+
+N = R * C
+INF = 1000000000
+wall = [False] * N
+cost = [0] * N
+start = 0
+end = 0
+for r in range(R):
+    for c in range(C):
+        i = r * C + c
+        ch = rows[r][c]
+        if ch == "#":
+            wall[i] = True
+        elif ch == "S":
+            start = i
+        elif ch == "E":
+            end = i
+            cost[i] = 0
+        elif ch.isdigit():
+            cost[i] = int(ch)
+        else:
+            cost[i] = 1
+
+dist = [INF] * N
+done = [False] * N
+dist[start] = 0
+moves = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+while True:
+    best = -1
+    bd = INF
+    for i in range(N):
+        if not done[i] and dist[i] < bd:
+            bd = dist[i]
+            best = i
+    if best < 0:
+        break
+    done[best] = True
+    r = best // C
+    c = best % C
+    for dr, dc in moves:
+        nr = r + dr
+        nc = c + dc
+        if nr < 0 or nr >= R or nc < 0 or nc >= C:
+            continue
+        j = nr * C + nc
+        if wall[j]:
+            continue
+        nd = bd + cost[j]
+        if nd < dist[j]:
+            dist[j] = nd
+
+if dist[end] < INF:
+    print("cost: " + str(dist[end]))
+else:
+    print("cost: none")
+
+reachable = 0
+for i in range(N):
+    if dist[i] < INF:
+        reachable += 1
+print("reachable: " + str(reachable))
+
+best_row = 0
+best_walls = -1
+for r in range(R):
+    w = rows[r].count("#")
+    if w > best_walls:
+        best_walls = w
+        best_row = r
+print("walls: " + str(best_walls) + " in row " + str(best_row))

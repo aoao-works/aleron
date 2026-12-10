@@ -1,0 +1,75 @@
+def time_ok(t):
+    if len(t) != 5 or t[2] != ":":
+        return False
+    h = t[0:2]
+    m = t[3:5]
+    if not (h.isdigit() and m.isdigit()):
+        return False
+    return int(h) <= 23 and int(m) <= 59
+
+
+f = open("app.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+raw = text.split("\n")
+if raw[-1] == "":
+    raw = raw[:-1]
+
+levels = ["ERROR", "INFO", "WARN"]
+good = 0
+bad = 0
+level_count = {}
+for lv in levels:
+    level_count[lv] = 0
+svc_sum = {}
+svc_n = {}
+svc_max = {}
+err_hour = {}
+for h in range(24):
+    err_hour[h] = 0
+
+for line in raw:
+    p = line.split(" ")
+    ok = False
+    if len(p) == 4 and time_ok(p[0]) and p[1] in levels and p[2] != "" and p[3].isdigit():
+        ok = True
+    if not ok:
+        bad += 1
+        continue
+    good += 1
+    lv = p[1]
+    svc = p[2]
+    ms = int(p[3])
+    level_count[lv] += 1
+    if svc in svc_sum:
+        svc_sum[svc] += ms
+        svc_n[svc] += 1
+        if ms > svc_max[svc]:
+            svc_max[svc] = ms
+    else:
+        svc_sum[svc] = ms
+        svc_n[svc] = 1
+        svc_max[svc] = ms
+    if lv == "ERROR":
+        err_hour[int(p[0][0:2])] += 1
+
+print("lines=" + str(good) + " bad=" + str(bad))
+for lv in levels:
+    print(lv + " " + str(level_count[lv]))
+
+names = sorted(svc_sum.keys())
+avg = {}
+for s in names:
+    avg[s] = svc_sum[s] / svc_n[s]
+order = sorted(names, key=lambda s: -avg[s])
+for s in order:
+    print(s + " avg=" + ("%.1f" % avg[s]) + " max=" + str(svc_max[s]))
+
+best_h = 0
+best_c = -1
+for h in range(24):
+    if err_hour[h] > best_c:
+        best_c = err_hour[h]
+        best_h = h
+print("worst_hour=" + ("%02d" % best_h) + " errors=" + str(best_c))

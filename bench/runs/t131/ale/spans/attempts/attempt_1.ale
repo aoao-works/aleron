@@ -1,0 +1,100 @@
+DIGITS = "0123456789"
+DAY_START = 540
+DAY_END = 1080
+
+
+def is_digits(s):
+    if len(s) == 0:
+        return False
+    for c in s:
+        if c not in DIGITS:
+            return False
+    return True
+
+
+def parse_time(t):
+    if len(t) != 5:
+        return -1
+    if t[2] != ":":
+        return -1
+    h = t[0:2]
+    m = t[3:5]
+    if not is_digits(h) or not is_digits(m):
+        return -1
+    hh = int(h)
+    mm = int(m)
+    if hh > 23 or mm > 59:
+        return -1
+    return hh * 60 + mm
+
+
+def hhmm(m):
+    return "%02d:%02d" % (m // 60, m % 60)
+
+
+def main():
+    text = open("bookings.csv").read()
+    lines = text.split("\n")
+    while len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    invalid = 0
+    rooms = {}
+    for i in range(1, len(lines)):
+        parts = lines[i].split(",")
+        if len(parts) != 3:
+            invalid += 1
+            continue
+        s = parse_time(parts[1])
+        e = parse_time(parts[2])
+        if s < 0 or e < 0 or e <= s:
+            invalid += 1
+            continue
+        room = parts[0]
+        if room in rooms:
+            rooms[room].append((s, e))
+        else:
+            rooms[room] = [(s, e)]
+
+    for room in sorted(rooms.keys()):
+        items = sorted(rooms[room])
+        merged = []
+        for (s, e) in items:
+            if len(merged) > 0 and s <= merged[len(merged) - 1][1]:
+                last = merged[len(merged) - 1]
+                if e > last[1]:
+                    merged[len(merged) - 1] = (last[0], e)
+            else:
+                merged.append((s, e))
+
+        busy = 0
+        spans = []
+        for (s, e) in merged:
+            busy += e - s
+            spans.append(hhmm(s) + "-" + hhmm(e))
+
+        best_len = 0
+        best_gap = None
+        prev = DAY_START
+        for (s, e) in merged:
+            g = s - prev
+            if g > best_len:
+                best_len = g
+                best_gap = (prev, s)
+            prev = e
+        g = DAY_END - prev
+        if g > best_len:
+            best_len = g
+            best_gap = (prev, DAY_END)
+
+        if best_gap is None:
+            gap_text = "none"
+        else:
+            gap_text = hhmm(best_gap[0]) + "-" + hhmm(best_gap[1])
+
+        print("%s: %s busy=%d gap=%s" % (room, " ".join(spans), busy, gap_text))
+
+    print("invalid=%d" % invalid)
+
+
+main()

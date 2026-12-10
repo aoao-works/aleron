@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks; Aleron: `Aleron, which is Python 3 (standard library) that needs no imports: write plain Python and save it as .ale` (no guide)",
+ "note": "Two Python and two Aleron sessions at the same time",
+ "sessions": {
+  "py/general": {
+   "tasks": "logs ledger deps maze spans grades stock vote calc life",
+   "tokens": 98238,
+   "first_submissions_passed": 8
+  },
+  "ale/general": {
+   "tasks": "logs ledger deps maze spans grades stock vote calc life",
+   "tokens": 89501,
+   "first_submissions_passed": 10
+  }
+ }
+}

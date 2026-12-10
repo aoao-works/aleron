@@ -1,0 +1,54 @@
+f = open("ballots.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+lines = text.split("\n")
+if lines[-1] == "":
+    lines = lines[:-1]
+
+ballots = []
+cands = {}
+for line in lines:
+    prefs = [x for x in line.split(">") if x != ""]
+    ballots.append(prefs)
+    for nm in prefs:
+        cands[nm] = True
+
+elim = {}
+k = 0
+while True:
+    k += 1
+    alive = [c for c in sorted(cands.keys()) if c not in elim]
+    if len(alive) == 0:
+        break
+    counts = {}
+    for c in alive:
+        counts[c] = 0
+    exhausted = 0
+    for prefs in ballots:
+        chosen = None
+        for nm in prefs:
+            if nm not in elim:
+                chosen = nm
+                break
+        if chosen is None:
+            exhausted += 1
+        else:
+            counts[chosen] += 1
+    order = sorted(alive, key=lambda c: -counts[c])
+    parts = []
+    for c in order:
+        parts.append(c + " " + str(counts[c]))
+    total = 0
+    for c in alive:
+        total += counts[c]
+    print("round " + str(k) + ": " + ", ".join(parts) + " exhausted " + str(exhausted))
+    top = order[0]
+    if counts[top] * 2 > total:
+        print("winner " + top + " in round " + str(k))
+        break
+    loser = None
+    for c in alive:
+        if loser is None or counts[c] < counts[loser] or (counts[c] == counts[loser] and c > loser):
+            loser = c
+    elim[loser] = True

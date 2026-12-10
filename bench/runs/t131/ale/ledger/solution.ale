@@ -1,0 +1,90 @@
+DIGITS = "0123456789"
+ARITY = {"deposit": 3, "withdraw": 3, "transfer": 4, "close": 2}
+
+
+def is_whole(s):
+    if len(s) == 0:
+        return False
+    for c in s:
+        if c not in DIGITS:
+            return False
+    return True
+
+
+def main():
+    try:
+        text = open("commands.txt").read()
+    except Exception:
+        print("error: cannot read commands.txt")
+        return
+
+    lines = text.split("\n")
+    if len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    bal = {}
+    failed = 0
+    n = 0
+    for line in lines:
+        n += 1
+        words = line.split(" ")
+        cmd = words[0]
+        err = None
+        name = ""
+        src = ""
+        dst = ""
+        amt_text = ""
+        if cmd not in ARITY:
+            err = "unknown command " + cmd
+        elif len(words) != ARITY[cmd]:
+            err = "bad command " + line
+        elif cmd == "close":
+            name = words[1]
+            if name not in bal:
+                err = "no account " + name
+            elif bal[name] != 0:
+                err = name + " is not empty"
+            else:
+                bal.pop(name)
+        else:
+            if cmd == "transfer":
+                src = words[1]
+                dst = words[2]
+                amt_text = words[3]
+            else:
+                name = words[1]
+                amt_text = words[2]
+            if not is_whole(amt_text) or int(amt_text) <= 0:
+                err = "bad amount " + amt_text
+            else:
+                amt = int(amt_text)
+                if cmd == "deposit":
+                    bal[name] = bal.get(name, 0) + amt
+                elif cmd == "withdraw":
+                    if name not in bal:
+                        err = "no account " + name
+                    elif amt > bal[name]:
+                        err = name + " has only " + str(bal[name])
+                    else:
+                        bal[name] = bal[name] - amt
+                else:
+                    if src not in bal:
+                        err = "no account " + src
+                    elif amt > bal[src]:
+                        err = src + " has only " + str(bal[src])
+                    else:
+                        bal[src] = bal[src] - amt
+                        bal[dst] = bal.get(dst, 0) + amt
+
+        if err is not None:
+            failed += 1
+            print("line %d: %s" % (n, err))
+
+    total = 0
+    for name in sorted(bal.keys()):
+        print("%s %d" % (name, bal[name]))
+        total += bal[name]
+    print("total %d failed %d" % (total, failed))
+
+
+main()
