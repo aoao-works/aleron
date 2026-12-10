@@ -9,6 +9,8 @@ import re
 import string
 import sys
 
+from . import trees
+
 MODULES = {"math", "random", "sys", "time", "collections", "heapq", "itertools", "functools", "copy", "bisect", "operator", "string", "dataclasses",
            "typing", "abc", "enum", "re", "__future__"}
 EXCEPTIONS = set("""BaseException Exception ArithmeticError LookupError ValueError TypeError RuntimeError OSError AssertionError AttributeError NameError
@@ -33,7 +35,7 @@ def known(name) -> bool:
 def constant_texts(tree) -> dict:
     """The names at the top of the program that only ever hold one text, and that text."""
     count: dict = {}
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
             count[n.id] = count.get(n.id, 0) + 1
         for k in (n.names if isinstance(n, ast.Global) else [n.name] if isinstance(n, (ast.FunctionDef, ast.ClassDef)) else [n.arg] if isinstance(n, ast.arg) else ()):
@@ -558,7 +560,7 @@ class Library:
         self.key_ok(st.key)
         code = f"new {self.mapcls(st)}()"
         for p in pairs:
-            code = f"dupdate({code}, {p})"
+            code = f"dzips({code}, {p[5:]}" if p.startswith("zips(") else f"dupdate({code}, {p})"
         return code, {st}
 
     def pairs(self, st, ty) -> None:

@@ -614,6 +614,11 @@ class PSet extends Set {
   delete(k) { return super.delete(atom(k)); }
 }
 // a value that should be of this kind
+function istr(x) {                    // a longer one is a ValueError in Python
+  if (typeof x === "number") return String(x);
+  const s = String(x);
+  return s.length > 4300 ? deopt("a very long int as text") : s;
+}
 const isN = (x) => typeof x === "number" || typeof x === "bigint";
 const addI = (a, b) => (isN(a) && isN(b) ? add(a, b) : dadd(a, b)), subI = (a, b) => (isN(a) && isN(b) ? sub(a, b) : dsub(a, b)),
   mulI = (a, b) => (isN(a) && isN(b) ? mul(a, b) : dmul(a, b)), fdivI = (a, b) => (isN(a) && isN(b) ? fdiv(a, b) : dfdiv(a, b)),
@@ -676,6 +681,12 @@ function toEnd(d, k, last) {
   for (const [a, b] of r) d.set(a, b);
 }
 function dupdate(d, x) { if (x instanceof Map) for (const [k, v] of x) d.set(k, v); else for (const p of it(x)) { const [k, v] = unpackN(p, 2); d.set(k, v); } return d; }
+function dzips(d, a, b, ...more) {     // dict(zip(a, b))
+  if (more.length || !(Array.isArray(a) || typeof a === "string") || !(Array.isArray(b) || typeof b === "string")) return dupdate(d, zips(a, b, ...more));
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) d.set(a[i], b[i]);
+  return d;
+}
 function dcopy(d) { const o = new (like(d))(); for (const [k, v] of d) o.set(k, v); if (d.df) o.df = d.df; if (d.cnt) o.cnt = true; if (d.od) o.od = true; return o; }
 const items = (d) => Array.from(d, (p) => [p[0], p[1]]);
 const changed = () => deopt("a dict or set that changes while it is read");
@@ -1087,7 +1098,7 @@ function repr(v, d) {
   }
   if (typeof v === "boolean") return v ? "True" : "False";
   if (v === null) return "None";
-  if (typeof v === "bigint") return String(v);
+  if (typeof v === "bigint") return istr(v);
   if (Array.isArray(v)) {
     if (d.T && !d.L) {
       if (Array.isArray(d.T) && d.T.length !== v.length) deopt("a tuple as text");
@@ -1197,7 +1208,7 @@ function percent(f, a, d) {           // "%d" % a
     if (fl.includes(" ")) deopt("%");
     let s;
     if (k === "s" || k === "r") { s = k === "s" ? str(x, dx) : repr(x, dx); if (pl !== undefined) s = s.slice(0, n); }
-    else if (typeof x !== "number") { if (typeof x !== "bigint" || !"di".includes(k)) deopt("%"); s = String(x); }
+    else if (typeof x !== "number") { if (typeof x !== "bigint" || !"di".includes(k)) deopt("%"); s = istr(x); }
     else if (k === "d" || k === "i") s = String(toIntp(x));
     else if (k === "f") s = fixed(x, n);
     else if (k === "e") s = scie(x, n);

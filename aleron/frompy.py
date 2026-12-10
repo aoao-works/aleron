@@ -22,6 +22,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from . import trees
 from .builtins import BUILTINS
 from .lexer import KEYWORDS
 
@@ -224,7 +225,7 @@ class Translator:
             if csv_to_loadtxt(tree):     # the copies' reader loops, now without `if has_label:`
                 self.notes.append("csv.reader rows of numbers are read as one numeric matrix (np.loadtxt)")
         self.tree = tree
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             for c in ast.iter_child_nodes(n):
                 self.parents[id(c)] = n
         body = []
@@ -238,7 +239,7 @@ class Translator:
             if isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and lib_name(st.value.func) in SKIP_CALLS:
                 continue    # torch.manual_seed(0)
             if isinstance(st, ast.Assign) and "__file__" in ast.dump(st.value):
-                self.path_bases |= {n.id for n in ast.walk(st.targets[0]) if isinstance(n, ast.Name)}
+                self.path_bases |= {n.id for n in trees.walk(st.targets[0]) if isinstance(n, ast.Name)}
                 continue    # HERE = os.path.dirname(__file__): files are read from the working directory
             body.append(st)
         classes = [st for st in body if isinstance(st, ast.ClassDef)]
@@ -308,7 +309,7 @@ class Translator:
         scope = fn or self.tree
         loop = self.enclosing(target, (ast.For, ast.While))
         if loop is not None and any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-                                    for n in ast.walk(loop)):
+                                    for n in trees.walk(loop)):
             return True
         own = self.enclosing(target, ast.stmt) or target
         here = (own.end_lineno, own.end_col_offset)     # after this unpacking statement
@@ -321,14 +322,14 @@ class Translator:
                 m = self.parents.get(id(m))
             return out
         mine = blocks(target)
-        same = [n for n in ast.walk(scope) if isinstance(n, ast.Name) and n.id == name
+        same = [n for n in trees.walk(scope) if isinstance(n, ast.Name) and n.id == name
                 and self.enclosing(n, (ast.FunctionDef, ast.Lambda)) is fn]
         def local_to(g) -> bool:       # g binds `name` itself (a parameter or an assignment): not our value
             if g is None:
                 return False
-            return name in {a.arg for a in ast.walk(g) if isinstance(a, ast.arg)} or any(
-                isinstance(m, ast.Name) and m.id == name and isinstance(m.ctx, ast.Store) for m in ast.walk(g))
-        for n in ast.walk(self.tree):
+            return name in {a.arg for a in trees.walk(g) if isinstance(a, ast.arg)} or any(
+                isinstance(m, ast.Name) and m.id == name and isinstance(m.ctx, ast.Store) for m in trees.walk(g))
+        for n in trees.walk(self.tree):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
                 g = self.enclosing(n, (ast.FunctionDef, ast.Lambda))
                 if g is not fn and not local_to(g):
@@ -352,7 +353,7 @@ class Translator:
     def creators(self, c: ast.ClassDef) -> list:
         """The classes whose __init__ creates `c` (their sizes decide c's)."""
         out = []
-        for n in ast.walk(self.tree):
+        for n in trees.walk(self.tree):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == c.name:
                 k = self.enclosing(n, ast.ClassDef)
                 out.append(k)
@@ -363,7 +364,7 @@ class Translator:
         for s in rest:
             if s is st:
                 continue
-            for n in ast.walk(s):
+            for n in trees.walk(s):
                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
                     names.add(n.id)
         return names
@@ -449,7 +450,7 @@ class Translator:
                     or last in ("Generator", "default_rng", "RandomState"))
         made: dict = {}
         sites: dict = {}
-        for a in ast.walk(self.tree):
+        for a in trees.walk(self.tree):
             if isinstance(a, ast.Assign) and len(a.targets) == 1 and isinstance(a.targets[0], ast.Name) and maker(a.value):
                 made.setdefault(a.targets[0].id, []).append(a.value)
             if isinstance(a, ast.Call) and isinstance(a.func, ast.Name) and a.func.id in self.fns:
@@ -478,7 +479,7 @@ class Translator:
         """Script variables a function reads become extra parameters, passed at every call (Python reads them at call time)."""
         stores, alias = set(), {}
         for st in script:
-            for n in ast.walk(st):
+            for n in trees.walk(st):
                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
                     stores.add(n.id)
             if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name):
@@ -489,16 +490,16 @@ class Translator:
         own, calls = {}, {}
         for d in defs:
             params = {a.arg for a in d.args.args}
-            local = {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            local = {n.id for n in trees.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
             seen = []
-            for n in ast.walk(d):
+            for n in trees.walk(d):
                 if (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in stores
                         and n.id not in params and n.id not in local and n.id not in self.consts
                         and n.id not in self.const_lists and n.id not in seen):
                     seen.append(n.id)
             self.fn_aliases[d.name] = [alias[n] for n in seen if n in alias]
             own[d.name] = ([n for n in seen if n not in alias], params | local)
-            calls[d.name] = [n.func.id for n in ast.walk(d) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            calls[d.name] = [n.func.id for n in trees.walk(d) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                              and n.func.id in self.fns and n.func.id != d.name]
         free = {k: list(v[0]) for k, v in own.items()}
         changed = True
@@ -518,7 +519,7 @@ class Translator:
         for d in defs:
             calls = set()
             direct = False
-            for n in ast.walk(d):
+            for n in trees.walk(d):
                 if isinstance(n, ast.Call):
                     if lib_name(n.func) in ("loadtxt", "genfromtxt") or dotted(n.func) == "open":
                         direct = True
@@ -548,7 +549,7 @@ class Translator:
             v = self.const_value(dv)
             if v is not None:
                 env[p.arg] = v
-        sites = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == c.name]
+        sites = [n for n in trees.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == c.name]
         seen = set()
         for s in sites:
             vals = dict(env)
@@ -725,7 +726,7 @@ class Translator:
 
     def gen_model(self, m: ModelInfo) -> None:
         # functional pooling in the methods (F.max_pool2d(x, 2)) becomes a MaxPool2d field
-        for n in ast.walk(m.node):
+        for n in trees.walk(m.node):
             if isinstance(n, ast.Call) and lib_name(n.func) == "max_pool2d" and len(n.args) >= 2:
                 k = self.const_value(n.args[1], m.env)
                 if k is not None and f"pool{int(k)}_" not in [f[0] for f in m.fields]:
@@ -733,10 +734,10 @@ class Translator:
         self.emit(0, f"model {m.name} {{", m.node.lineno)
         for fname, decl, line in m.fields:
             self.emit(1, f"{fname}: {decl}", line)
-        outside = {n.func.attr for n in ast.walk(self.tree) if isinstance(n, ast.Call)
+        outside = {n.func.attr for n in trees.walk(self.tree) if isinstance(n, ast.Call)
                    and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Attribute)
                    and not (isinstance(n.func.value.value, ast.Name) and n.func.value.value.id == "self")}
-        outside |= {n.attr for n in ast.walk(self.tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        outside |= {n.attr for n in trees.walk(self.tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                     and isinstance(n.func.value, ast.Name) and n.func.value.id != "self" for n in [n.func]}
         methods = {f.name for f in m.node.body if isinstance(f, ast.FunctionDef)}
         for a, items in m.seqs.items():
@@ -774,7 +775,7 @@ class Translator:
                 self.assign(ctx, st.targets[0], st.value, ind + 1, st.lineno)
         name = f.name if model else self.fns.get(f.name, f.name)
         self.emit(ind, f"fn {name}({', '.join(params)}) {{", f.lineno)
-        ctx.loads = {n.id for n in ast.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        ctx.loads = {n.id for n in trees.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
         ctx.body = f.body
         find_vars(ctx, f.body, set(a.arg for a in f.args.args) | set(self.free.get(f.name, []) if model is None else []))
         start = len(self.out)
@@ -785,13 +786,13 @@ class Translator:
     def gen_main(self, script) -> None:
         ctx = Ctx(self, None, False)
         self.emit(0, "fn main() {", script[0].lineno)
-        ctx.loads = {n.id for st in script for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        ctx.loads = {n.id for st in script for n in trees.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
         ctx.body = script
         for d in self.tree.body:      # script names a function reads (its own locals and parameters aside)
             if isinstance(d, ast.FunctionDef):
-                own = {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+                own = {n.id for n in trees.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
                 own |= {a.arg for a in d.args.args}
-                ctx.loads |= {n.id for n in ast.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+                ctx.loads |= {n.id for n in trees.walk(d) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
                               and n.id not in own}
         find_vars(ctx, script, set())
         start = len(self.out)
@@ -913,7 +914,7 @@ class Translator:
             raise Unsupported(st, "continue", "put the rest of the loop body in an `if`")
         if isinstance(st, ast.Try):
             reads = any(isinstance(n, ast.Call) and (lib_name(n.func) in ("loadtxt", "genfromtxt") or dotted(n.func) == "open")
-                        for n in ast.walk(st))
+                        for n in trees.walk(st))
             stops = all(h.body and self.stops(h.body[-1]) for h in st.handlers)
             if reads and stops and not st.finalbody and not st.orelse:
                 self.notes.append(f"line {line}: try/except around a file read: Aleron stops with "
@@ -1382,7 +1383,7 @@ class Translator:
                 ctx.grids[name] = [self.ex(ctx, d) for d in sizes]
         if isinstance(v, ast.Compare) and len(v.ops) == 1:
             ctx.masks.add(name)
-        if any(isinstance(c, ast.Call) and lib_name(c.func) == "arange" for c in ast.walk(v)):
+        if any(isinstance(c, ast.Call) and lib_name(c.func) == "arange" for c in trees.walk(v)):
             ctx.arrays.add(name)
         parts = self.seq_part(ctx, v)
         if parts is not None and len(parts) == 1:     # lin1 = autoencoder[0]
@@ -1403,9 +1404,9 @@ class Translator:
         if isinstance(v, ast.List) and not v.elts and any(
                 isinstance(w, ast.With) and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                                                 and c.func.attr == "append" and isinstance(c.func.value, ast.Name)
-                                                and c.func.value.id == name for c in ast.walk(w))
-                and any(isinstance(c, ast.Call) and dotted(c.func) == "open" for c in ast.walk(w))
-                for b in ctx.body for w in ast.walk(b)):
+                                                and c.func.value.id == name for c in trees.walk(w))
+                and any(isinstance(c, ast.Call) and dotted(c.func) == "open" for c in trees.walk(w))
+                for b in ctx.body for w in trees.walk(b)):
             ctx.pending.add(name)          # filled by a csv loop below (csv_with)
             return
         if isinstance(v, ast.List) and not v.elts and self.running_list(ctx, name):
@@ -1428,7 +1429,7 @@ class Translator:
             self.emit(ind, f"var {k}: Tensor[f32, ?] = zeros([0])", line)
             return
         if self.const_list(v) and sum(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == name
-                                      for b in ctx.body for n in ast.walk(b)) == 1:
+                                      for b in ctx.body for n in trees.walk(b)) == 1:
             ctx.aliases[name] = ("list", v)      # lrs = [0.03, 0.003] ... for lr in lrs
             return
         if isinstance(v, ast.List) and not v.elts and self.value_list(ctx, name):
@@ -1478,7 +1479,7 @@ class Translator:
             return (isinstance(v, ast.Call) and (dotted(v.func) or "").split(".")[-1] == "deepcopy"
                     or isinstance(v, ast.DictComp) and "state_dict" in ast.dump(v))
         later = []
-        for a in ast.walk(self.tree):
+        for a in trees.walk(self.tree):
             if not (isinstance(a, ast.Assign) and a.lineno > line and len(a.targets) == 1):
                 continue
             t, v = a.targets[0], a.value
@@ -1500,7 +1501,7 @@ class Translator:
             # best_m = None ... m = nn.Sequential(...) in the loop ... best_m = copy.deepcopy(m): a model built
             # the same way (its weights are replaced before any read)
             src = v.args[0] if isinstance(v, ast.Call) and len(v.args) == 1 and isinstance(v.args[0], ast.Name) else None
-            made = [a.value for a in ast.walk(self.tree) if src is not None and isinstance(a, ast.Assign)
+            made = [a.value for a in trees.walk(self.tree) if src is not None and isinstance(a, ast.Assign)
                     and len(a.targets) == 1 and isinstance(a.targets[0], ast.Name) and a.targets[0].id == src.id
                     and isinstance(a.value, ast.Call)]
             if len(made) == 1:
@@ -1524,7 +1525,7 @@ class Translator:
         """`name = None` whose every later assignment is a number of one kind -> 0 / 0.0 (None if unsure)."""
         loopvar = {}
         items = []          # (loop variable, list it walks)
-        for f in ast.walk(self.tree):
+        for f in trees.walk(self.tree):
             if isinstance(f, ast.For) and isinstance(f.target, ast.Tuple) and len(f.target.elts) == 2 \
                     and isinstance(f.iter, ast.Call) and isinstance(f.iter.func, ast.Name) and f.iter.func.id == "enumerate" \
                     and isinstance(f.target.elts[0], ast.Name):
@@ -1554,7 +1555,7 @@ class Translator:
                     return loopvar[v.id]
                 if v.id in seen:
                     return None
-                ks = {kind(a.value, seen + (v.id,)) for a in ast.walk(self.tree) if isinstance(a, ast.Assign)
+                ks = {kind(a.value, seen + (v.id,)) for a in trees.walk(self.tree) if isinstance(a, ast.Assign)
                       and len(a.targets) == 1 and isinstance(a.targets[0], ast.Name) and a.targets[0].id == v.id}
                 return ks.pop() if len(ks) == 1 else None      # acc = (...).mean().item(): a Float
             if isinstance(v, ast.BinOp) and isinstance(v.op, ast.Div):
@@ -1575,13 +1576,13 @@ class Translator:
                 return self.returns(v.func.id)          # best_test = accuracy(...) with `return x.item()`
             return None
         for var, lst in items:          # the kind of every item appended to that list (by name, in any function)
-            ks = {kind(c.args[0]) for c in ast.walk(self.tree) if isinstance(c, ast.Call) and len(c.args) == 1
+            ks = {kind(c.args[0]) for c in trees.walk(self.tree) if isinstance(c, ast.Call) and len(c.args) == 1
                   and isinstance(c.func, ast.Attribute) and c.func.attr == "append"
                   and isinstance(c.func.value, ast.Name) and c.func.value.id == lst}
             if len(ks) == 1 and None not in ks:
                 loopvar[var] = ks.pop()
         kinds = set()
-        for a in ast.walk(self.tree):
+        for a in trees.walk(self.tree):
             if isinstance(a, ast.Assign) and a.lineno > line and any(
                     isinstance(t, ast.Name) and t.id == name for t in a.targets):
                 kinds.add(kind(a.value))
@@ -1603,7 +1604,7 @@ class Translator:
         """`xs` is only ever `xs = []`, `xs.append(v)` and read with sum(xs) / len(xs) / np.mean(xs)."""
         ok_parents = set()
         tree = ast.Module(body=list(ctx.body), type_ignores=[])
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets):
                 if not (isinstance(n.value, ast.List) and not n.value.elts):
                     return False
@@ -1617,7 +1618,7 @@ class Translator:
                 if f not in ("sum", "len", "mean", "fmean"):
                     return False
                 ok_parents.add(id(n.args[0]))
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and id(n) not in ok_parents:
                 return False
         return True
@@ -1629,7 +1630,7 @@ class Translator:
         a 1-D tensor that grows (var xs: Tensor[f32, ?])."""
         tree = ast.Module(body=list(ctx.body), type_ignores=[])
         appended = False
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets):
                 if not (isinstance(n.value, ast.List) and not n.value.elts):
                     return False
@@ -1657,7 +1658,7 @@ class Translator:
                 return False
         # never appended to (a specialized function that skips the evaluation) but returned: an empty history
         returned = any(isinstance(n, ast.Return) and n.value is not None and any(
-            isinstance(x, ast.Name) and x.id == name for x in ast.walk(n.value)) for n in ast.walk(tree))
+            isinstance(x, ast.Name) and x.id == name for x in trees.walk(n.value)) for n in trees.walk(tree))
         return appended or returned
 
     def value_list(self, ctx: Ctx, name: str) -> bool:
@@ -1665,11 +1666,11 @@ class Translator:
         `for i, v in enumerate(xs)` or returned: a Aleron List (var xs = []; xs = push(xs, v))."""
         tree = ast.Module(body=list(ctx.body), type_ignores=[])
         parent = {}
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             for c in ast.iter_child_nodes(n):
                 parent[id(c)] = n
         appended = False
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             if not (isinstance(n, ast.Name) and n.id == name):
                 continue
             p = parent.get(id(n))
@@ -1703,12 +1704,12 @@ class Translator:
 
     def hist_length(self, ctx: Ctx, name: str):
         """`for epoch in range(N): ... name.append(v)` (one append, straight in the loop body, the only one): N."""
-        appends = [n for b in ctx.body for n in ast.walk(b) if isinstance(n, ast.Call)
+        appends = [n for b in ctx.body for n in trees.walk(b) if isinstance(n, ast.Call)
                    and isinstance(n.func, ast.Attribute) and n.func.attr == "append"
                    and isinstance(n.func.value, ast.Name) and n.func.value.id == name]
         if len(appends) != 1:
             return None
-        for f in (n for b in ctx.body for n in ast.walk(b) if isinstance(n, ast.For)):
+        for f in (n for b in ctx.body for n in trees.walk(b) if isinstance(n, ast.For)):
             def flat(stmts):        # the loop body, through `with torch.no_grad():` blocks
                 for st in stmts:
                     yield st
@@ -1718,7 +1719,7 @@ class Translator:
             it = f.iter
             if direct and isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range" \
                     and len(it.args) == 1 and not any(isinstance(n, (ast.Break, ast.Continue, ast.Return))
-                                                       for n in ast.walk(f)):
+                                                       for n in trees.walk(f)):
                 return it.args[0]
         return None
 
@@ -1757,7 +1758,7 @@ class Translator:
     def becomes_float(self, ctx: Ctx, name: str) -> bool:
         """Some later assignment to `name` gives a float (a float literal, .item(), /, float(...))."""
         def floaty(v) -> bool:
-            for n in ast.walk(v):
+            for n in trees.walk(v):
                 if isinstance(n, ast.Constant) and isinstance(n.value, float):
                     return True
                 if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div):
@@ -1767,7 +1768,7 @@ class Translator:
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "float":
                     return True
             return False
-        for st in ast.walk(ast.Module(body=list(ctx.body), type_ignores=[])):
+        for st in trees.walk(ast.Module(body=list(ctx.body), type_ignores=[])):
             if isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Name) and st.target.id == name and floaty(st.value):
                 return True
             if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in st.targets) and floaty(st.value):
@@ -1785,7 +1786,7 @@ class Translator:
             out = set()
             for x in stmts:
                 for t in (x.targets if isinstance(x, ast.Assign) else []):
-                    for n in ast.walk(t):
+                    for n in trees.walk(t):
                         if isinstance(n, ast.Name):
                             out.add(n.id)
             return out
@@ -1798,7 +1799,7 @@ class Translator:
                 return set()
             return b if a is None else a if b is None else a & b
         end = getattr(st, "end_lineno", st.lineno)
-        later = {n.id for b in ctx.body for n in ast.walk(b)
+        later = {n.id for b in ctx.body for n in trees.walk(b)
                  if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.lineno > end}
         return sorted(n for n in both(st) if n not in ctx.names and n in later and n not in ctx.aliases
                       and n not in ctx.runlists and n not in ctx.histlists)
@@ -1900,7 +1901,7 @@ class Translator:
         bounds = [n] if lo is None else [lo, n]
         loop = ast.For(ast.Name(k, ast.Store()), ast.Call(ast.Name("range", ast.Load()), bounds, []), body + st.body, [])
         ast.fix_missing_locations(ast.copy_location(loop, st))
-        for c in ast.walk(loop):
+        for c in trees.walk(loop):
             for g in ast.iter_child_nodes(c):
                 self.parents.setdefault(id(g), c)
         self.parents[id(loop)] = self.parents.get(id(st))
@@ -2127,7 +2128,7 @@ class Translator:
         if isinstance(e, ast.Call):
             return self.call(ctx, e)
         if isinstance(e, ast.DictComp) and "state_dict" in ast.dump(e):
-            m = next(n for n in ast.walk(e) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            m = next(n for n in trees.walk(e) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                      and n.func.attr == "state_dict")
             return f"copy({self.ex(ctx, m.func.value)})"
         if isinstance(e, (ast.List, ast.ListComp)):
@@ -2238,11 +2239,11 @@ class Translator:
         return f"{left} {sym} {right}"
 
     def uses_consts(self, e) -> bool:
-        return any(isinstance(n, ast.Name) and n.id in self.consts for n in ast.walk(e))
+        return any(isinstance(n, ast.Name) and n.id in self.consts for n in trees.walk(e))
 
     def permutation(self, ctx: Ctx, a) -> str:
         """rng.permutation(n) -> randperm; rng.permutation(array) -> the array's items shuffled."""
-        if any(isinstance(c, ast.Call) and lib_name(c.func) == "arange" for c in ast.walk(a)) or (
+        if any(isinstance(c, ast.Call) and lib_name(c.func) == "arange" for c in trees.walk(a)) or (
                 isinstance(a, ast.Name) and a.id in ctx.arrays):
             x = self.atom(ctx, a)
             return f"take({x}, randperm(rows({x}), seed={self.seed(ctx)}))"
@@ -2291,9 +2292,9 @@ class Translator:
         if not all(isinstance(a, ast.Name) or self.is_vector(ctx, a) for a in subst.values()):
             return None
         if not all(isinstance(n, (ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.Load, ast.operator, ast.unaryop))
-                   for n in ast.walk(e.elt)):
+                   for n in trees.walk(e.elt)):
             return None
-        if not any(isinstance(n, ast.Name) and n.id in subst for n in ast.walk(e.elt)):
+        if not any(isinstance(n, ast.Name) and n.id in subst for n in trees.walk(e.elt)):
             return None
 
         class _Sub(ast.NodeTransformer):
@@ -2325,7 +2326,7 @@ class Translator:
 
     def is_numpy(self, ctx: Ctx, node) -> bool:
         """Does this expression hold a numpy array (not a torch tensor)? From where its names were made."""
-        for n in ast.walk(node):
+        for n in trees.walk(node):
             if isinstance(n, ast.Name) and n.id in ctx.np_names:
                 return True
             if isinstance(n, ast.Call) and (dotted(n.func) or "").split(".")[0] in ("np", "numpy"):
@@ -2380,9 +2381,9 @@ class Translator:
                     isinstance(v.func, ast.Attribute) and v.func.attr in ("float", "long", "to", "cuda", "item", "tolist"))):
                 return False
             return any(isinstance(n, ast.Call) and (dotted(n.func) or "").split(".")[0] in ("np", "numpy")
-                       or isinstance(n, ast.Name) and n.id in known for n in ast.walk(v))
+                       or isinstance(n, ast.Name) and n.id in known for n in trees.walk(v))
         known: set = set()
-        assigns = [n for n in ast.walk(fn) if isinstance(n, ast.Assign) and len(n.targets) == 1
+        assigns = [n for n in trees.walk(fn) if isinstance(n, ast.Assign) and len(n.targets) == 1
                    and isinstance(n.targets[0], ast.Name)]
         for _ in range(4):
             for n in assigns:
@@ -2392,7 +2393,7 @@ class Translator:
             if n.targets[0].id in known and not np_expr(n.value, known):
                 known.discard(n.targets[0].id)
         out = None
-        for r in ast.walk(fn):
+        for r in trees.walk(fn):
             if not isinstance(r, ast.Return) or r.value is None:
                 continue
             items = r.value.elts if isinstance(r.value, ast.Tuple) else [r.value]
@@ -2407,7 +2408,7 @@ class Translator:
         if fn is None:
             return None
         kinds = set()
-        for r in ast.walk(fn):
+        for r in trees.walk(fn):
             if not isinstance(r, ast.Return):
                 continue
             v = r.value
@@ -2658,7 +2659,7 @@ class Translator:
                 return f"abs({self.ex(ctx, e.args[0])})"
             if n in ("max", "min") and len(e.args) == 2 and not e.keywords and all(
                     not any(isinstance(c, ast.Call) and not (isinstance(c.func, ast.Name) and c.func.id in (
-                        "len", "int", "float")) for c in ast.walk(a)) for a in e.args):
+                        "len", "int", "float")) for c in trees.walk(a)) for a in e.args):
                 # max(nb, 1) of two numbers: the first of the larger (smaller) one, as Python picks
                 a, b = e.args
                 fa, fb = self.floaty(ctx, a), self.floaty(ctx, b)
@@ -2875,7 +2876,7 @@ class Translator:
 
     def path_str(self, ctx: Ctx, e) -> str:
         """os.path.join(HERE, "train.csv") / Path(HERE) / "train.csv" -> "train.csv" (the working directory)."""
-        lits = [n.value for n in ast.walk(e) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        lits = [n.value for n in trees.walk(e) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         if not lits:
             raise Unsupported(e, "a file path that is not a literal file name", 'np.loadtxt("train.csv", ...)')
         return self.kstr(lits[-1])
@@ -3229,7 +3230,7 @@ class Translator:
         the literals its callers pass."""
         if path is None:
             return []
-        lits = [n.value for n in ast.walk(path) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        lits = [n.value for n in trees.walk(path) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         if lits:
             return [lits[-1]]
         if isinstance(path, ast.Name):
@@ -3239,12 +3240,12 @@ class Translator:
                 if path.id in names:
                     i = names.index(path.id)
                     out = []
-                    for c in ast.walk(self.tree):
+                    for c in trees.walk(self.tree):
                         if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == fn.name:
                             a = c.args[i] if len(c.args) > i else kw(c, path.id)
                             out += self.file_names(a)
                     return out
-            for st in ast.walk(self.tree):     # NAME = "train.csv"
+            for st in trees.walk(self.tree):     # NAME = "train.csv"
                 if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == path.id for t in st.targets):
                     return self.file_names(st.value)
         return []
@@ -3274,7 +3275,7 @@ class Translator:
         grew = True
         while grew:
             grew = False
-            for n in ast.walk(scope):
+            for n in trees.walk(scope):
                 if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
                         and n.targets[0].id not in names):
                     b = base(n.value)
@@ -3282,7 +3283,7 @@ class Translator:
                         names.add(n.targets[0].id)
                         grew = True
         hi = None
-        for n in ast.walk(scope):
+        for n in trees.walk(scope):
             if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id in names \
                     and isinstance(n.slice, ast.Tuple) and len(n.slice.elts) == 2:
                 c = n.slice.elts[1]
@@ -3358,7 +3359,7 @@ def find_vars(ctx: Ctx, body, params: set) -> None:
                 for t in targets(st):
                     top.append((i, t, st.lineno))
                 for sub in nested(st):
-                    for n in ast.walk(ast.Module(body=list(sub), type_ignores=[])):
+                    for n in trees.walk(ast.Module(body=list(sub), type_ignores=[])):
                         for t in targets(n) if isinstance(n, ast.stmt) else []:
                             inner[t] = i
                 top.append((i, None, 0))
@@ -3383,7 +3384,7 @@ def targets(st) -> list:
     out = []
     if isinstance(st, ast.Assign):
         for t in st.targets:
-            out += [n.id for n in ast.walk(t) if isinstance(n, ast.Name)]
+            out += [n.id for n in trees.walk(t) if isinstance(n, ast.Name)]
     elif isinstance(st, (ast.AugAssign, ast.AnnAssign)) and isinstance(st.target, ast.Name):
         out.append(st.target.id)
     elif isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Subscript) and isinstance(st.target.value, ast.Name):

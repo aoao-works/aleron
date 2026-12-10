@@ -100,7 +100,13 @@ def write(path: str, data: bytes) -> None:
 def keep(file: str, r) -> None:
     """After `aleron check`: the program is compiled for the run that follows."""
     try:
-        c, _ = compile_file(file, fp := fingerprint(), r)
+        fp = fingerprint()
+        if file.endswith(".py"):
+            import ast
+            if r.ok and not uses_torch(ast.parse(read(file))):
+                store(file, compile_python(file, fp))
+            return
+        c, _ = compile_file(file, fp, r)
         if c is not None:
             store(file, c)
         elif r.ok and r.beyond is not None:
@@ -151,21 +157,32 @@ def compile_file(file: str, fp: tuple, r=None):
     return c, None
 
 
-def compile_plain(file: str, fp: tuple) -> dict:
-    """A Python program that Aleron checks and Python runs."""
+def uses_torch(tree) -> bool:
+    from . import plain
+    return any(m.split(".")[0] == "torch" for m in plain.imports(tree))
+
+
+def compile_python(file: str, fp: tuple) -> dict:
+    """A .py file, with the files it imports."""
+    from . import pysafe
+    return compile_plain(file, fp, dict(pysafe.sources([file])))
+
+
+def compile_plain(file: str, fp: tuple, sources: dict | None = None) -> dict:
+    """A Python program that Aleron checks and Python runs. sources: of a .py file, with the files it imports."""
     import ast
     from . import given
     src = read(file)
-    c = {"fp": fp, "sources": {os.path.abspath(file): src}, "plain": True, "files": [], "js_file": slot(file) + ".js"}
+    c = {"fp": fp, "sources": sources or {os.path.abspath(file): src}, "plain": True, "files": [], "js_file": slot(file) + ".js"}
     c["js"] = translate(src, c)
     c["has_js"] = c["js"] is not None
-    c["code"] = marshal.dumps(compile(given.program(src) if given.missing(src, ast.parse(src)) else src, os.path.abspath(file), "exec", dont_inherit=True))
+    c["code"] = marshal.dumps(compile(given.program(src) if not sources and given.missing(src, ast.parse(src)) else src, os.path.abspath(file), "exec", dont_inherit=True))
     return c
 
 
 def translate(src: str, c: dict) -> str | None:
     """A Python program as JavaScript, or None. Sets c's `pyjs`, `heavy`, `effects` and `writes`."""
-    from . import given, jsgen, pyjs
+    from . import given, pyjs
     try:
         tree = given.program(src)
     except (SyntaxError, ValueError):
@@ -181,7 +198,7 @@ def translate(src: str, c: dict) -> str | None:
         return None
     c.update(pyjs=True, effects=["fs"] if reads else [], writes=False)
     flags = f"const CANSEND = {'true' if os.name == 'nt' else 'false'}, WHY = {'true' if os.environ.get('ALERON_WHY') else 'false'};"
-    return "\n".join([jsgen.runtime(), flags, read(os.path.join(HERE, "pyrt.js")), js])
+    return "\n".join([read(os.path.join(HERE, "rt.js")), flags, read(os.path.join(HERE, "pyrt.js")), js])
 
 
 def refused(file: str, effects) -> str | None:
@@ -329,7 +346,36 @@ def skipping(left: int):
 
 
 def run_python(file: str) -> int:
-    """`aleron run x.py`: check it as `aleron from-python` does, then run it fenced in (guard.py)."""
+    """`aleron run x.py`: check it, then run it fenced in (guard.py), or as JavaScript."""
+    fp = fingerprint()
+    c = load(file, fp)
+    if c is not None and c.get("plain"):
+        return run_plain(file, c)
+    import ast
+    from . import plain
+    try:
+        src = read(file)
+        tree = ast.parse(src)
+    except OSError as ex:
+        print(f"cannot read {file}: {ex.strerror or ex}", file=sys.stderr)
+        return 1
+    except (SyntaxError, ValueError):
+        return run_fenced(file)              # Python says what is wrong
+    if not uses_torch(tree):
+        found = plain.check(src, file, imports_all=True)
+        if any(d.severity == "error" for d in found):
+            from .cli import _report
+            from .compiler import Result
+            _report(Result(None, None, found, found[0]), file, False)
+            return 1
+        c = compile_python(file, fp)
+        store(file, c)
+        return run_plain(file, c)
+    return run_torch(file)
+
+
+def run_torch(file: str) -> int:
+    """A Python program with PyTorch: checked as `aleron from-python` does."""
     import contextlib
     import io
     import tempfile
@@ -363,6 +409,11 @@ def run_fenced(file: str, code: bytes | None = None) -> int:
     except guard.Denied as ex:
         sys.stdout.flush()
         print(f"{file}: {ex}", file=sys.stderr)
+        return 1
+    except Exception as ex:                  # as Python shows it, without the lines of Aleron itself
+        sys.stdout.flush()
+        ex.__traceback__ = ex.__traceback__.tb_next
+        sys.excepthook(type(ex), ex, ex.__traceback__)
         return 1
     return 0
 

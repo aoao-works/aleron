@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 
+from . import trees
 from .diagnostics import Diag
 
 _MODE_LAYERS = ("Dropout", "Dropout1d", "Dropout2d", "AlphaDropout", "BatchNorm1d", "BatchNorm2d", "BatchNorm3d")
@@ -39,17 +40,17 @@ def mode_checks(src: str) -> list:
         tree = ast.parse(src)
     except SyntaxError:
         return []
-    layers = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Attribute, ast.Name))
+    layers = [n for n in trees.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Attribute, ast.Name))
               and (n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id) in _MODE_LAYERS]
     if not layers:
         return []
     kind = "Dropout" if any("Dropout" in (n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id)
                             for n in layers) else "BatchNorm"
-    evals = [n for n in ast.walk(tree) if _sets_eval(n)]
-    trains = [n for n in ast.walk(tree) if _sets_train(n)]
+    evals = [n for n in trees.walk(tree) if _sets_eval(n)]
+    trains = [n for n in trees.walk(tree) if _sets_train(n)]
     out = []
     if not evals:
-        at = next((w for w in ast.walk(tree) if isinstance(w, ast.With) and any(
+        at = next((w for w in trees.walk(tree) if isinstance(w, ast.With) and any(
             isinstance(i.context_expr, ast.Call) and isinstance(i.context_expr.func, ast.Attribute)
             and i.context_expr.func.attr in ("no_grad", "inference_mode") for i in w.items)), layers[0])
         out.append(Diag("W0607", f"the model has {kind} but .eval() is never called: evaluation runs in training "
@@ -60,10 +61,10 @@ def mode_checks(src: str) -> list:
         return out
     if trains:
         return out
-    fns = {f.name: f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
+    fns = {f.name: f for f in trees.walk(tree) if isinstance(f, ast.FunctionDef)}
 
     def reaches(node, pred, seen=()) -> ast.AST | None:
-        for n in ast.walk(node):
+        for n in trees.walk(node):
             if pred(n):
                 return n
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in fns and n.func.id not in seen:
@@ -71,7 +72,7 @@ def mode_checks(src: str) -> list:
                 if hit is not None:
                     return n
         return None
-    modules = {c.name for c in ast.walk(tree) if isinstance(c, ast.ClassDef) and any(
+    modules = {c.name for c in trees.walk(tree) if isinstance(c, ast.ClassDef) and any(
         (b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "")) == "Module" for b in c.bases)}
 
     def builds(n) -> bool:      # a new model each pass (for lr in lrs: model = Net(); ...) starts in training mode
@@ -79,7 +80,7 @@ def mode_checks(src: str) -> list:
             return False
         f = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
         return f in modules or f == "Sequential"
-    for loop in (n for n in ast.walk(tree) if isinstance(n, (ast.For, ast.While))):
+    for loop in (n for n in trees.walk(tree) if isinstance(n, (ast.For, ast.While))):
         if reaches(loop, lambda n: _method(n, "step") and not n.args) is None or reaches(loop, builds) is not None:
             continue
         ev = reaches(loop, _sets_eval)

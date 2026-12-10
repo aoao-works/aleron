@@ -88,14 +88,30 @@ class Fn:
                 todo.extend(x)
             elif isinstance(x, A.Node):
                 if isinstance(x, A.Assign):
-                    if not getattr(x, "mutates", False):       # `xs.append(v)` gives no value to a name that has none
-                        out.add(x.name)
+                    if not getattr(x, "mutates", False) and not self.mentions(x.value, x.name):
+                        out.add(x.name)     # `xs.append(v)` and `n += 1` give no value to a name that has none
                 elif isinstance(x, A.LetTuple) and getattr(x, "bare", False):
                     out.update(x.names)
                 elif isinstance(x, (A.For, A.ForBatch)):
                     out.update(x.names or [x.var])
                 todo.extend(vars(x).values())
         return out
+
+    def mentions(self, node, name: str) -> bool:
+        """Is `name` read here, and not one of that name that a comprehension or a lambda has of its own?"""
+        todo = [node]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, (list, tuple)):
+                todo.extend(x)
+            elif isinstance(x, A.Node):
+                if isinstance(x, A.Name) and x.name == name:
+                    return True
+                names = [*(getattr(x, "names", None) or ()), *(getattr(x, "params", None) or ()), getattr(x, "var", None), getattr(x, "bind", None)]
+                if any(n == name or getattr(n, "name", None) == name for n in names):
+                    return False
+                todo.extend(vars(x).values())
+        return False
 
     def read_after(self, loop, name: str) -> bool:
         """Is `name`, which this loop gives a value, read below the loop before it gets another one?"""

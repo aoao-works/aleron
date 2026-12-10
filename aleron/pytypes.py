@@ -14,6 +14,7 @@ import ast
 import builtins
 import collections
 import contextlib
+import functools
 import importlib
 import importlib.util
 import inspect
@@ -22,6 +23,7 @@ import re
 import sys
 import time
 
+from . import trees
 from .diagnostics import Diag
 
 LONG = re.compile(r"\d{4}")      # a width that would make a long text
@@ -289,6 +291,7 @@ class Frame:
         self.cls = None
         self.me = None
         self.maybe: set = set()
+        self.alone = False            # of a call: no function inside it can read its variables
 
 
 BUILTIN_EXC = {n for n in dir(builtins) if isinstance(getattr(builtins, n), type) and issubclass(getattr(builtins, n), BaseException)}
@@ -341,19 +344,30 @@ PURE_MODULES = {"math"}
 CONTAINERS = (Seq, Map)
 
 
-def classes() -> tuple:
-    import datetime
+def classes(tree) -> tuple:
+    """Those of the modules that the program imports (importing a module takes its time)."""
     import io
-
-    import decimal
-    import fractions
-    import pathlib
-    XSAMPLE.update({datetime.date: datetime.date(2024, 1, 1), datetime.datetime: datetime.datetime(2024, 1, 1),
-                    datetime.timedelta: datetime.timedelta(1), datetime.time: datetime.time(1),
-                    decimal.Decimal: decimal.Decimal("1.5"), fractions.Fraction: fractions.Fraction(1, 2),
-                    pathlib.Path: pathlib.Path("a")})
-    import csv
-    return (*XSAMPLE, re.Match, re.Pattern, io.TextIOWrapper, io.StringIO, csv.DictReader)
+    used = {m.split(".")[0] for n in trees.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+            for m in ([n.module or ""] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names])}
+    XSAMPLE.clear()
+    out: list = [re.Match, re.Pattern, io.TextIOWrapper, io.StringIO]
+    if "datetime" in used:
+        import datetime
+        XSAMPLE.update({datetime.date: datetime.date(2024, 1, 1), datetime.datetime: datetime.datetime(2024, 1, 1),
+                        datetime.timedelta: datetime.timedelta(1), datetime.time: datetime.time(1)})
+    if "decimal" in used:
+        import decimal
+        XSAMPLE[decimal.Decimal] = decimal.Decimal("1.5")
+    if "fractions" in used:
+        import fractions
+        XSAMPLE[fractions.Fraction] = fractions.Fraction(1, 2)
+    if "pathlib" in used:
+        import pathlib
+        XSAMPLE[pathlib.Path] = pathlib.Path("a")
+    if "csv" in used:
+        import csv
+        out.append(csv.DictReader)
+    return (*XSAMPLE, *out)
 
 
 # modules whose functions change nothing that they are given
@@ -370,11 +384,11 @@ def written(k) -> bool:
 
 def only_read(tree) -> set:
     """The texts that this program has only as keys it reads: d["x"], with no "x" anywhere else."""
-    keys = [n.slice for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load)]
+    keys = [n.slice for n in trees.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load)]
     read = {id(k): k.value for k in keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
-    other = {w for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in read
+    other = {w for n in trees.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in read
              for w in (n.value, *n.value.replace(",", " ").split())}
-    return set(read.values()) - other - {k.arg for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
+    return set(read.values()) - other - {k.arg for n in trees.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
 
 
 def find(tree, files=(), implicit=False) -> list:
@@ -417,8 +431,9 @@ class Walker:
         self.gone = False
         self.sure = None              # the first time through a loop: this is certain to run (see can())
         self.only_read = only_read(tree)
+        nodes = list(trees.walk(tree))
         self.paths = any(isinstance(n, ast.Attribute) and n.attr == "path" and isinstance(n.value, ast.Name) and n.value.id == "sys"
-                         for n in ast.walk(tree))             # it changes where modules are looked for
+                         for n in nodes)             # it changes where modules are looked for
         self.trying = 0              # how many `try`s with an `except` this is inside
         self.epoch = 0                # how often what a container, an object or a variable holds became wider
         self.active: dict = {}
@@ -426,28 +441,28 @@ class Walker:
         self.seen: set = set()        # functions that were followed and reported on
         self.funcs: list = []
         self.classes: list = []
-        self.stored = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
+        self.stored = {n.attr for n in nodes if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
         self.dynamic = any(isinstance(n, ast.Name) and n.id in ("setattr", "exec", "eval", "globals", "locals", "vars", "__import__")
                            or isinstance(n, ast.Attribute) and n.attr == "__dict__"
                            or isinstance(n, ast.FunctionDef) and n.name in ("__getattr__", "__getattribute__", "__setattr__")
-                           for n in ast.walk(tree))
+                           for n in nodes)
         self.plain_add = not any(isinstance(n, ast.FunctionDef) and re.fullmatch("__r?(add|sub|truediv|floordiv|pow)__", n.name) or
                                  isinstance(n, (ast.Import, ast.ImportFrom)) and any(
                                      x.split(".")[0] not in sys.stdlib_module_names
                                      for x in ([n.module or "?"] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]))
-                                 for n in ast.walk(tree))
-        self.global_names = {x for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
-        self.late = {n.name for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and n.name} | {
-            x.id for n in ast.walk(tree) if isinstance(n, ast.Delete) for x in n.targets if isinstance(x, ast.Name)}
+                                 for n in nodes)
+        self.global_names = {x for n in nodes if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
+        self.late = {n.name for n in nodes if isinstance(n, ast.ExceptHandler) and n.name} | {
+            x.id for n in nodes if isinstance(n, ast.Delete) for x in n.targets if isinstance(x, ast.Name)}
         self.locals_of: dict = {}
         self.mod = Frame(None, "module", self.names_in(tree))
         self.f = self.mod
         global CHECKED
-        CHECKED = CHECKED or classes()
+        CHECKED = classes(tree)
 
     # ---- running
     def run(self) -> None:
-        if self.dynamic or any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(self.tree)):
+        if self.dynamic or any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in trees.walk(self.tree)):
             return
         self.only_added()
         self.block(self.tree.body)
@@ -468,7 +483,7 @@ class Walker:
 
     def only_added(self) -> None:
         """`n += 1` where nothing else gives `n` a value."""
-        for scope in [self.tree, *(n for n in ast.walk(self.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
+        for scope in [self.tree, *(n for n in trees.walk(self.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
             args = getattr(scope, "args", None)
             given = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if a} if args else set()
             added, todo = {}, list(scope.body)
@@ -708,7 +723,7 @@ class Walker:
             elif isinstance(n, ast.MatchMapping) and n.rest:
                 out.add(n.rest)
             elif isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                out |= {x.target.id for x in ast.walk(n) if isinstance(x, ast.NamedExpr)}
+                out |= {x.target.id for x in trees.walk(n) if isinstance(x, ast.NamedExpr)}
                 continue
             todo += ast.iter_child_nodes(n)
         return frozenset(out)
@@ -752,6 +767,9 @@ class Walker:
         else:
             f.vars[name] = t
         old = f.all.get(name)
+        if f.alone:                             # nothing else sees it
+            f.all[name] = self.join(old, self.loosen(t)) if old is not None else t
+            return
         f.all[name] = self.wider(old, t) if old is not None else t
         if old is None:
             self.epoch += 1
@@ -946,7 +964,7 @@ class Walker:
             return {name: (keep[0] if len(keep) == 1 else Un(keep)) if keep else ANY}
         # some other test of the variables in it (`if type(x) is str`, `if hasattr(x, ...)`, `if callable(x)`)
         if isinstance(test, (ast.Call, ast.Compare)):
-            return {n.id: ANY for n in ast.walk(test) if isinstance(n, ast.Name) and isinstance(self.f.vars.get(n.id), Un)}
+            return {n.id: ANY for n in trees.walk(test) if isinstance(n, ast.Name) and isinstance(self.f.vars.get(n.id), Un)}
         return {}
 
     def is_a(self, x, kinds):
@@ -1073,7 +1091,7 @@ class Walker:
         """`xs[i]` in `for i in range(len(xs) + 1)`: the last time through, there is no such item."""
         if not isinstance(target, ast.Name) or leaves(body):
             return
-        stored = {n.id for s in body for n in ast.walk(s) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+        stored = {n.id for s in body for n in trees.walk(s) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
         if target.id in stored:
             return
         for x in certain(body, target.id):
@@ -1083,7 +1101,7 @@ class Walker:
                 c, k = k.right.value if isinstance(k.op, ast.Add) else -k.right.value, k.left
             if not (isinstance(k, ast.Name) and k.id == target.id):
                 continue
-            if any(isinstance(n, ast.Call) or isinstance(n, ast.Name) and n.id in stored for n in ast.walk(x.value)):
+            if any(isinstance(n, ast.Call) or isinstance(n, ast.Name) and n.id in stored for n in trees.walk(x.value)):
                 continue
             self.quiet += 1
             try:
@@ -1101,7 +1119,7 @@ class Walker:
                     continue
                 if isinstance(t, Seq) and any(
                         isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-                        and n.func.value.id == stop[0] for s in body for n in ast.walk(s)):
+                        and n.func.value.id == stop[0] for s in body for n in trees.walk(s)):
                     continue
                 what = "has fewer items"
             else:
@@ -1173,7 +1191,7 @@ class Walker:
         env, ends, all_ = self.f.vars, [], False
         for c in s.cases:
             def bind(c=c):
-                for n in ast.walk(c.pattern):
+                for n in trees.walk(c.pattern):
                     for x in (getattr(n, "name", None), getattr(n, "rest", None)):
                         if isinstance(x, str):
                             self.store(x, ANY)
@@ -1265,7 +1283,7 @@ class Walker:
     def net(self, b, s) -> bool:
         """Is the base class `nn.Module`, of a class whose attributes are all written out?"""
         return self.torch is not None and b.obj is self.torch.nn.Module and not any(
-            isinstance(n, ast.Attribute) and n.attr.startswith(("register_", "add_module", "set_submodule")) for n in ast.walk(s))
+            isinstance(n, ast.Attribute) and n.attr.startswith(("register_", "add_module", "set_submodule")) for n in trees.walk(s))
 
     def st_ClassDef(self, s):
         bases = [self.ev(b) for b in s.bases]
@@ -1830,7 +1848,7 @@ class Walker:
             run(gens[1:])
         with self.unsure():
             run(e.generators)
-        names = {x.id for g in e.generators for x in ast.walk(g.target) if isinstance(x, ast.Name)}
+        names = {x.id for g in e.generators for x in trees.walk(g.target) if isinstance(x, ast.Name)}
         self.f.vars = {k: kept.get(k, v) if k in names or k in kept else v for k, v in self.f.vars.items() if k in kept or k not in names}
 
     def ex_ListComp(self, e, kind="list"):
@@ -2240,6 +2258,7 @@ class Walker:
             self.locals_of[id(node)] = self.names_in(node) if not isinstance(node, ast.Lambda) else frozenset()
         fr = Frame(f.scope, "function", self.locals_of[id(node)] | set(env))
         fr.vars, fr.all = dict(env), dict(env)
+        fr.alone = not has_inner(node)
         fr.cls = f.cls
         fr.me = f.me
         outer, self.f = self.f, fr
@@ -2558,7 +2577,7 @@ class Walker:
             except Exception:
                 pass
         try:
-            inspect.signature(obj).bind(*args, **kw)
+            signature(obj).bind(*args, **kw)
         except TypeError as ex:
             if obj not in (dict, Exception) and not (isinstance(obj, type) and issubclass(obj, BaseException)):
                 raise Wrong("E0202", f"`{name}`: {ex}") from None
@@ -3034,7 +3053,7 @@ def number(e) -> int:
 def leaves(body) -> bool:
     """May the loop with this body end before its time, or skip a part of its body?"""
     return any(isinstance(n, (ast.Break, ast.Continue, ast.Return, ast.Raise, ast.Try, ast.With, ast.Yield, ast.YieldFrom, ast.Match, ast.Assert))
-               or isinstance(n, ast.Call) and "exit" in ast.unparse(n.func) for s in body for n in ast.walk(s))
+               or isinstance(n, ast.Call) and "exit" in ast.unparse(n.func) for s in body for n in trees.walk(s))
 
 
 def certain(body, i: str):
@@ -3048,7 +3067,7 @@ def certain(body, i: str):
             todo.append(n.test)
         elif isinstance(n, ast.For):
             todo.append(n.iter)
-            if not any(isinstance(x, ast.Name) and x.id == i for x in ast.walk(n.iter)):
+            if not any(isinstance(x, ast.Name) and x.id == i for x in trees.walk(n.iter)):
                 todo += n.body
         elif isinstance(n, ast.BoolOp):
             todo.append(n.values[0])
@@ -3062,6 +3081,32 @@ def certain(body, i: str):
             todo += ast.iter_child_nodes(n)
 
 
+@functools.cache
+def signed(obj):
+    try:
+        return inspect.signature(obj)
+    except ValueError as ex:
+        return ex
+
+
+def signature(obj):
+    """inspect.signature, which takes long to read that of a function in C."""
+    try:
+        s = signed(obj)
+    except TypeError:                   # no key of a dict, or no function
+        s = inspect.signature(obj)
+    if isinstance(s, ValueError):
+        raise s
+    return s
+
+
+@functools.cache
+def has_inner(node) -> bool:
+    """Does the function hold another one, which may read its variables?"""
+    return any(n is not node and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)) for n in trees.walk(node))
+
+
+@functools.cache
 def has_yield(node) -> bool:
     todo = list(node.body)
     while todo:

@@ -869,3 +869,19 @@ def test_found_in_python(src, code):
 ])
 def test_not_wrong_in_python(src):
     assert errors(BEYOND + src) == ([], True)
+
+
+@pytest.mark.parametrize("src, code", [
+    # strings that only Aleron fills in: a mistake in it is told, the program does not run as Python instead
+    ('def lcs(a, b):\n    n = 0\n    for j in range(b): n += 1\n    return n\nprint("lcs={lcs([1, 2], [3])}")\n', "E02"),
+    # a name that never gets a first value
+    ('struct P: x: Float\ndef f(xs):\n    for b in xs:\n        for o in xs: ax += o.x\n        print(ax)\nf([P(1.0)])\n', "E0101"),
+])
+def test_told_before_it_runs(src, code):
+    r = analyze(src, "x.ale")
+    assert [d for d in r.diags if d.severity == "error" and d.code.startswith(code)]
+
+
+def test_names_of_their_own():
+    src = "struct P: x: Int\ndef f(xs):\n    for b in xs:\n        row = [row for row in b]\n    print(row, P(1).x)\nf([[1], [2, 3]])\n"
+    assert analyze(src, "x.ale").ok
