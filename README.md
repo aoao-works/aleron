@@ -27,7 +27,7 @@ and what the program is allowed to do. Start with the PyTorch you already have.
 <a href="https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md">Benchmark</a>
 </p>
 
-> **Status: research prototype (0.1).** It works on the programs in this repository. On real-world code it will
+> **Status: research prototype (0.2).** It works on the programs in this repository. On real-world code it will
 > often stop at constructs it cannot read yet. [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md)
 > are the most useful contribution right now.
 
