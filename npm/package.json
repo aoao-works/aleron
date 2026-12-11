@@ -1,0 +1,25 @@
+{
+  "name": "aleron",
+  "version": "0.1.2",
+  "description": "Check machine-learning code before it runs: shapes, data leaks, method errors, safety. Runs the Aleron checker from PyPI.",
+  "keywords": ["machine-learning", "pytorch", "static-analysis", "type-checker", "ai-agents", "llm", "security"],
+  "homepage": "https://github.com/aoao-works/aleron#readme",
+  "bugs": "https://github.com/aoao-works/aleron/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aoao-works/aleron.git",
+    "directory": "npm"
+  },
+  "license": "Apache-2.0",
+  "author": "aoao-works",
+  "bin": {
+    "aleron": "bin/aleron.js"
+  },
+  "files": ["bin", "NOTICE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "prepack": "node -e \"for (const f of ['LICENSE', 'NOTICE']) require('fs').copyFileSync('../' + f, f)\""
+  }
+}

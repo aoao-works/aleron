@@ -18,3 +18,8 @@ examples/python/*.ale
 *.vsix
 # compiled programs cached by a bench run
 bench/general/aleron/cache/
+
+# copied next to npm/package.json by `npm pack`
+npm/LICENSE
+npm/NOTICE
+npm/*.tgz

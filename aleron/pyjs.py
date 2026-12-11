@@ -873,11 +873,11 @@ class Gen(pyjslib.Library):
         self.emit(f"return {code};")
 
     def s_Assert(self, s) -> None:
-        msg = ""
+        msg = '""'
         if s.msg is not None:
             code, ty = self.expr(s.msg)
-            msg = ", " + self.text(code, ty)
-        self.emit(f"if (!({self.cond(s.test)})) raise(\"AssertionError\"{msg or ', \"\"'});")
+            msg = self.text(code, ty)
+        self.emit(f'if (!({self.cond(s.test)})) raise("AssertionError", {msg});')
 
     def s_Raise(self, s) -> None:
         if s.exc is None:
