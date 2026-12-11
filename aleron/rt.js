@@ -6,6 +6,7 @@
 const fs = require("fs");
 const MAX = Number.MAX_SAFE_INTEGER;
 let wide = false;
+let compensated = true;              // sum() of floats: Python's before 3.12 just adds (launch.runtime)
 
 class AleError extends Error {
   constructor(kind, msg) { super(msg); this.kind = kind; }
@@ -382,7 +383,7 @@ function sumFloat(xs) {               // as Python's sum() of floats: compensate
     c += Math.abs(t) >= Math.abs(x) ? (t - s) + x : (x - s) + t;
     t = s;
   }
-  return Number.isFinite(c) && c ? t + c : t;
+  return compensated && Number.isFinite(c) && c ? t + c : t;
 }
 function mean(total, n) { if (n === 0) zero(); return Number(total) / n; }
 function zip(a, b) { const o = [], n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) o.push([a[i], b[i]]); return o; }

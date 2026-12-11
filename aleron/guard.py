@@ -114,7 +114,8 @@ def static_path(path: str, write: bool = False):
         return "E0705", f"`{path}` is not a plain file name"
     drive = path[0] in "\\/" or path[1:2] == ":"
     norm = os.path.normpath(path.replace("\\", "/")).replace("\\", "/")
-    if (drive or norm == ".." or norm.startswith("../")) and check_path(path):
+    elsewhere = os.name != "nt" and path[1:2] == ":"        # C:/x: no folder here, and another one on Windows
+    if elsewhere or (drive or norm == ".." or norm.startswith("../")) and check_path(path):
         return "E0705", f"`{path}` is outside the working folder"
     if write and (hidden(norm) or executable(norm)):
         return "E0705", f"`{path}` is a hidden or executable file, which a program may not write"

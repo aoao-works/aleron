@@ -224,7 +224,7 @@ function sumf(xs) {                   // floats (and ints among them): compensat
     c += Math.abs(t) >= Math.abs(x) ? (t - s) + x : (x - s) + t;
     t = s;
   }
-  return Number.isFinite(c) && c ? t + c : t;
+  return compensated && Number.isFinite(c) && c ? t + c : t;
 }
 function summ(xs, t) {                // ints and floats: Python compensates from the first float on
   let c = 0, f = !Number.isInteger(t);
@@ -235,7 +235,7 @@ function summ(xs, t) {                // ints and floats: Python compensates fro
     c += Math.abs(t) >= Math.abs(x) ? (t - s) + x : (x - s) + t;
     t = s;
   }
-  return f && Number.isFinite(c) && c ? t + c : t;
+  return compensated && f && Number.isFinite(c) && c ? t + c : t;
 }
 function sumAny(xs, t) { for (const x of xs) t = dadd(t, x); return t; }
 function gcd(a, b) { a = iabs2(a); b = iabs2(b); while (b) { const t = mod(a, b); a = b; b = t; } return a; }

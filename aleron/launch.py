@@ -51,6 +51,12 @@ def read(path: str) -> str:
         return f.read()
 
 
+def runtime() -> str:
+    """rt.js, with sum() as this version of Python has it."""
+    text = read(os.path.join(HERE, "rt.js"))
+    return text if sys.version_info >= (3, 12) else text.replace("let compensated = true;", "let compensated = false;")
+
+
 def find_node() -> str | None:
     exe = "node.exe" if os.name == "nt" else "node"
     for d in os.environ.get("PATH", "").split(os.pathsep):
@@ -205,7 +211,7 @@ def translate(src: str, c: dict, python: bool = False) -> str | None:
         return None
     c.update(pyjs=True, effects=["fs"] if reads else [], writes=False)
     flags = f"const CANSEND = {'true' if os.name == 'nt' else 'false'}, WHY = {'true' if os.environ.get('ALERON_WHY') else 'false'};"
-    return "\n".join([read(os.path.join(HERE, "rt.js")), flags, read(os.path.join(HERE, "pyrt.js")), js])
+    return "\n".join([runtime(), flags, read(os.path.join(HERE, "pyrt.js")), js])
 
 
 def refused(file: str, effects) -> str | None:

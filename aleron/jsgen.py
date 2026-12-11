@@ -10,11 +10,10 @@ small function of its own for every place in the program, so that the JIT learns
 from __future__ import annotations
 
 import json
-import os
 import re
 
 from . import ast as A
-from . import own
+from . import launch, own
 from .checker import Checker
 from .lift import python_style
 from .types import (BOOL, FLOAT, INT, STR, UNIT, DictT, EnumT, ListT, Prim, ResultT, StructT, TupleT, UNKNOWN)
@@ -32,7 +31,6 @@ yield Array ArrayBuffer BigInt Boolean Buffer Date Error Function Infinity JSON 
 RangeError RegExp Set String Symbol TypeError Reflect Proxy console process require exports global globalThis
 performance setTimeout name length prototype __proto__ toString valueOf hasOwnProperty""".split())
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
 ANY = 99            # an Int that may be a BigInt
 VAR_MAX = 51        # a variable's values are numbers below 2**VAR_MAX, or ANY
 
@@ -40,8 +38,7 @@ PURE = re.compile(r"[\w$.]+")
 
 
 def runtime() -> str:
-    with open(os.path.join(_HERE, "rt.js"), encoding="utf-8") as f:
-        return f.read()
+    return launch.runtime()
 
 
 _RT_NAMES = set(re.findall(r"^(?:const|let|function|class) (\w+)", runtime(), re.M)) | {"START", "LINE_OFFSET", "TRIM", "WORDS"}

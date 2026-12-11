@@ -144,6 +144,10 @@ def template(text: str, p: Pattern):
     except (re.error, IndexError):
         return None
     import json
+    if isinstance(parts, tuple):             # Python 3.11: ([(place, group)], [text or None])
+        groups, parts = parts[0], list(parts[1])
+        for at, g in groups:
+            parts[at] = g
     out = []
     for x in parts:
         if isinstance(x, int):

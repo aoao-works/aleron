@@ -197,7 +197,12 @@ print(zs[:7], sorted(zs, key=len, reverse=True)[:3])
 @pytest.mark.parametrize("name", PROGRAMS)
 def test_same_as_python(name, tmp_path):
     src = PROGRAMS[name]
-    pyjs.generate(given.program(src))
+    try:
+        pyjs.generate(given.program(src))
+    except pyjs.NoJs as ex:
+        if sys.version_info[:2] != (3, 15) and str(ex) == "the order of a set":
+            pytest.skip("the order of sets is known of Python 3.15 only: this program runs on Python")
+        raise
     (tmp_path / "x.ale").write_text(src, encoding="utf-8")
     want, got = python(src, tmp_path), ale(tmp_path / "x.ale", tmp_path)
     assert want.returncode == 0, want.stderr
