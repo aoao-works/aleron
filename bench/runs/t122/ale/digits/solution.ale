@@ -1,0 +1,14 @@
+tr = read_csv("train.csv", cols=65, header=True)
+te = read_csv("test.csv", cols=65, header=True)
+xtr = tr[:, :64].reshape(-1, 1, 8, 8)
+ytr = tr[:, 64].long()
+xte = te[:, :64].reshape(-1, 1, 8, 8)
+yte = te[:, 64].long()
+
+model Net = Conv2d(1 -> 8, k=3, pad=1) |> relu |> MaxPool2d(2) |> Conv2d(8 -> 16, k=3, pad=1) |> relu |> MaxPool2d(2) |> flatten |> Linear(64 -> 4)
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(15):
+    for xb, yb in batches((xtr, ytr), size=64, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(xte), yte):.4f}")

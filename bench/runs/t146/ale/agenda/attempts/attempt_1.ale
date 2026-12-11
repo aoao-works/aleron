@@ -1,0 +1,132 @@
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def day_number(y, m, d):
+    # days since 1970-01-01
+    if m <= 2:
+        y -= 1
+    era = y // 400
+    yoe = y - era * 400
+    mp = (m + 9) % 12
+    doy = (153 * mp + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def civil(z):
+    z += 719468
+    era = z // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    d = doy - (153 * mp + 2) // 5 + 1
+    m = mp + 3 if mp < 10 else mp - 9
+    if m <= 2:
+        y += 1
+    return y, m, d
+
+
+def date_text(z):
+    y, m, d = civil(z)
+    return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+def hhmm(minute):
+    t = minute % 1440
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+# events: (start minute since 1970, duration, title)
+events = []
+with open("events.txt") as f:
+    lines = f.read().splitlines()
+for raw in lines:
+    text = raw.strip()
+    if text == "" or text.startswith("#"):
+        continue
+    date, hm, minutes, rep, title = text.split(None, 4)
+    parts = date.split("-")
+    y = int(parts[0])
+    mo = int(parts[1])
+    d = int(parts[2])
+    hour = int(hm[:2])
+    minute = int(hm[3:5])
+    duration = int(minutes)
+    kind, sep, count = rep.partition(":")
+    n = int(count) if sep else 1
+    z0 = day_number(y, mo, d)
+    days = []
+    if kind == "once":
+        days = [z0]
+    elif kind == "daily":
+        days = [z0 + i for i in range(n)]
+    elif kind == "weekly":
+        days = [z0 + 7 * i for i in range(n)]
+    elif kind == "workdays":
+        z = z0
+        while len(days) < n:
+            if (z + 3) % 7 < 5:
+                days.append(z)
+            z += 1
+    elif kind == "monthly":
+        k = 0
+        while len(days) < n:
+            total = mo - 1 + k
+            yy = y + total // 12
+            mm2 = total % 12 + 1
+            z = day_number(yy, mm2, d)
+            if civil(z) == (yy, mm2, d):
+                days.append(z)
+            k += 1
+    for z in days:
+        events.append((z * 1440 + hour * 60 + minute, duration, title))
+
+first_day = day_number(2024, 2, 26)
+last_day = day_number(2024, 3, 10)
+chosen = [e for e in events if first_day <= e[0] // 1440 <= last_day]
+chosen.sort(key=lambda e: (e[0], e[2]))
+
+current_day = None
+for start, duration, title in chosen:
+    z = start // 1440
+    if z != current_day:
+        current_day = z
+        print(f"{date_text(z)} {DAYS[(z + 3) % 7]}")
+    print(f"  {hhmm(start)}-{hhmm(start + duration)} {title}")
+
+conflicts = []
+for i in range(len(chosen)):
+    for j in range(i + 1, len(chosen)):
+        a = chosen[i]
+        b = chosen[j]
+        if (a[0], a[2]) <= (b[0], b[2]):
+            first, second = a, b
+        else:
+            first, second = b, a
+        if first[1] >= 1 and second[1] >= 1 and second[0] < first[0] + first[1]:
+            conflicts.append((second[0], first[2], second[2]))
+conflicts.sort()
+
+print("conflicts:")
+if not conflicts:
+    print("  none")
+for when, t1, t2 in conflicts:
+    print(f"  {date_text(when // 1440)} {hhmm(when)} {t1} / {t2}")
+
+intervals = sorted((e[0], e[0] + e[1]) for e in chosen if e[1] >= 1)
+stretches = []
+for s, e in intervals:
+    if stretches and s <= stretches[-1][1]:
+        if e > stretches[-1][1]:
+            stretches[-1][1] = e
+    else:
+        stretches.append([s, e])
+
+busy = sum(e - s for s, e in stretches)
+gap = 0
+for k in range(1, len(stretches)):
+    gap = max(gap, stretches[k][0] - stretches[k - 1][1])
+print(f"busy {busy // 60}h{busy % 60:02d}m")
+print(f"longest free {gap // 60}h{gap % 60:02d}m")

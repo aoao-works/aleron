@@ -1,0 +1,85 @@
+formulas = {}
+for line in open("cells.txt"):
+    if "=" in line:
+        parts = line.split("=")
+        formulas[parts[0].strip()] = parts[1].split()
+
+values = {}
+busy = set()
+
+
+def operand(token):
+    if token.isdigit():
+        return int(token)
+    return cell_value(token)
+
+
+def cell_value(name):
+    if name not in formulas:
+        return 0
+    if name in values:
+        return values[name]
+    if name in busy:
+        return None
+    busy.add(name)
+    result = eval_formula(formulas[name])
+    busy.discard(name)
+    values[name] = result
+    return result
+
+
+def eval_formula(tokens):
+    bad = False
+    total = 0
+    sign = 1
+    factor = 1
+    for token in tokens:
+        if token == "+" or token == "-":
+            total = total + sign * factor
+            sign = 1 if token == "+" else -1
+            factor = 1
+        elif token == "*":
+            continue
+        else:
+            value = operand(token)
+            if value is None:
+                bad = True
+            else:
+                factor = factor * value
+    total = total + sign * factor
+    if bad:
+        return None
+    return total
+
+
+keys = []
+for name in formulas:
+    keys.append((name[0], int(name[1:]), name))
+keys.sort()
+
+total_sum = 0
+errors = 0
+for key in keys:
+    name = key[2]
+    value = cell_value(name)
+    if value is None:
+        errors += 1
+        print(f"{name} error")
+    else:
+        total_sum += value
+        print(f"{name} {value}")
+
+used = set()
+for tokens in formulas.values():
+    for token in tokens:
+        if token[0].isalpha():
+            used.add(token)
+
+unused = []
+for key in keys:
+    if key[2] not in used:
+        unused.append(key[2])
+
+print(f"sum {total_sum}")
+print(f"errors {errors}")
+print("unused " + " ".join(unused))

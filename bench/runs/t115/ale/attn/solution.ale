@@ -1,0 +1,34 @@
+model AttnNet:
+    emb: Embedding(30 -> 32)
+    q, k, v, o: Linear(32 -> 32)
+    ln: LayerNorm(32)
+    head: Linear(32 -> 3)
+    def attn(self, h):
+        q = self.q(h)
+        k = self.k(h)
+        ws = []
+        for i in range(4):
+            qi = q[:, :, 8 * i:8 * i + 8]
+            ki = k[:, :, 8 * i:8 * i + 8]
+            ws.append(softmax(qi @ transpose(ki, 1, 2) / sqrt(8.0), dim=-1))
+        return stack(ws, dim=1)
+    def forward(self, ids):
+        h = self.emb(ids)
+        w = self.attn(h)
+        v = self.v(h)
+        outs = []
+        for i in range(4):
+            outs.append(w[:, i] @ v[:, :, 8 * i:8 * i + 8])
+        h = self.ln(h + self.o(concat(outs, dim=2)))
+        return self.head(mean(h, dim=1))
+
+X = randint([256, 10], 0, 30, seed=0)
+teacher = AttnNet(seed=0)
+y = cast(argmax(teacher(X), dim=1), i64)
+student = AttnNet(seed=1)
+opt = adam(student, lr=0.01)
+for s in range(300):
+    step(opt, cross_entropy(student(X), y))
+s = student.attn(student.emb(X)).shape
+print(f"attn_shape=[{s[0]}, {s[1]}, {s[2]}, {s[3]}]")
+print(f"acc={accuracy(student(X), y):.4f}")

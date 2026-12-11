@@ -1,0 +1,78 @@
+def is_digits(text):
+    if len(text) == 0:
+        return False
+    for ch in text:
+        if ch < "0" or ch > "9":
+            return False
+    return True
+
+
+def main():
+    text = open("app.txt").read()
+    lines = text.splitlines()
+    good = 0
+    bad = 0
+    levels = {"ERROR": 0, "INFO": 0, "WARN": 0}
+    services = {}
+    errors_by_hour = {}
+    for hour in range(24):
+        errors_by_hour[hour] = 0
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) != 4:
+            bad += 1
+            continue
+        hh = parts[0][0:2]
+        mm = parts[0][3:5]
+        if len(parts[0]) != 5 or parts[0][2] != ":":
+            bad += 1
+            continue
+        if not is_digits(hh) or not is_digits(mm):
+            bad += 1
+            continue
+        if int(hh) > 23 or int(mm) > 59:
+            bad += 1
+            continue
+        level = parts[1]
+        if level not in levels:
+            bad += 1
+            continue
+        service = parts[2]
+        if not is_digits(parts[3]):
+            bad += 1
+            continue
+        ms = int(parts[3])
+        good += 1
+        levels[level] += 1
+        if service not in services:
+            services[service] = [0, 0, 0]
+        stats = services[service]
+        stats[0] += ms
+        stats[1] = max(stats[1], ms)
+        stats[2] += 1
+        if level == "ERROR":
+            errors_by_hour[int(hh)] += 1
+    print("lines=" + str(good) + " bad=" + str(bad))
+    for level in ["ERROR", "INFO", "WARN"]:
+        print(level + " " + str(levels[level]))
+    rows = []
+    for service in services:
+        stats = services[service]
+        avg = stats[0] / stats[2]
+        rows.append((-avg, service, stats[1]))
+    rows.sort()
+    for row in rows:
+        print(row[1] + " avg=" + format(-row[0], ".1f") + " max=" + str(row[2]))
+    worst = 0
+    worst_count = -1
+    for hour in range(24):
+        if errors_by_hour[hour] > worst_count:
+            worst_count = errors_by_hour[hour]
+            worst = hour
+    worst_text = str(worst)
+    if worst < 10:
+        worst_text = "0" + worst_text
+    print("worst_hour=" + worst_text + " errors=" + str(worst_count))
+
+
+main()

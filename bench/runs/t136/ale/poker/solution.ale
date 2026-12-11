@@ -1,0 +1,110 @@
+FACE = {"J": 11, "Q": 12, "K": 13, "A": 14}
+
+KINDS = [
+    "high card",
+    "pair",
+    "two pairs",
+    "three",
+    "straight",
+    "flush",
+    "full house",
+    "four",
+    "straight flush",
+]
+
+
+def rank_of(text):
+    if text in FACE:
+        return FACE[text]
+    return int(text)
+
+
+def evaluate(cards):
+    # Returns (kind number, tie-break list); a bigger tuple is a better hand.
+    ranks = []
+    suits = set()
+    for card in cards:
+        ranks.append(rank_of(card[:-1]))
+        suits.add(card[-1])
+    counts = {}
+    for r in ranks:
+        counts[r] = counts.get(r, 0) + 1
+    # ranks that occur most often first, then the highest first
+    groups = sorted(counts.keys(), key=lambda r: (-counts[r], -r))
+    pattern = sorted([counts[r] for r in groups], reverse=True)
+    flush = len(suits) == 1
+    distinct = sorted(counts.keys())
+    straight = False
+    high = 0
+    if len(distinct) == 5:
+        if distinct[4] - distinct[0] == 4:
+            straight = True
+            high = distinct[4]
+        elif distinct == [2, 3, 4, 5, 14]:
+            straight = True
+            high = 5
+    if straight and flush:
+        kind = 8
+    elif pattern == [4, 1]:
+        kind = 7
+    elif pattern == [3, 2]:
+        kind = 6
+    elif flush:
+        kind = 5
+    elif straight:
+        kind = 4
+    elif pattern[0] == 3:
+        kind = 3
+    elif pattern == [2, 2, 1]:
+        kind = 2
+    elif pattern[0] == 2:
+        kind = 1
+    else:
+        kind = 0
+    if straight:
+        tie = [high]
+    else:
+        tie = groups
+    return (kind, tie)
+
+
+games = []
+players = []
+for line in open("hands.txt"):
+    line = line.strip()
+    if line == "":
+        continue
+    hands = []
+    for part in line.split(" | "):
+        name, cards = part.split(":", 1)
+        name = name.strip()
+        hands.append((name, evaluate(cards.split())))
+        if name not in players:
+            players.append(name)
+    games.append(hands)
+
+wins = {}
+for name in players:
+    wins[name] = 0
+
+for g, hands in enumerate(games):
+    best = None
+    for name, key in hands:
+        if best is None or key > best:
+            best = key
+    winners = []
+    for name, key in hands:
+        if key == best:
+            winners.append(name)
+    winners.sort()
+    kind = KINDS[best[0]]
+    if len(winners) == 1:
+        print(f"{g + 1}: {winners[0]} with {kind}")
+        wins[winners[0]] += 1
+    else:
+        print(f"{g + 1}: tie of {', '.join(winners)} with {kind}")
+
+print("")
+ranking = sorted(players, key=lambda p: (-wins[p], p))
+for name in ranking:
+    print(f"{name:<6}{wins[name]:>3}")

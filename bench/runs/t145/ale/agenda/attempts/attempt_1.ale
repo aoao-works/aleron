@@ -1,0 +1,157 @@
+WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+
+def days_from(y, m, d):
+    if m <= 2:
+        y -= 1
+    era = y // 400
+    yoe = y - era * 400
+    mp = (m + 9) % 12
+    doy = (153 * mp + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def civil(z):
+    z += 719468
+    era = z // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    d = doy - (153 * mp + 2) // 5 + 1
+    m = mp + 3 if mp < 10 else mp - 9
+    if m <= 2:
+        y += 1
+    return y, m, d
+
+
+def date_str(dd):
+    y, m, d = civil(dd)
+    return str(y) + '-' + str(m).zfill(2) + '-' + str(d).zfill(2)
+
+
+def hhmm(x):
+    return str(x // 60).zfill(2) + ':' + str(x % 60).zfill(2)
+
+
+def occurrence_days(kind, cnt, day0, sy, sm, sd):
+    if kind == 'once':
+        return [day0]
+    if kind == 'daily':
+        return [day0 + k for k in range(cnt)]
+    if kind == 'weekly':
+        return [day0 + 7 * k for k in range(cnt)]
+    res = []
+    if kind == 'workdays':
+        d = day0
+        while len(res) < cnt:
+            if (d + 3) % 7 < 5:
+                res.append(d)
+            d += 1
+        return res
+    k = 0
+    while len(res) < cnt:
+        total = sy * 12 + sm - 1 + k
+        ty = total // 12
+        tm = total % 12 + 1
+        cand = days_from(ty, tm, sd)
+        if civil(cand) == (ty, tm, sd):
+            res.append(cand)
+        k += 1
+    return res
+
+
+W0 = days_from(2024, 2, 26)
+W1 = days_from(2024, 3, 10)
+
+# each event: (start day, minute of day, minutes, title)
+events = []
+for raw in open('events.txt').read().replace('\r', '').split('\n'):
+    line = raw.strip()
+    if line == '' or line.startswith('#'):
+        continue
+    parts = line.split(None, 4)
+    ymd = parts[0].split('-')
+    sy = int(ymd[0])
+    sm = int(ymd[1])
+    sd = int(ymd[2])
+    hm = parts[1].split(':')
+    mod = int(hm[0]) * 60 + int(hm[1])
+    dur = int(parts[2])
+    rep = parts[3]
+    title = parts[4]
+    if ':' in rep:
+        kind, cnt_text = rep.split(':')
+        cnt = int(cnt_text)
+    else:
+        kind = rep
+        cnt = 1
+    day0 = days_from(sy, sm, sd)
+    for dd in occurrence_days(kind, cnt, day0, sy, sm, sd):
+        if W0 <= dd <= W1:
+            events.append((dd, mod, dur, title))
+
+out = []
+for dd in range(W0, W1 + 1):
+    today = [e for e in events if e[0] == dd]
+    if len(today) == 0:
+        continue
+    today.sort(key=lambda e: (e[1], e[3]))
+    out.append(date_str(dd) + ' ' + WD[(dd + 3) % 7])
+    for e in today:
+        end = (e[1] + e[2]) % 1440
+        out.append('  ' + hhmm(e[1]) + '-' + hhmm(end) + ' ' + e[3])
+
+# conflicts: pairs of events that start in the window and overlap
+found = []
+for i in range(len(events)):
+    for j in range(i + 1, len(events)):
+        x = events[i]
+        y = events[j]
+        xs = x[0] * 1440 + x[1]
+        ys = y[0] * 1440 + y[1]
+        if xs > ys or (xs == ys and x[3] > y[3]):
+            x, y = y, x
+            xs, ys = ys, xs
+        if x[2] < 1 or y[2] < 1:
+            continue
+        if ys < xs + x[2]:
+            found.append((ys, x[3], y[3]))
+found.sort()
+
+out.append('conflicts:')
+if len(found) == 0:
+    out.append('  none')
+for ys, t1, t2 in found:
+    out.append('  ' + date_str(ys // 1440) + ' ' + hhmm(ys % 1440) + ' ' + t1 + ' / ' + t2)
+
+busy = set()
+for e in events:
+    s = e[0] * 1440 + e[1]
+    for m in range(s, s + e[2]):
+        busy.add(m)
+
+ms = sorted(busy)
+busy_total = len(ms)
+longest = 0
+if busy_total > 0:
+    run_start = ms[0]
+    prev = ms[0]
+    prev_end = None
+    for m in ms[1:]:
+        if m != prev + 1:
+            if prev_end is not None and run_start - prev_end > longest:
+                longest = run_start - prev_end
+            prev_end = prev + 1
+            run_start = m
+        prev = m
+    if prev_end is not None and run_start - prev_end > longest:
+        longest = run_start - prev_end
+
+out.append('busy ' + str(busy_total // 60) + 'h' + str(busy_total % 60).zfill(2) + 'm')
+out.append('longest free ' + str(longest // 60) + 'h' + str(longest % 60).zfill(2) + 'm')
+
+for line in out:
+    print(line)

@@ -1,0 +1,35 @@
+tr = read_csv("train.csv")
+te = read_csv("test.csv")
+x, y = tr[:, :8], tr[:, 8].long()
+xt, yt = te[:, :8], te[:, 8].long()
+torch.manual_seed(0)
+perm = torch.randperm(x.shape[0])
+x = x[perm]
+y = y[perm]
+mu = x.mean(0)
+sd = x.std(0)
+x = (x - mu) / sd
+xt = (xt - mu) / sd
+fit_x, fit_y = x[:640], y[:640]
+mon_x, mon_y = x[640:], y[640:]
+model = nn.Sequential(nn.Linear(8, 64), nn.ReLU(), nn.Linear(64, 3))
+opt = adam(model, lr=0.01)
+best_acc = -1.0
+best_epoch = 0
+best_model = None
+bad = 0
+for epoch in range(50):
+    for xb, yb in batches(fit_x, fit_y, size=32):
+        step(opt, F.cross_entropy(model(xb), yb))
+    a = accuracy(model(mon_x), mon_y)
+    if a > best_acc:
+        best_acc = a
+        best_epoch = epoch
+        best_model = copy(model)
+        bad = 0
+    else:
+        bad += 1
+        if bad == 5:
+            break
+print(f"best_epoch={best_epoch}")
+print(f"test_acc={accuracy(best_model(xt), yt)}")

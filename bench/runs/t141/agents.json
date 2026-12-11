@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks",
+ "note": "Two Python and two Aleron sessions at the same time (t141 and t142), on ten tasks that nothing in Aleron was tuned on (bench/general/make_fresh_data.py). Aleron's line as in t137/t138. Runs t139 and t140 were stopped and left out: the harness did not copy the .json, .log and .md data files. t141 ale agenda: the first submission failed at run time because Aleron's own `split` did not know `split(None, n)`. t142 py interp: `threading.stack_size(256 MB)` is refused on this machine.",
+ "sessions": {
+  "py/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 134578,
+   "first_submissions_passed": 10
+  },
+  "ale/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 121380,
+   "first_submissions_passed": 9
+  }
+ }
+}

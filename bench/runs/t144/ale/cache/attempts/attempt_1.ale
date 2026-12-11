@@ -1,0 +1,99 @@
+caches = {}
+clock = 0
+
+
+def tick():
+    global clock
+    clock += 1
+    return clock
+
+
+def evict(c):
+    entries = c["entries"]
+    kind = c["kind"]
+    victim = None
+    for key in entries:
+        e = entries[key]
+        if victim is None:
+            victim = key
+        else:
+            v = entries[victim]
+            if kind == "lru":
+                better = e["last"] < v["last"]
+            elif kind == "fifo":
+                better = e["seq"] < v["seq"]
+            else:
+                better = (e["uses"], e["last"]) < (v["uses"], v["last"])
+            if better:
+                victim = key
+    del entries[victim]
+    c["thrown"] += 1
+
+
+lines = open("commands.txt").read().split("\n")
+for line in lines:
+    line = line.strip()
+    if line == "":
+        continue
+    parts = line.split(" ")
+    cmd = parts[0]
+
+    if cmd == "new":
+        caches[parts[1]] = {"kind": parts[2], "cap": int(parts[3]), "entries": {},
+                            "hits": 0, "misses": 0, "thrown": 0}
+        continue
+
+    name = parts[1]
+    if name not in caches:
+        print("no cache " + name)
+        continue
+    c = caches[name]
+    entries = c["entries"]
+
+    if cmd == "put":
+        key = parts[2]
+        value = parts[3]
+        now = tick()
+        if key in entries:
+            entries[key]["v"] = value
+            entries[key]["last"] = now
+            entries[key]["uses"] += 1
+        else:
+            if len(entries) >= c["cap"]:
+                evict(c)
+            entries[key] = {"v": value, "seq": now, "last": now, "uses": 1}
+
+    elif cmd == "get":
+        key = parts[2]
+        now = tick()
+        if key in entries:
+            c["hits"] += 1
+            entries[key]["last"] = now
+            entries[key]["uses"] += 1
+            print(entries[key]["v"])
+        else:
+            c["misses"] += 1
+            print("miss")
+
+    elif cmd == "drop":
+        key = parts[2]
+        if key in entries:
+            del entries[key]
+            print("dropped")
+        else:
+            print("miss")
+
+    elif cmd == "keys":
+        if len(entries) == 0:
+            print("empty")
+        else:
+            print(",".join(sorted(entries.keys())))
+
+    elif cmd == "stats":
+        gets = c["hits"] + c["misses"]
+        if gets == 0:
+            rate = "0.0"
+        else:
+            rate = "%.1f" % (100.0 * c["hits"] / gets)
+        print(name + " hits " + str(c["hits"]) + " misses " + str(c["misses"])
+              + " thrown out " + str(c["thrown"]) + " rate " + rate + "%")

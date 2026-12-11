@@ -1,0 +1,30 @@
+def attend(m, ids):
+    h = m.emb(ids)
+    b = ids.shape[0]
+    t = ids.shape[1]
+    q = transpose(reshape(m.q(h), [b, t, 4, 8]), 1, 2)
+    k = transpose(reshape(m.k(h), [b, t, 4, 8]), 1, 2)
+    v = transpose(reshape(m.v(h), [b, t, 4, 8]), 1, 2)
+    w = softmax(q @ transpose(k, 2, 3) / sqrt(8.0), dim=-1)
+    c = reshape(transpose(w @ v, 1, 2), [b, t, 32])
+    (w, m.ln(h + m.o(c)))
+
+model AttnNet:
+    emb: Embedding(30 -> 32)
+    q, k, v, o: Linear(32 -> 32)
+    ln: LayerNorm(32)
+    head: Linear(32 -> 3)
+    def forward(self, ids):
+        _w, z = attend(self, ids)
+        self.head(mean(z, dim=1))
+
+X = randint([256, 10], 0, 30, seed=0)
+teacher = AttnNet(seed=1)
+y = argmax(teacher(X), dim=1)
+s = AttnNet(seed=2)
+opt = adam(s, lr=0.01)
+for i in range(300):
+    step(opt, cross_entropy(s(X), y))
+w, _z = attend(s, X)
+print(f"attn_shape=[{w.shape[0]}, {w.shape[1]}, {w.shape[2]}, {w.shape[3]}]")
+print(f"acc={accuracy(s(X), y):.4f}")

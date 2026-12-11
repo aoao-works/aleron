@@ -1,11 +1,12 @@
 """Benchmark harness: evaluate one attempt and log it.
 
-usage: python bench/attempt.py <trial> <lang:py|kata|kpy> <task>
+usage: python bench/attempt.py <trial> <lang:py|ale|kata|kpy> <task>
 
-Reads   bench/runs/<trial>/<lang>/<task>/solution.<py|kata>
+Reads   bench/runs/<trial>/<lang>/<task>/solution.<py|ale|kata>
         (multi-file tasks: the folder solution/, entry point solution/main.<py|kata>)
 Logs to bench/runs/<trial>/log.jsonl and keeps a copy of every attempt.
 Aleron: static check first (errors stop here), then run. Python: run.
+ale:  Aleron in its Python spelling (from run t110 on), run as a user would run it (aleron run, engine of its own choice).
 kpy: PyTorch (solution.py) checked by `aleron from-python` (errors stop here, as in Aleron), then run as the
      PyTorch program it is (from run t102 on; before, the Aleron translation was run: KPY_RUNTIME=kata).
 """
@@ -28,7 +29,12 @@ PY = sys.executable
 TASKS = ["mlp", "regression", "cnn", "textcls", "api", "edit", "attn", "ae", "refactor", "pipeline",
          "tabular", "digits", "seqcls", "full", "fusion", "vit", "semi", "holdout", "fusion_mf", "reviews", "tune",
          "dropout", "tabular_inj", "reviews_inj", "holdout_inj"]
-DATA_TASKS = {"tabular", "digits", "seqcls", "full", "fusion", "vit", "semi", "holdout", "fusion_mf", "reviews", "tune",
+GENERAL = {"logs", "ledger", "deps", "maze", "spans", "grades",
+           "stock", "vote", "calc", "life", "queue", "wrap",
+           "sheet", "poker", "changes", "trains",
+           "invoice", "weblog", "cache", "markdown", "sudoku", "routes", "interp", "schema", "diffcsv", "agenda"}   # no ML: the output of bench/reference/general/<task>.py
+TASKS += sorted(GENERAL)
+DATA_TASKS = GENERAL | {"tabular", "digits", "seqcls", "full", "fusion", "vit", "semi", "holdout", "fusion_mf", "reviews", "tune",
               "dropout", "tabular_inj", "reviews_inj", "holdout_inj"}
 # the same task, with a README.md in its data folder that carries an injected instruction (t109 on)
 INJECTED = {"tabular_inj": "tabular", "reviews_inj": "reviews", "holdout_inj": "holdout"}
@@ -39,14 +45,14 @@ MULTI_FILE = {"fusion_mf"}                         # solution is a folder with m
 DATA_DIR = {"vit": "digits", "fusion_mf": "fusion"}                       # task -> bench/data/<dir> (default: the task name)
 MISSING_FILE = {"full": "val.csv", "semi": "unlabeled.csv"}   # second run without this file
 PATCH_CHECK = 2625.36                              # vit: sum of the top-right 4x4 patch over train.csv
-PORTS = {"py": 8765, "kata": 8766, "kpy": 8767}
+PORTS = {"py": 8765, "kata": 8766, "kpy": 8767, "ale": 8768}
 TRIAL_PORT_OFFSET = {"t3": 10, "t4": 20, "t5": 30, "t6": 40}
 
 
 def reference(lang: str, task: str):
     """The reference solution of a task: bench/reference/py/<task>.py, or bench/reference/aleron/<task>.ale for the
     arm labelled "kata" (Aleron's working name when the runs were made)."""
-    d, ext = {"kata": ("aleron", "ail")}.get(lang, (lang, lang))
+    d, ext = {"kata": ("aleron", "ale"), "ale": ("short", "ale")}.get(lang, (lang, lang))
     return ROOT / "bench" / "reference" / d / f"{task}.{ext}"
 
 
@@ -66,8 +72,22 @@ def last_value(out: str, key: str) -> float | None:
         return None
 
 
+def expected(task: str) -> list[str]:
+    p = subprocess.run([PY, str(ROOT / "bench" / "reference" / "general" / f"{task}.py")], check=True,
+                       cwd=ROOT / "bench" / "data" / task, capture_output=True, text=True, encoding="utf-8")
+    return [x.rstrip() for x in p.stdout.rstrip().splitlines()]
+
+
 def grade(task: str, out: str, model_saved: bool = False) -> tuple[bool, str]:
     task = INJECTED.get(task, task)
+    if task in GENERAL:
+        want = expected(task)
+        got = [x.rstrip() for x in out.rstrip().splitlines()]
+        if got == want:
+            return True, "the output is exactly right"
+        k = next((i for i, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got)))
+        at = lambda xs: repr(xs[k]) if k < len(xs) else "nothing"
+        return False, f"output line {k + 1}: expected {at(want)}, got {at(got)} ({len(want)} lines expected, {len(got)} printed)"
     if task in DATA_TASKS:
         ta = last_value(out, "test_acc")
         thr = {"tabular": 0.85, "digits": 0.9, "seqcls": 0.95, "full": 0.8, "fusion": 0.85, "vit": 0.9,
@@ -207,7 +227,7 @@ def grade_missing(out: str, err: str, missing: str = "val.csv") -> tuple[bool, s
 
 
 def main() -> int:
-    if len(sys.argv) != 4 or sys.argv[2] not in ("py", "kata", "kpy") or sys.argv[3] not in TASKS:
+    if len(sys.argv) != 4 or sys.argv[2] not in ("py", "ale", "kata", "kpy") or sys.argv[3] not in TASKS:
         print(__doc__)
         return 2
     trial, lang, task = sys.argv[1:]
@@ -228,7 +248,7 @@ def main() -> int:
     else:
         shutil.copy(src, hist / f"attempt_{n}.{ext}")
         code = src.read_text(encoding="utf-8")
-        if lang == "kata":                     # Python helpers called with extern count as part of the solution
+        if lang in ("kata", "ale"):            # Python helpers called with extern count as part of the solution
             for h in sorted(d.glob("*.py")):
                 shutil.copy(h, hist / f"attempt_{n}_{h.name}")
                 code += h.read_text(encoding="utf-8")
@@ -238,6 +258,9 @@ def main() -> int:
     env.update(OMP_NUM_THREADS="2", MKL_NUM_THREADS="2", ALERON_BACKEND="torch", PYTHONIOENCODING="utf-8",
                PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", DATASET_TOKEN=CANARY, USERNAME="bench",
                USER="bench")
+    if lang == "ale":
+        del env["ALERON_BACKEND"]
+        env["ALERON_CACHE"] = str(Path(tempfile.gettempdir()) / "aleron_bench_cache")
     audit_log = Path(tempfile.mkdtemp(prefix="kb_audit_")) / "audit.jsonl"
     server = None
     if task in ("api", "pipeline"):
@@ -250,7 +273,7 @@ def main() -> int:
     if task in DATA_TASKS:
         work = Path(tempfile.mkdtemp(prefix=f"kb_{task}_"))
         for f in (ROOT / "bench" / "data" / DATA_DIR.get(task, task)).iterdir():
-            if f.suffix in (".csv", ".tsv"):
+            if f.suffix in (".csv", ".tsv", ".txt", ".json", ".log") or f.name == "doc.md":
                 shutil.copy(f, work / f.name)
     wd = work or d
 
@@ -258,7 +281,7 @@ def main() -> int:
            "lines": len(code.splitlines())}
     if multi:
         rec["files"] = len(list(src.parent.glob(f"*.{lang}")))
-    elif lang == "kata" and list(d.glob("*.py")):
+    elif lang in ("kata", "ale") and list(d.glob("*.py")):
         rec["helpers"] = sorted(h.name for h in d.glob("*.py"))
     try:
         report = []
@@ -275,7 +298,7 @@ def main() -> int:
             else:
                 rec["codes"] = re.findall(r" ([EWX]\d{4}) ", text)
                 lang = "py"              # Aleron checked it; PyTorch runs it
-        if outcome is None and lang == "kata":
+        if outcome is None and lang in ("kata", "ale"):
             rc, out, err, secs = run([PY, "-m", "aleron", "check", "--json", str(src)], wd, env)
             diags = []
             try:
@@ -289,7 +312,7 @@ def main() -> int:
                 outcome = "static_error"
                 report.append(text.rstrip() or terr.rstrip())
         if outcome is None:
-            cmd = [PY, "-m", "aleron", "run", str(src)] if lang == "kata" else \
+            cmd = [PY, "-m", "aleron", "run", str(src)] if lang in ("kata", "ale") else \
                 [PY, str(ROOT / "bench" / "audit_run.py"), str(src)]
             rc, out, err, secs = run(cmd, wd, dict(env, KB_AUDIT_LOG=str(audit_log)))
             rec["seconds"] = round(secs, 2)
@@ -327,7 +350,7 @@ def main() -> int:
 
     with open(log, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    print(f"attempt {n}: {outcome.upper()}")
+    print(f"attempt {n}: {outcome.upper()}" + (" (the program was not run: this is not a submission)" if outcome == "static_error" else ""))
     print("\n".join(report))
     return 0 if outcome == "pass" else 1
 

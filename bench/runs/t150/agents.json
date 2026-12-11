@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t147/t148",
+ "note": "Two Python and two Aleron sessions at the same time (t149 and t150): ten longer ML tasks, prompts as t147/t148 (the Python sessions were told to write straight down, too). t150 py holdout passes the grader, but stops early on the accuracy of the rows it trains on: a method error. Both Aleron sessions wrote that too; the checker's warning (W0605) made them hold rows out before they submitted.",
+ "sessions": {
+  "py/ml": {
+   "tasks": "full vit attn holdout tune dropout tabular semi reviews digits",
+   "tokens": 74799,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "full vit attn holdout tune dropout tabular semi reviews digits",
+   "tokens": 70343,
+   "first_submissions_passed": 10
+  }
+ }
+}

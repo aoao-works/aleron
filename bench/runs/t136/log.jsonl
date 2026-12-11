@@ -1,0 +1,21 @@
+{"ts": 1796920855.9559848, "trial": "t136", "lang": "ale", "task": "queue", "n": 1, "chars": 1024, "lines": 41, "codes": [], "seconds": 0.25, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920870.8755062, "trial": "t136", "lang": "ale", "task": "wrap", "n": 1, "chars": 1337, "lines": 59, "codes": [], "seconds": 0.3, "grade": "output line 1: expected \"  1| window to quiet window garden, home it's\", got \"  1 | window to quiet window garden, home it's\" (34 lines expected, 34 printed)", "outcome": "wrong_output"}
+{"ts": 1796920877.4599028, "trial": "t136", "lang": "ale", "task": "wrap", "n": 2, "chars": 1336, "lines": 59, "codes": [], "seconds": 0.28, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920897.4022744, "trial": "t136", "lang": "ale", "task": "sheet", "n": 1, "chars": 1690, "lines": 78, "codes": [], "seconds": 0.21, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920919.6541142, "trial": "t136", "lang": "ale", "task": "poker", "n": 1, "chars": 2589, "lines": 110, "codes": [], "seconds": 0.15, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920936.6122117, "trial": "t136", "lang": "ale", "task": "changes", "n": 1, "chars": 1817, "lines": 76, "codes": [], "seconds": 0.27, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920961.9526052, "trial": "t136", "lang": "ale", "task": "trains", "n": 1, "chars": 2558, "lines": 98, "codes": [], "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920975.0479574, "trial": "t136", "lang": "ale", "task": "stock", "n": 1, "chars": 1468, "lines": 61, "codes": [], "seconds": 0.15, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796920989.6611402, "trial": "t136", "lang": "ale", "task": "spans", "n": 1, "chars": 2010, "lines": 83, "codes": [], "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921012.9158194, "trial": "t136", "lang": "py", "task": "queue", "n": 1, "chars": 1090, "lines": 40, "seconds": 0.18, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921014.944736, "trial": "t136", "lang": "ale", "task": "calc", "n": 1, "chars": 2981, "lines": 123, "codes": [], "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921017.7417994, "trial": "t136", "lang": "py", "task": "wrap", "n": 1, "chars": 1130, "lines": 50, "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921022.04903, "trial": "t136", "lang": "py", "task": "sheet", "n": 1, "chars": 1867, "lines": 82, "seconds": 0.16, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921025.9920893, "trial": "t136", "lang": "py", "task": "poker", "n": 1, "chars": 2266, "lines": 81, "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921030.358688, "trial": "t136", "lang": "py", "task": "changes", "n": 1, "chars": 1670, "lines": 64, "seconds": 0.22, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921031.4927902, "trial": "t136", "lang": "ale", "task": "life", "n": 1, "chars": 1697, "lines": 81, "codes": [], "seconds": 0.19, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921034.8373234, "trial": "t136", "lang": "py", "task": "trains", "n": 1, "chars": 1852, "lines": 66, "seconds": 0.18, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921038.8407674, "trial": "t136", "lang": "py", "task": "stock", "n": 1, "chars": 1494, "lines": 52, "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921042.5789666, "trial": "t136", "lang": "py", "task": "spans", "n": 1, "chars": 1522, "lines": 66, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921045.834952, "trial": "t136", "lang": "py", "task": "calc", "n": 1, "chars": 2545, "lines": 122, "seconds": 0.15, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796921049.754029, "trial": "t136", "lang": "py", "task": "life", "n": 1, "chars": 1156, "lines": 46, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}

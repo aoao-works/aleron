@@ -1,0 +1,91 @@
+def read_lines(name):
+    text = open(name).read()
+    out = []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line != "":
+            out.append(line)
+    return out
+
+RANKS = {"J": 11, "Q": 12, "K": 13, "A": 14}
+KINDS = ["high card", "pair", "two pairs", "three", "straight", "flush", "full house", "four", "straight flush"]
+
+def rank_of(text):
+    if text in RANKS:
+        return RANKS[text]
+    return int(text)
+
+def evaluate(cards):
+    counts = {}
+    suits = set()
+    for c in cards:
+        r = rank_of(c[:-1])
+        counts[r] = counts.get(r, 0) + 1
+        suits.add(c[-1])
+    ordered = sorted(counts.keys(), key=lambda r: (-counts[r], -r))
+    pattern = sorted([counts[r] for r in counts], reverse=True)
+    flush = len(suits) == 1
+    distinct = sorted(counts.keys())
+    straight = False
+    high = 0
+    if len(distinct) == 5:
+        if distinct[4] - distinct[0] == 4:
+            straight = True
+            high = distinct[4]
+        elif distinct == [2, 3, 4, 5, 14]:
+            straight = True
+            high = 5
+    if straight and flush:
+        cat = 8
+    elif pattern[0] == 4:
+        cat = 7
+    elif pattern == [3, 2]:
+        cat = 6
+    elif flush:
+        cat = 5
+    elif straight:
+        cat = 4
+    elif pattern[0] == 3:
+        cat = 3
+    elif pattern == [2, 2, 1]:
+        cat = 2
+    elif pattern[0] == 2:
+        cat = 1
+    else:
+        cat = 0
+    if straight:
+        tb = [high]
+    else:
+        tb = ordered
+    return (cat, tb)
+
+wins = {}
+game_no = 0
+for line in read_lines("hands.txt"):
+    game_no = game_no + 1
+    scored = []
+    for part in line.split(" | "):
+        name, cards_text = part.split(": ")
+        if name not in wins:
+            wins[name] = 0
+        scored.append((name, evaluate(cards_text.split())))
+    best = None
+    for name, key in scored:
+        if best is None or key > best:
+            best = key
+    winners = []
+    for name, key in scored:
+        if key == best:
+            winners.append(name)
+    winners.sort()
+    kind = KINDS[best[0]]
+    if len(winners) == 1:
+        wins[winners[0]] = wins[winners[0]] + 1
+        print(str(game_no) + ": " + winners[0] + " with " + kind)
+    else:
+        print(str(game_no) + ": tie of " + ", ".join(winners) + " with " + kind)
+
+print("")
+names = sorted(wins.keys(), key=lambda n: (-wins[n], n))
+for n in names:
+    print(n.ljust(6) + str(wins[n]).rjust(3))

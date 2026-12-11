@@ -1,0 +1,94 @@
+def tokenize(s):
+    toks = []
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == " ":
+            i += 1
+        elif c in "+-*/()":
+            toks.append(c)
+            i += 1
+        elif c in "0123456789":
+            j = i
+            while j < len(s) and s[j] in "0123456789":
+                j += 1
+            toks.append(s[i:j])
+            i = j
+        else:
+            return (False, [])
+    toks.append("END")
+    return (True, toks)
+
+def num_value(t):
+    v = 0
+    for c in t:
+        v = v * 10 + ord(c) - 48
+    return v
+
+# Every parse function returns (bad, value, zero, next_index).
+# bad: syntax error; zero: a division by zero happened somewhere.
+
+def primary(toks, i):
+    t = toks[i]
+    if t[0] in "0123456789":
+        return (False, num_value(t), False, i + 1)
+    if t == "(":
+        bad, v, z, j = expr(toks, i + 1)
+        if bad or toks[j] != ")":
+            return (True, 0, False, j)
+        return (False, v, z, j + 1)
+    return (True, 0, False, i)
+
+def unary(toks, i):
+    if toks[i] == "-":
+        bad, v, z, j = unary(toks, i + 1)
+        return (bad, -v, z, j)
+    return primary(toks, i)
+
+def term(toks, i):
+    bad, v, z, j = unary(toks, i)
+    while not bad and (toks[j] == "*" or toks[j] == "/"):
+        op = toks[j]
+        bad, w, z2, j = unary(toks, j + 1)
+        z = z or z2
+        if op == "*":
+            v = v * w
+        elif w == 0:
+            z = True
+            v = 0
+        else:
+            v = v // w
+    return (bad, v, z, j)
+
+def expr(toks, i):
+    bad, v, z, j = term(toks, i)
+    while not bad and (toks[j] == "+" or toks[j] == "-"):
+        op = toks[j]
+        bad, w, z2, j = term(toks, j + 1)
+        z = z or z2
+        if op == "+":
+            v = v + w
+        else:
+            v = v - w
+    return (bad, v, z, j)
+
+text = read_file("exprs.txt")?
+lines = text.splitlines()
+
+n = 0
+total = 0
+for line in lines:
+    n += 1
+    ok_t, toks = tokenize(line)
+    if not ok_t:
+        print(f"{n}: syntax error")
+    else:
+        bad, v, z, j = expr(toks, 0)
+        if bad or toks[j] != "END":
+            print(f"{n}: syntax error")
+        elif z:
+            print(f"{n}: division by zero")
+        else:
+            print(f"{n}: {v}")
+            total += v
+print(f"sum {total}")

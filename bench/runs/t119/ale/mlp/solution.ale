@@ -1,0 +1,12 @@
+model Net = Linear(20 -> 32) |> relu |> Linear(32 -> 4)
+
+X = randn([512, 20], seed=0)
+W = randn([20, 4], seed=1)
+y = argmax(X @ W, dim=1)
+
+m = Net(seed=2)
+opt = adam(m, lr=0.01)
+for s in range(300):
+    loss = step(opt, cross_entropy(m(X), y))
+
+print(f"acc={accuracy(m(X), y):.4f}")

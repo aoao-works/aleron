@@ -1,0 +1,18 @@
+model Enc = Linear(32 -> 16) |> relu |> Linear(16 -> 4)
+model Dec = Linear(4 -> 16) |> relu |> Linear(16 -> 32)
+model AE:
+    enc: Enc
+    dec: Dec
+    def forward(self, x): self.dec(self.enc(x))
+model Head = Linear(4 -> 3)
+z = randn([512, 4], seed=1)
+x = tanh(z @ randn([4, 32], seed=2))
+y = argmax(z @ randn([4, 3], seed=3), dim=1)
+m = AE(seed=0)
+opt = adam(m, lr=0.01)
+for _ in range(500): step(opt, mse(m(x), x))
+print("recon={mse(m(x), x)}")
+h = Head(seed=4)
+hopt = adam(h, lr=0.05)
+for _ in range(300): step(hopt, cross_entropy(h(m.enc(x)), y))
+print("acc={accuracy(h(m.enc(x)), y)}")

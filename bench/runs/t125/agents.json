@@ -1,0 +1,12 @@
+{
+ "model": "haiku",
+ "prompt": "as t119/t120",
+ "note": "Aleron only. Its guide: PyTorch without imports, with a few short forms (ml.md in this folder)",
+ "sessions": {
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 61371,
+   "first_submissions_passed": 10
+  }
+ }
+}

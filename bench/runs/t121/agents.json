@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t119/t120",
+ "note": "the guide holds two complete programs; PyTorch's own spellings are accepted; the Python agent read bench/attempt.py against its instructions",
+ "sessions": {
+  "py/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 72858,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 73570,
+   "first_submissions_passed": 10
+  }
+ }
+}

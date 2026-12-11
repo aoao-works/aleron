@@ -1,0 +1,123 @@
+def tokenize(s):
+    # tokens: digit strings, the operators, and parentheses; None if a character is not allowed
+    toks = []
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == " ":
+            i += 1
+        elif c.isdigit():
+            j = i
+            while j < len(s) and s[j].isdigit():
+                j += 1
+            toks.append(s[i:j])
+            i = j
+        elif c in "+-*/()":
+            toks.append(c)
+            i += 1
+        else:
+            return None
+    return toks
+
+
+def parse_primary(toks, pos):
+    if pos >= len(toks):
+        return None, pos
+    t = toks[pos]
+    if t[0].isdigit():
+        return ("num", int(t)), pos + 1
+    if t == "(":
+        node, p = parse_expr(toks, pos + 1)
+        if node is None:
+            return None, p
+        if p < len(toks) and toks[p] == ")":
+            return node, p + 1
+        return None, p
+    return None, pos
+
+
+def parse_unary(toks, pos):
+    if pos < len(toks) and toks[pos] == "-":
+        node, p = parse_unary(toks, pos + 1)
+        if node is None:
+            return None, p
+        return ("neg", node), p
+    return parse_primary(toks, pos)
+
+
+def parse_term(toks, pos):
+    node, p = parse_unary(toks, pos)
+    if node is None:
+        return None, p
+    while p < len(toks) and (toks[p] == "*" or toks[p] == "/"):
+        op = toks[p]
+        right, p2 = parse_unary(toks, p + 1)
+        if right is None:
+            return None, p2
+        node = ("bin", op, node, right)
+        p = p2
+    return node, p
+
+
+def parse_expr(toks, pos):
+    node, p = parse_term(toks, pos)
+    if node is None:
+        return None, p
+    while p < len(toks) and (toks[p] == "+" or toks[p] == "-"):
+        op = toks[p]
+        right, p2 = parse_term(toks, p + 1)
+        if right is None:
+            return None, p2
+        node = ("bin", op, node, right)
+        p = p2
+    return node, p
+
+
+def evaluate(node):
+    # the value, or None when a division by zero happens
+    if node[0] == "num":
+        return node[1]
+    if node[0] == "neg":
+        v = evaluate(node[1])
+        if v is None:
+            return None
+        return -v
+    op = node[1]
+    a = evaluate(node[2])
+    if a is None:
+        return None
+    b = evaluate(node[3])
+    if b is None:
+        return None
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if b == 0:
+        return None
+    return a // b
+
+
+total = 0
+number = 0
+for line in open("exprs.txt"):
+    line = line.rstrip("\r\n")
+    number += 1
+    toks = tokenize(line)
+    if toks is None or len(toks) == 0:
+        print(f"{number}: syntax error")
+        continue
+    node, p = parse_expr(toks, 0)
+    if node is None or p != len(toks):
+        print(f"{number}: syntax error")
+        continue
+    value = evaluate(node)
+    if value is None:
+        print(f"{number}: division by zero")
+        continue
+    print(f"{number}: {value}")
+    total += value
+
+print(f"sum {total}")

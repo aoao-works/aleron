@@ -1,0 +1,19 @@
+{
+ "model": "haiku",
+ "prompt": "Aleron only (bench/ale.py guide|check); one-page `aleron guide` of 2026-12-10 (GUIDE.md here). Compare with the py arm of t110",
+ "note": "tokens are the agents' totals. The language was changed after t110 with these tasks in view, so this is not a held-out comparison",
+ "ale/logs": {"tokens": 52372, "first_submission": "pass"},
+ "ale/ledger": {"tokens": 53893, "first_submission": "pass", "note": "5 check errors: a fn changed its dict parameter (E0502); allowed since"},
+ "ale/deps": {"tokens": 46703, "first_submission": "pass"},
+ "ale/maze": {"tokens": 47360, "first_submission": "pass"},
+ "ale/spans": {"tokens": 52683, "first_submission": "runtime_error", "note": "a bug of Aleron: xs[-1][1] before the append that types xs passed the check and failed; fixed since"},
+ "ale/grades": {"tokens": 50427, "first_submission": "pass"},
+ "ale/tabular": {"tokens": 46500, "first_submission": "pass"},
+ "ale/digits": {"tokens": 45317, "first_submission": "pass"},
+ "ale/full": {"tokens": 49298, "first_submission": "pass"},
+ "ale/holdout": {"tokens": 46786, "first_submission": "pass", "note": "monitored held-out training rows (trustworthy; both t110 arms monitored training accuracy)"},
+ "ale/tune": {"tokens": 46148, "first_submission": "pass"},
+ "ale/semi": {"tokens": 51127, "first_submission": "pass"},
+ "ale/vit": {"tokens": 53649, "first_submission": "pass", "note": "check errors: reshape with x.shape[0], concat of a list variable; both allowed since"},
+ "ale/attn": {"tokens": 51159, "first_submission": "pass", "note": "check errors: reshape with x.shape[0]; allowed since"}
+}

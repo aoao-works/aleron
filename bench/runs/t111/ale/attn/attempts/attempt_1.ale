@@ -1,0 +1,34 @@
+model AttnNet:
+    emb: Embedding(30 -> 32)
+    q, k, v: Linear(32 -> 32)
+    proj: Linear(32 -> 32)
+    ln: LayerNorm(32)
+    out: Linear(32 -> 3)
+    def attn(self, x):
+        h = self.emb(x)
+        qh = transpose(reshape(self.q(h), [256, 10, 4, 8]), 1, 2)
+        kh = transpose(reshape(self.k(h), [256, 10, 4, 8]), 1, 2)
+        softmax(qh @ transpose(kh, 2, 3) / sqrt(8.0), dim=-1)
+    def forward(self, x):
+        h = self.emb(x)
+        w = self.attn(x)
+        vh = transpose(reshape(self.v(h), [256, 10, 4, 8]), 1, 2)
+        ctx = transpose(w @ vh, 1, 2)
+        merged = reshape(ctx, [256, 10, 32])
+        o = self.ln(h + self.proj(merged))
+        self.out(mean(o, dim=1))
+
+X = randint([256, 10], 0, 30, seed=0)
+teacher = AttnNet(seed=1)
+y = cast(argmax(teacher(X), dim=1), i64)
+
+student = AttnNet(seed=2)
+opt = adam(student, lr=0.01)
+for i in range(300):
+    loss = step(opt, cross_entropy(student(X), y))
+
+w = student.attn(X)
+s = w.shape
+print(f"attn_shape=[{s[0]}, {s[1]}, {s[2]}, {s[3]}]")
+acc = accuracy(student(X), y)
+print(f"acc={acc:.4f}")

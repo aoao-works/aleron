@@ -1,0 +1,56 @@
+paragraphs = []
+current = []
+for line in read_file("text.txt")?.splitlines():
+    if line.strip() == "":
+        if current != []:
+            paragraphs.append(current)
+            current = []
+    else:
+        current.extend(line.split())
+if current != []:
+    paragraphs.append(current)
+
+
+def wrap(words):
+    out = []
+    cur = ""
+    for w in words:
+        if cur == "":
+            cur = w
+        elif len(cur) + 1 + len(w) <= 40:
+            cur += " " + w
+        else:
+            out.append(cur)
+            cur = w
+    if cur != "":
+        out.append(cur)
+    return out
+
+
+counts = {}
+for para in paragraphs:
+    for w in para:
+        key = w.replace(".", "").replace(",", "").replace(";", "").lower()
+        if key != "":
+            counts[key] = counts.get(key, 0) + 1
+
+num = 0
+for pi in range(len(paragraphs)):
+    if pi > 0:
+        print("")
+    for ln in wrap(paragraphs[pi]):
+        num += 1
+        print(f"{num:>3}| {ln}")
+
+print("")
+pairs = []
+for k in counts:
+    pairs.append((-counts[k], k))
+for p in sorted(pairs)[:5]:
+    print(f"{p[1]} {-p[0]}")
+
+best = ""
+for k in sorted(counts):
+    if len(k) > len(best):
+        best = k
+print(f"longest {best}")

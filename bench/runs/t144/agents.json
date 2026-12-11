@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks; Python with Aleron's line",
+ "note": "Two Python and two Aleron sessions at the same time (t143 and t144), the ten fresh tasks again. Here the Python sessions were given Aleron's line as well: 'Python 3 (all of it, with the standard library). Write the Python you would write anyway, straight down, and save it as .py: `pyflakes` reads the program and finds names that are wrong.' A control: how much of Aleron's lead was the wording?",
+ "sessions": {
+  "py/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 127199,
+   "first_submissions_passed": 10
+  },
+  "ale/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 128421,
+   "first_submissions_passed": 10
+  }
+ }
+}

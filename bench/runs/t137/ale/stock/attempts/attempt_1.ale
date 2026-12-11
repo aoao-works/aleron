@@ -1,0 +1,72 @@
+def to_cents(text):
+    if "." in text:
+        pieces = text.split(".")
+        cents = pieces[1] + "00"
+        return int(pieces[0]) * 100 + int(cents[0:2])
+    return int(text) * 100
+
+
+def money(cents):
+    sign = ""
+    if cents < 0:
+        sign = "-"
+        cents = -cents
+    rest = str(cents % 100)
+    if cents % 100 < 10:
+        rest = "0" + rest
+    return sign + str(cents // 100) + "." + rest
+
+
+def main():
+    lines = open("moves.csv").read().splitlines()
+    lots = {}
+    profit = {}
+    refused = 0
+    for line in lines[1:]:
+        parts = line.split(",")
+        item = parts[0]
+        kind = parts[1]
+        qty = int(parts[2])
+        price = to_cents(parts[3])
+        if kind == "buy":
+            if item not in lots:
+                lots[item] = []
+                profit[item] = 0
+            lots[item].append([qty, price])
+        else:
+            stock = 0
+            if item in lots:
+                for lot in lots[item]:
+                    stock += lot[0]
+            if qty > stock:
+                refused += 1
+                continue
+            remaining = qty
+            received = qty * price
+            cost = 0
+            while remaining > 0:
+                lot = lots[item][0]
+                take = lot[0]
+                if take > remaining:
+                    take = remaining
+                cost += take * lot[1]
+                lot[0] -= take
+                remaining -= take
+                if lot[0] == 0:
+                    lots[item].pop(0)
+            profit[item] += received - cost
+    best_item = ""
+    best_profit = 0
+    for item in sorted(lots):
+        left = 0
+        for lot in lots[item]:
+            left += lot[0]
+        print(item.ljust(8) + str(left).rjust(5) + money(profit[item]).rjust(10))
+        if best_item == "" or profit[item] > best_profit:
+            best_item = item
+            best_profit = profit[item]
+    print("refused " + str(refused))
+    print("best " + best_item)
+
+
+main()

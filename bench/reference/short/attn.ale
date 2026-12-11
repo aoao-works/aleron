@@ -1,0 +1,21 @@
+model Net:
+    emb: Embedding(30 -> 32)
+    q, k, v, o: Linear(32 -> 32)
+    ln: LayerNorm(32)
+    fc: Linear(32 -> 3)
+    def attention(self, h):
+        softmax(heads(self.q(h)) @ transpose(heads(self.k(h)), 2, 3) / sqrt(8.0))
+    def forward(self, x):
+        h = self.emb(x)
+        ctx = reshape(transpose(self.attention(h) @ heads(self.v(h)), 1, 2), [rows(x), 10, 32])
+        self.fc(mean(self.ln(h + self.o(ctx)), dim=1))
+
+def heads(t): transpose(reshape(t, [rows(t), 10, 4, 8]), 1, 2)
+
+x = randint([256, 10], 0, 30, seed=0)
+y = argmax(Net(seed=1)(x), dim=1)
+m = Net(seed=2)
+opt = adam(m, lr=0.01)
+for _ in range(300): step(opt, cross_entropy(m(x), y))
+print("attn_shape={shape(m.attention(m.emb(x)))}")
+print("acc={accuracy(m(x), y)}")

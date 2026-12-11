@@ -1,0 +1,13 @@
+def score(name): http_get("http://127.0.0.1:8765/score?name={name}")
+
+def retry(name):
+    match score(name):
+        ok(s): ok(s)
+        err(_): score(name)
+
+for i in range(1, 5):
+    match http_get("http://127.0.0.1:8765/user?id={i}"):
+        err(_): print("id {i}: no user")
+        ok(name): match retry(name):
+            ok(s): print("id {i}: {name} {s}")
+            err(_): print("id {i}: {name} no score")

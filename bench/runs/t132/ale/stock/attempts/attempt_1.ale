@@ -1,0 +1,60 @@
+f = open("moves.csv")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+lines = text.split("\n")
+if lines[-1] == "":
+    lines = lines[:-1]
+
+lots = {}
+profit = {}
+refused = 0
+for line in lines[1:]:
+    parts = line.split(",")
+    if len(parts) != 4:
+        continue
+    item = parts[0]
+    kind = parts[1]
+    qty = int(parts[2])
+    cents = int(round(float(parts[3]) * 100))
+    if kind == "buy":
+        if item not in lots:
+            lots[item] = []
+            profit[item] = 0
+        lots[item].append([qty, cents])
+    else:
+        stock_left = 0
+        if item in lots:
+            for lot in lots[item]:
+                stock_left += lot[0]
+        if item not in lots or stock_left < qty:
+            refused += 1
+            continue
+        L = lots[item]
+        remaining = qty
+        cost = 0
+        while remaining > 0:
+            lot = L[0]
+            take = min(lot[0], remaining)
+            cost += take * lot[1]
+            lot[0] -= take
+            remaining -= take
+            if lot[0] == 0:
+                del L[0]
+        profit[item] += qty * cents - cost
+
+best_item = None
+best_profit = None
+for item in sorted(lots.keys()):
+    left = 0
+    for lot in lots[item]:
+        left += lot[0]
+    p = profit[item]
+    text_profit = "%.2f" % (p / 100)
+    print(item.ljust(8) + str(left).rjust(5) + text_profit.rjust(10))
+    if best_profit is None or p > best_profit:
+        best_profit = p
+        best_item = item
+
+print("refused " + str(refused))
+print("best " + str(best_item))

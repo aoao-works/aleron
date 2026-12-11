@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks; Aleron: `Aleron, which is Python 3 (standard library) that needs no imports: write plain Python and save it as .ale` (no guide)",
+ "note": "Two Python and two Aleron sessions at the same time",
+ "sessions": {
+  "py/general": {
+   "tasks": "queue wrap sheet poker changes trains stock spans calc life",
+   "tokens": 88839,
+   "first_submissions_passed": 9
+  },
+  "ale/general": {
+   "tasks": "queue wrap sheet poker changes trains stock spans calc life",
+   "tokens": 91400,
+   "first_submissions_passed": 10
+  }
+ }
+}

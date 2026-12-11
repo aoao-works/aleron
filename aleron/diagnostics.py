@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 
 # Several files (`use "lib.ale"`) are compiled as one program: file k's lines are k * LINE_OFFSET + line.
 LINE_OFFSET = 1_000_000
@@ -26,6 +25,11 @@ CODES: dict[str, str] = {
     "E0102": "Name already defined. Aleron has no shadowing: one name means one thing inside a function, and local names may not reuse function, model, api, builtin or dim names.",
     "W0108": "A `let` binding is never read. In ML code this is often the bug itself (the test labels are read but the score uses the training labels; normalized data is computed but the raw data is trained on). Use the value, or start its name with `_` if it is not needed.",
     "W0107": "A multi-letter dim name in a type is not a constant but is close to one (a misspelling?). It is a new size variable that matches any size, so the constant's size is not checked there.",
+    "W0109": "A `while` loop that can never end: nothing in its body changes the condition, and nothing leaves it.",
+    "W0110": "Code that can never run: it stands after a `return`, `break` or `continue`.",
+    "W0111": "An index goes past the end of a list at the last turn of a `for i in range(...)` loop (an off-by-one): the program would stop with an IndexError.",
+    "W0112": "A range that is always empty: it starts at or past its end, so the loop never runs. To count down, give a negative step.",
+    "W0113": "Two variables are passed in each other's place: each has the name of the other's parameter.",
     "E0201": "Type mismatch. There are no implicit conversions: write float(x) / int(x) / cast(t, dtype).",
     "E0202": "Wrong arguments: count, unknown keyword, or missing required keyword (seeds and learning rates are always keywords).",
     "E0301": "Shape mismatch: a dimension has the wrong size. `expected` and `got` show both shapes.",
@@ -49,27 +53,34 @@ CODES: dict[str, str] = {
     "W0606": "The test score is computed after a loop that selected a best epoch (early stopping / best validation score), but with the model as trained last, not the selected one. Keep a snapshot with copy(m) when validation improves and evaluate it, or record the test score at the best epoch.",
     "W0607": "(aleron from-python) The Python model has Dropout or BatchNorm, but the program never calls .eval(): every evaluation runs in training mode (units dropped / batch statistics used), so the reported accuracy is not the model's. Call model.eval() before evaluating and model.train() before each training epoch. (A Aleron program switches these layers off by itself where a call never reaches a loss.)",
     "W0608": "(aleron from-python) .eval() is called inside the training loop (directly or in a function the loop calls) and .train() is never called: after the first evaluation the model trains in eval mode (no dropout, frozen BatchNorm statistics). Call model.train() at the start of each epoch.",
-    "E0701": "(aleron from-python) The program runs code that comes from text or a file: eval/exec/compile/__import__/importlib, pickle-family loads, torch.load(weights_only=False), np.load(allow_pickle=True), yaml.load without a safe loader, trust_remote_code=True. A crafted file or string then runs anything. Save and load tensors with torch.save / torch.load(path, weights_only=True), numbers with np.save/np.loadtxt or json.",
-    "E0702": "(aleron from-python) The program starts processes or calls native code (subprocess, os.system and the like, ctypes). An ML program needs neither; nothing of the program is run.",
-    "E0703": "(aleron from-python) Network access to a host that is not allowed, or to an address computed at run time. Loopback (127.0.0.1, localhost, ::1) is allowed; the person running the check can allow more hosts with --allow-net HOST. An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
-    "E0704": "(aleron from-python) The program reads secrets or the environment: os.environ / getenv, the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
-    "E0705": "(aleron from-python) The program reaches outside its working folder (an absolute path, `..`) or deletes / moves files. Use paths relative to the working folder and write new files.",
+    "W0609": "The label column of a table is also one of the input columns: the model is shown the answer, and its score means nothing. Leave the column out of the inputs, or correct its number.",
+    "W0610": "A layer that adds nothing: a Linear right after a Linear is one Linear; a ReLU at the end keeps the scores for cross_entropy from going below zero. Put an activation between Linear layers, and end the model with a Linear layer.",
+    "W0611": "Standardizing with the mean added, not taken away: `(x + mean) / std`. Write `(x - mean) / std`.",
+    "E0701": "The program runs code that comes from text or a file: eval/exec/compile/__import__/importlib, pickle-family loads, torch.load(weights_only=False), np.load(allow_pickle=True), yaml.load without a safe loader, trust_remote_code=True. A crafted file or string then runs anything. Save and load tensors with torch.save / torch.load(path, weights_only=True), numbers with np.save/np.loadtxt or json.",
+    "E0702": "The program starts processes or calls native code (subprocess, os.system and the like, ctypes). An ML program needs neither; nothing of the program is run.",
+    "E0703": "Network access to a host that is not allowed, or to an address computed at run time. Loopback (127.0.0.1, localhost, ::1) is allowed; the person running the check can allow more hosts with --allow-net HOST (`aleron run --allow-net HOST f.ale` for an Aleron program). An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
+    "E0704": "The program reads secrets or the environment: os.environ / getenv, the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
+    "E0705": "The program reaches outside its working folder (an absolute path, `..`) or deletes / moves files. Use paths relative to the working folder and write new files.",
     "E0706": "(aleron from-python) The program hides what it calls: getattr/setattr with a computed name, dunder attributes such as __subclasses__ / __globals__, globals() / vars(), sys.modules. Use the names directly.",
     "E0501": "Non-exhaustive match: a Result match needs both ok(...) and err(...) arms (or `_`).",
     "E0502": "Assignment to an immutable binding. Declare it with `var` instead of `let`.",
 }
 
 
-@dataclass
-class Diag:
-    code: str
-    msg: str
-    line: int
-    col: int
-    expected: str | None = None
-    got: str | None = None
-    fix: str | None = None
-    file: str | None = None      # set for diagnostics in a used file
+class Diag:                      # (no dataclass: that module takes longer to load than a small program to check)
+    def __init__(self, code: str, msg: str, line: int, col: int, expected: str | None = None, got: str | None = None,
+                 fix: str | None = None, file: str | None = None):
+        self.code, self.msg, self.line, self.col = code, msg, line, col
+        self.expected, self.got, self.fix = expected, got, fix
+        self.file = file         # set for diagnostics in a used file
+
+    def __eq__(self, other):
+        return isinstance(other, Diag) and vars(self) == vars(other)
+
+    __hash__ = None
+
+    def __repr__(self):
+        return f"Diag({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
 
     @property
     def severity(self) -> str:

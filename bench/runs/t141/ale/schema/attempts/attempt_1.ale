@@ -1,0 +1,82 @@
+import json
+import re
+
+
+def is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check(v, d, path, name, out):
+    # out collects (path, message, field name)
+    t = d["type"]
+    if t == "string":
+        if not isinstance(v, str):
+            out.append((path, "expected string", name))
+            return
+        if "pattern" in d and re.fullmatch(d["pattern"], v) is None:
+            out.append((path, "does not match " + d["pattern"], name))
+        if "enum" in d and v not in d["enum"]:
+            out.append((path, "not one of " + "|".join(d["enum"]), name))
+    elif t == "integer" or t == "number":
+        if t == "integer" and not is_int(v):
+            out.append((path, "expected integer", name))
+            return
+        if t == "number" and not is_num(v):
+            out.append((path, "expected number", name))
+            return
+        if "min" in d and v < d["min"]:
+            out.append((path, "below " + str(d["min"]), name))
+        if "max" in d and v > d["max"]:
+            out.append((path, "above " + str(d["max"]), name))
+    elif t == "boolean":
+        if not isinstance(v, bool):
+            out.append((path, "expected boolean", name))
+    elif t == "list":
+        if not isinstance(v, list):
+            out.append((path, "expected list", name))
+            return
+        if "maxItems" in d and len(v) > d["maxItems"]:
+            out.append((path, "more than " + str(d["maxItems"]) + " items", name))
+        if "items" in d:
+            for i, item in enumerate(v):
+                check(item, d["items"], path + "[" + str(i) + "]", name, out)
+    elif t == "object":
+        if not isinstance(v, dict):
+            out.append((path, "expected object", name))
+            return
+        for fname, fd in d["fields"].items():
+            fpath = path + "." + fname
+            if fname in v:
+                check(v[fname], fd, fpath, fname, out)
+            elif not fd.get("optional", False):
+                out.append((fpath, "missing", fname))
+        for fname in v:
+            if fname not in d["fields"]:
+                out.append((path + "." + fname, "unknown field", fname))
+
+
+schema = json.load(open("schema.json"))
+records = json.load(open("records.json"))
+
+fine = 0
+total_faults = 0
+by_name = {}
+for k, rec in enumerate(records):
+    out = []
+    check(rec, schema, "", None, out)
+    if len(out) == 0:
+        fine += 1
+    for path, msg, name in out:
+        print("record " + str(k) + path + ": " + msg)
+        total_faults += 1
+        if name is not None:
+            by_name[name] = by_name.get(name, 0) + 1
+
+print(str(fine) + " of " + str(len(records)) + " records are fine, " + str(total_faults) + " faults")
+ranked = sorted(by_name.keys(), key=lambda n: (-by_name[n], n))
+for name in ranked[:3]:
+    print(name + " " + str(by_name[name]))

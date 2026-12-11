@@ -1,0 +1,48 @@
+def main():
+    needs = {}
+    for line in open("deps.txt").read().splitlines():
+        if ":" not in line:
+            continue
+        left, right = line.split(":", 1)
+        needs[left.strip()] = right.split()
+
+    done = {}
+    order = []
+    while True:
+        ready = []
+        for module in needs:
+            if module in done:
+                continue
+            ok = True
+            for dep in needs[module]:
+                if dep not in done:
+                    ok = False
+            if ok:
+                ready.append(module)
+        if len(ready) == 0:
+            break
+        module = min(ready)
+        longest = 0
+        for dep in needs[module]:
+            if done[dep] > longest:
+                longest = done[dep]
+        done[module] = longest + 1
+        order.append(module)
+
+    stuck = []
+    for module in needs:
+        if module not in done:
+            stuck.append(module)
+    stuck = sorted(stuck)
+
+    depth = 0
+    for module in done:
+        if done[module] > depth:
+            depth = done[module]
+
+    print("order: " + " ".join(order))
+    print("stuck: " + " ".join(stuck))
+    print("depth: " + str(depth))
+
+
+main()

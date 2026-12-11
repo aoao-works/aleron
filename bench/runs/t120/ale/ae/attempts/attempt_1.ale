@@ -1,0 +1,22 @@
+model Enc = Linear(32 -> 16) |> relu |> Linear(16 -> 4)
+model Dec = Linear(4 -> 16) |> relu |> Linear(16 -> 32)
+model Head = Linear(4 -> 3)
+
+Z = randn([512, 4], seed=0)
+A = randn([4, 32], seed=1)
+X = tanh(Z @ A)
+C = randn([4, 3], seed=2)
+y = cast(argmax(Z @ C, dim=1), i64)
+
+enc = Enc(seed=3)
+dec = Dec(seed=4)
+opt = adam([enc, dec], lr=0.01)
+for s in range(500):
+    loss = step(opt, mse(dec(enc(X)), X))
+print(f"recon={item(mse(dec(enc(X)), X)):.6f}")
+
+head = Head(seed=5)
+opt2 = adam(head, lr=0.05)
+for s in range(300):
+    loss = step(opt2, cross_entropy(head(enc(X)), y))
+print(f"acc={accuracy(head(enc(X)), y):.4f}")

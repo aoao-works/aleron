@@ -1,0 +1,10 @@
+def count_words(text):
+    counts = {}
+    for w in text.lower().split():
+        counts[w] = counts.get(w, 0) + 1
+    counts
+
+counts = count_words(read_file("words.txt")?)
+for w, n in sorted(counts.items(), key=lambda p: (-p[1], p[0]))[:10]:
+    print("{w} {n}")
+print("distinct={len(counts)}")

@@ -1,0 +1,95 @@
+def main():
+    rows = open("maze.txt").read().splitlines()
+    height = len(rows)
+    width = len(rows[0])
+    cells = []
+    start = 0
+    end = 0
+    for r in range(height):
+        for c in range(width):
+            ch = rows[r][c]
+            if ch == "S":
+                start = r * width + c
+            if ch == "E":
+                end = r * width + c
+            cells.append(ch)
+    infinity = 1000000000
+    dist = []
+    for i in range(height * width):
+        dist.append(infinity)
+    dist[start] = 0
+    changed = True
+    while changed:
+        changed = False
+        for index in range(height * width):
+            if dist[index] == infinity:
+                continue
+            r = index // width
+            c = index % width
+            moves = []
+            if r > 0:
+                moves.append(index - width)
+            if r < height - 1:
+                moves.append(index + width)
+            if c > 0:
+                moves.append(index - 1)
+            if c < width - 1:
+                moves.append(index + 1)
+            for target in moves:
+                ch = cells[target]
+                if ch == "#":
+                    continue
+                if ch == "E" or ch == "S":
+                    step = 0
+                else:
+                    step = int(ch)
+                if dist[index] + step < dist[target]:
+                    dist[target] = dist[index] + step
+                    changed = True
+    # reachable cells, ignoring costs
+    seen = []
+    for i in range(height * width):
+        seen.append(False)
+    seen[start] = True
+    queue = [start]
+    position = 0
+    while position < len(queue):
+        index = queue[position]
+        position += 1
+        r = index // width
+        c = index % width
+        moves = []
+        if r > 0:
+            moves.append(index - width)
+        if r < height - 1:
+            moves.append(index + width)
+        if c > 0:
+            moves.append(index - 1)
+        if c < width - 1:
+            moves.append(index + 1)
+        for target in moves:
+            if cells[target] == "#" or seen[target]:
+                continue
+            seen[target] = True
+            queue.append(target)
+    reachable = len(queue)
+    print("size: " + str(height) + "x" + str(width))
+    if dist[end] == infinity:
+        print("cost: none")
+    else:
+        print("cost: " + str(dist[end]))
+    print("reachable: " + str(reachable))
+    best_row = 0
+    best_walls = -1
+    for r in range(height):
+        walls = 0
+        for c in range(width):
+            if rows[r][c] == "#":
+                walls += 1
+        if walls > best_walls:
+            best_walls = walls
+            best_row = r
+    print("walls: " + str(best_walls) + " in row " + str(best_row))
+
+
+main()

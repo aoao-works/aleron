@@ -1,0 +1,77 @@
+def pad_left(s, w):
+    return " " * (w - len(s)) + s
+
+
+def pad_right(s, w):
+    return s + " " * (w - len(s))
+
+
+def money(c):
+    sign = ""
+    if c < 0:
+        sign = "-"
+        c = -c
+    return sign + "%d.%02d" % (c // 100, c % 100)
+
+
+def main():
+    text = open("moves.csv").read()
+    lines = text.split("\n")
+    while len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    lots = {}
+    profit = {}
+    bought = {}
+    refused = 0
+    for i in range(1, len(lines)):
+        parts = lines[i].split(",")
+        if len(parts) != 4:
+            continue
+        item = parts[0]
+        kind = parts[1]
+        qty = int(parts[2])
+        cents = int(round(float(parts[3]) * 100))
+        if kind == "buy":
+            if item not in lots:
+                lots[item] = []
+                profit[item] = 0
+            lots[item].append([qty, cents])
+            bought[item] = True
+        else:
+            avail = 0
+            if item in lots:
+                for lot in lots[item]:
+                    avail += lot[0]
+            if qty > avail:
+                refused += 1
+                continue
+            need = qty
+            cost = 0
+            while need > 0:
+                lot = lots[item][0]
+                take = min(need, lot[0])
+                cost += take * lot[1]
+                lot[0] = lot[0] - take
+                need -= take
+                if lot[0] == 0:
+                    lots[item].pop(0)
+            profit[item] += qty * cents - cost
+
+    names = sorted(bought.keys())
+    best_item = None
+    best_profit = 0
+    for item in names:
+        left = 0
+        for lot in lots[item]:
+            left += lot[0]
+        print(pad_right(item, 8) + pad_left(str(left), 5) + pad_left(money(profit[item]), 10))
+        if best_item is None or profit[item] > best_profit:
+            best_item = item
+            best_profit = profit[item]
+
+    print("refused %d" % refused)
+    print("best " + best_item)
+
+
+main()

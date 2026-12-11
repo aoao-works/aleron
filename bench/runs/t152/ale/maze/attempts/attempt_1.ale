@@ -1,0 +1,56 @@
+text = open("maze.txt").read()
+grid = [line for line in text.splitlines() if line != ""]
+R = len(grid)
+C = len(grid[0])
+
+start = None
+end = None
+for r in range(R):
+    for c in range(C):
+        if grid[r][c] == "S":
+            start = (r, c)
+        elif grid[r][c] == "E":
+            end = (r, c)
+
+dist = {start: 0}
+frontier = [start]
+done = set()
+while frontier:
+    cur = min(frontier, key=lambda p: dist[p])
+    frontier.remove(cur)
+    done.add(cur)
+    r, c = cur
+    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        nr = r + dr
+        nc = c + dc
+        if 0 <= nr < R and 0 <= nc < C:
+            ch = grid[nr][nc]
+            if ch == "#" or (nr, nc) in done:
+                continue
+            if ch == "E":
+                step = 0
+            elif ch.isdigit():
+                step = int(ch)
+            else:
+                step = 0
+            nd = dist[cur] + step
+            if (nr, nc) not in dist or nd < dist[(nr, nc)]:
+                dist[(nr, nc)] = nd
+                if (nr, nc) not in frontier:
+                    frontier.append((nr, nc))
+
+print(f"size: {R}x{C}")
+if end in dist:
+    print(f"cost: {dist[end]}")
+else:
+    print("cost: none")
+print(f"reachable: {len(done)}")
+
+best_row = 0
+best_walls = -1
+for r in range(R):
+    walls = grid[r].count("#")
+    if walls > best_walls:
+        best_walls = walls
+        best_row = r
+print(f"walls: {best_walls} in row {best_row}")

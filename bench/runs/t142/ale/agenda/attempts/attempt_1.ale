@@ -1,0 +1,136 @@
+import datetime
+
+DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+WINDOW_START = datetime.date(2024, 2, 26)
+WINDOW_END = datetime.date(2024, 3, 10)
+
+
+def add_months(d, months, day):
+    # the date `months` months after d's month, on day `day`, or None if that month lacks the day
+    y = d.year
+    m = d.month + months
+    while m > 12:
+        m -= 12
+        y += 1
+    try:
+        return datetime.date(y, m, day)
+    except ValueError:
+        return None
+
+
+def occurrences(first, repeat):
+    # first: datetime.date; repeat: text such as "weekly:3"
+    if repeat == "once":
+        return [first]
+    kind, _, count_text = repeat.partition(":")
+    count = int(count_text)
+    dates = []
+    if kind == "daily":
+        for k in range(count):
+            dates.append(first + datetime.timedelta(days=k))
+    elif kind == "weekly":
+        for k in range(count):
+            dates.append(first + datetime.timedelta(days=7 * k))
+    elif kind == "workdays":
+        d = first
+        while len(dates) < count:
+            if d.weekday() < 5:
+                dates.append(d)
+            d = d + datetime.timedelta(days=1)
+    elif kind == "monthly":
+        k = 0
+        while len(dates) < count:
+            d = add_months(first, k, first.day)
+            if d is not None:
+                dates.append(d)
+            k += 1
+    return dates
+
+
+def minute_of(d, hh, mm):
+    return d.toordinal() * 1440 + hh * 60 + mm
+
+
+events = []
+for line in open("events.txt").read().splitlines():
+    t = line.strip()
+    if t == "" or t.startswith("#"):
+        continue
+    parts = t.split(" ", 4)
+    date_text = parts[0]
+    time_text = parts[1]
+    minutes = int(parts[2])
+    repeat = parts[3]
+    title = parts[4].strip()
+    y, mo, d = date_text.split("-")
+    hh, mi = time_text.split(":")
+    first = datetime.date(int(y), int(mo), int(d))
+    for day in occurrences(first, repeat):
+        start = minute_of(day, int(hh), int(mi))
+        events.append({"start": start, "end": start + minutes, "title": title, "minutes": minutes})
+
+
+def date_of_minute(m):
+    return datetime.date.fromordinal(m // 1440)
+
+
+def clock(m):
+    r = m % 1440
+    return "%02d:%02d" % (r // 60, r % 60)
+
+
+def in_window(m):
+    d = date_of_minute(m)
+    return WINDOW_START <= d <= WINDOW_END
+
+
+shown = [e for e in events if in_window(e["start"])]
+shown.sort(key=lambda e: (e["start"], e["title"]))
+
+day_keys = sorted(set(date_of_minute(e["start"]) for e in shown))
+for day in day_keys:
+    print(day.isoformat() + " " + DAY_NAMES[day.weekday()])
+    for e in shown:
+        if date_of_minute(e["start"]) == day:
+            print("  " + clock(e["start"]) + "-" + clock(e["end"]) + " " + e["title"])
+
+print("conflicts:")
+pairs = []
+for i in range(len(shown)):
+    for j in range(i + 1, len(shown)):
+        a = shown[i]
+        b = shown[j]
+        if a["minutes"] < 1 or b["minutes"] < 1:
+            continue
+        if a["start"] < b["end"] and b["start"] < a["end"]:
+            # shown is sorted by (start, title), so a comes first
+            pairs.append((b["start"], a["title"], b["title"]))
+if len(pairs) == 0:
+    print("  none")
+else:
+    pairs.sort()
+    for p in pairs:
+        d = date_of_minute(p[0])
+        print("  " + d.isoformat() + " " + clock(p[0]) + " " + p[1] + " / " + p[2])
+
+# busy stretches: merge the intervals of the shown events
+intervals = sorted([(e["start"], e["end"]) for e in shown])
+merged = []
+for s, f in intervals:
+    if len(merged) > 0 and s <= merged[-1][1]:
+        if f > merged[-1][1]:
+            merged[-1] = (merged[-1][0], f)
+    else:
+        merged.append((s, f))
+
+busy = 0
+for s, f in merged:
+    busy += f - s
+print("busy " + str(busy // 60) + "h" + ("%02d" % (busy % 60)) + "m")
+
+longest = 0
+for k in range(1, len(merged)):
+    gap = merged[k][0] - merged[k - 1][1]
+    if gap > longest:
+        longest = gap
+print("longest free " + str(longest // 60) + "h" + ("%02d" % (longest % 60)) + "m")

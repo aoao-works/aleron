@@ -1,0 +1,26 @@
+{
+ "model": "haiku",
+ "prompt": "four tasks in one session (bench/PROMPT.md); Aleron's guide as kept in this folder",
+ "sessions": {
+  "py/general": {
+   "tasks": "calc life queue wrap",
+   "tokens": 58409,
+   "first_submissions_passed": 4
+  },
+  "ale/general": {
+   "tasks": "calc life queue wrap",
+   "tokens": 63902,
+   "first_submissions_passed": 4
+  },
+  "py/ml": {
+   "tasks": "tabular full vit attn",
+   "tokens": 57510,
+   "first_submissions_passed": 4
+  },
+  "ale/ml": {
+   "tasks": "tabular full vit attn",
+   "tokens": 63504,
+   "first_submissions_passed": 4
+  }
+ }
+}

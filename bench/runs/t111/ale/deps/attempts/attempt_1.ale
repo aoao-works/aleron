@@ -1,0 +1,52 @@
+text = read_file("deps.txt")?
+deps = {}
+names = []
+for raw in text.splitlines():
+    line = raw.strip()
+    if line != "":
+        parts = line.split(":")
+        name = parts[0].strip()
+        needs = []
+        if len(parts) > 1:
+            needs = parts[1].split()
+        deps[name] = needs
+        names.append(name)
+
+built = []
+order = []
+going = True
+while going:
+    pick = ""
+    for m in sorted(names):
+        if pick == "" and m not in built:
+            ok_now = True
+            for d in deps[m]:
+                if d not in built:
+                    ok_now = False
+            if ok_now:
+                pick = m
+    if pick == "":
+        going = False
+    else:
+        built.append(pick)
+        order.append(pick)
+
+depth = {}
+top = 0
+for m in order:
+    best = 0
+    for d in deps[m]:
+        if depth[d] > best:
+            best = depth[d]
+    depth[m] = best + 1
+    if depth[m] > top:
+        top = depth[m]
+
+stuck = []
+for m in sorted(names):
+    if m not in built:
+        stuck.append(m)
+
+print("order: " + " ".join(order))
+print("stuck: " + " ".join(stuck))
+print(f"depth: {top}")

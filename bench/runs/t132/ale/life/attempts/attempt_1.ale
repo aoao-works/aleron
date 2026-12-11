@@ -1,0 +1,73 @@
+f = open("grid.txt")
+text = f.read()
+f.close()
+text = text.replace("\r", "")
+lines = text.split("\n")
+if lines[-1] == "":
+    lines = lines[:-1]
+
+R = len(lines)
+C = len(lines[0])
+
+
+def next_state(state):
+    new_rows = []
+    for r in range(R):
+        row = ""
+        for c in range(C):
+            n = 0
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if dr == 0 and dc == 0:
+                        continue
+                    rr = (r + dr) % R
+                    cc = (c + dc) % C
+                    if state[rr][cc] == "#":
+                        n += 1
+            alive = state[r][c] == "#"
+            if alive and (n == 2 or n == 3):
+                row += "#"
+            elif (not alive) and n == 3:
+                row += "#"
+            else:
+                row += "."
+        new_rows.append(row)
+    return new_rows
+
+
+def live(state):
+    total = 0
+    for row in state:
+        total += row.count("#")
+    return total
+
+
+states = [lines]
+counts = [live(lines)]
+repeat = None
+while repeat is None and len(states) <= 300:
+    new = next_state(states[-1])
+    s = len(states)
+    t = -1
+    if new in states:
+        t = states.index(new)
+    states.append(new)
+    counts.append(live(new))
+    if t >= 0:
+        repeat = (s, t)
+
+for row in states[-1]:
+    print(row)
+print("live " + str(live(states[-1])))
+if repeat is None:
+    print("no repeat")
+else:
+    print("step " + str(repeat[0]) + " repeats step " + str(repeat[1]))
+
+best = 0
+best_step = 0
+for i in range(len(counts)):
+    if counts[i] > best:
+        best = counts[i]
+        best_step = i
+print("most " + str(best) + " at step " + str(best_step))

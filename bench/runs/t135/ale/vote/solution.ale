@@ -1,0 +1,60 @@
+def main():
+    ballots = []
+    names = []
+    for line in open("ballots.txt").read().splitlines():
+        if line == "":
+            continue
+        choices = line.split(">")
+        ballots.append(choices)
+        for choice in choices:
+            if choice not in names:
+                names.append(choice)
+
+    remaining = names
+    rnd = 0
+    while len(remaining) > 0:
+        rnd += 1
+        counts = {}
+        for name in remaining:
+            counts[name] = 0
+        exhausted = 0
+        for ballot in ballots:
+            target = None
+            for choice in ballot:
+                if choice in counts:
+                    target = choice
+                    break
+            if target is None:
+                exhausted += 1
+            else:
+                counts[target] += 1
+
+        ordered = sorted(remaining, key=lambda n: (-counts[n], n))
+        counted = 0
+        parts = []
+        for name in ordered:
+            counted += counts[name]
+            parts.append(name + " " + str(counts[name]))
+        print("round " + str(rnd) + ": " + ", ".join(parts) + " exhausted " + str(exhausted))
+
+        top = ordered[0]
+        if counts[top] * 2 > counted:
+            print("winner " + top + " in round " + str(rnd))
+            return
+
+        fewest = None
+        for name in remaining:
+            if fewest is None or counts[name] < fewest:
+                fewest = counts[name]
+        lowest = []
+        for name in remaining:
+            if counts[name] == fewest:
+                lowest.append(name)
+        out = max(lowest)
+        remaining = []
+        for name in names:
+            if name in counts and name != out:
+                remaining.append(name)
+
+
+main()

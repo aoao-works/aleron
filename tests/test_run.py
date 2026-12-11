@@ -36,7 +36,7 @@ def run(tmp_path, src, backend):
     f = tmp_path / "p.ale"
     f.write_text(src, encoding="utf-8")
     env = dict(os.environ, ALERON_BACKEND=backend, PYTHONPATH=str(ROOT))
-    return subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env)
+    return subprocess.run([sys.executable, "-m", "aleron", "run", str(f)], capture_output=True, text=True, env=env, cwd=tmp_path)
 
 
 def test_divergence_stops_at_the_step_line(tmp_path):

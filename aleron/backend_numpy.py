@@ -477,18 +477,28 @@ def b_accuracy(logits, target):
     return float((logits.data.argmax(-1) == target.data).mean())
 
 
+def _params(model) -> list:
+    return [p for m in (model if isinstance(model, tuple) else (model,)) for p in m.parameters()]
+
+
 class SGD:
-    def __init__(self, params, lr):
-        self.params, self.lr = list(params), lr
+    def __init__(self, params, lr, momentum=0.0, weight_decay=0.0):
+        self.params, self.lr, self.momentum, self.decay = list(params), lr, momentum, weight_decay
+        self.last = {}
 
     def step(self):
-        for p in self.params:
-            if p.grad is not None:
-                p.data -= self.lr * p.grad
+        for i, p in enumerate(self.params):
+            if p.grad is None:
+                continue
+            g = p.grad + self.decay * p.data if self.decay else p.grad
+            if self.momentum:
+                g = self.last[i] = self.momentum * self.last[i] + g if i in self.last else g
+            p.data -= (self.lr * g).astype(p.data.dtype)
 
 
 class Adam:
-    def __init__(self, params, lr, b1=0.9, b2=0.999, eps=1e-8):
+    def __init__(self, params, lr, b1=0.9, b2=0.999, eps=1e-8, weight_decay=0.0, apart=False):
+        self.decay, self.apart = weight_decay, apart
         self.params, self.lr, self.b1, self.b2, self.eps, self.t = list(params), lr, b1, b2, eps, 0
         self.m = [np.zeros_like(p.data) for p in self.params]
         self.v = [np.zeros_like(p.data) for p in self.params]
@@ -498,19 +508,28 @@ class Adam:
         for i, p in enumerate(self.params):
             if p.grad is None:
                 continue
-            self.m[i] = self.b1 * self.m[i] + (1 - self.b1) * p.grad
-            self.v[i] = self.b2 * self.v[i] + (1 - self.b2) * p.grad ** 2
+            g = p.grad
+            if self.decay and self.apart:
+                p.data -= (self.lr * self.decay * p.data).astype(p.data.dtype)
+            elif self.decay:
+                g = g + self.decay * p.data
+            self.m[i] = self.b1 * self.m[i] + (1 - self.b1) * g
+            self.v[i] = self.b2 * self.v[i] + (1 - self.b2) * g ** 2
             mh = self.m[i] / (1 - self.b1 ** self.t)
             vh = self.v[i] / (1 - self.b2 ** self.t)
             p.data -= (self.lr * mh / (np.sqrt(vh) + self.eps)).astype(p.data.dtype)
 
 
-def b_sgd(model, lr):
-    return SGD(model.parameters(), lr)
+def b_sgd(model, lr, momentum=0.0, weight_decay=0.0):
+    return SGD(_params(model), lr, momentum, weight_decay)
 
 
-def b_adam(model, lr):
-    return Adam(model.parameters(), lr)
+def b_adam(model, lr=0.001, weight_decay=0.0):
+    return Adam(_params(model), lr, weight_decay=weight_decay)
+
+
+def b_adamw(model, lr=0.001, weight_decay=0.01):
+    return Adam(_params(model), lr, weight_decay=weight_decay, apart=True)
 
 
 def b_step(opt, loss):
@@ -673,3 +692,7 @@ def b_concat(xs, dim):
     def back(g):
         return tuple(np.split(g, ends[:-1], axis=dim))
     return _op(np.concatenate([x.data for x in xs], axis=dim), tuple(xs), back)
+
+
+def torch_op(name, *args, **kw):
+    raise RuntimeError(f"`{name}` needs PyTorch (pip install torch)")

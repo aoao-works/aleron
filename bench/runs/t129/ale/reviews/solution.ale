@@ -1,0 +1,63 @@
+class BagNet(nn.Module):
+    def __init__(self, vocab_size):
+        super().__init__()
+        self.emb = nn.Embedding(vocab_size, 32)
+        self.head = nn.Linear(32, 2)
+
+    def forward(self, x):
+        return self.head(self.emb(x).mean(dim=1))
+
+
+def tokens(text):
+    t = text.strip().lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return t.split()
+
+
+def load(path):
+    rows = []
+    for line in open(path, encoding="utf-8"):
+        line = line.rstrip("\r\n")
+        if line == "":
+            continue
+        label, text = line.split("\t", 1)
+        rows.append((int(label), tokens(text)))
+    return rows
+
+
+def encode(toks, vocab):
+    ids = [vocab.get(w, 1) for w in toks][:16]
+    return ids + [0] * (16 - len(ids))
+
+
+train_rows = load("train.tsv")
+test_rows = load("test.tsv")
+
+counts = Counter()
+for _, toks in train_rows:
+    counts.update(toks)
+vocab = {w: i + 2 for i, w in enumerate(sorted(w for w in counts if counts[w] >= 2))}
+vocab_size = len(vocab) + 2
+
+Xtr = torch.tensor([encode(t, vocab) for _, t in train_rows], dtype=torch.long)
+ytr = torch.tensor([l for l, _ in train_rows], dtype=torch.long)
+Xte = torch.tensor([encode(t, vocab) for _, t in test_rows], dtype=torch.long)
+yte = torch.tensor([l for l, _ in test_rows], dtype=torch.long)
+
+model = BagNet(vocab_size)
+opt = adam(model, lr=0.01)
+for epoch in range(20):
+    for xb, yb in batches(Xtr, ytr, size=32):
+        loss = step(opt, F.cross_entropy(model(xb), yb))
+
+save_model(model, "model.pt")
+loaded = BagNet(vocab_size)
+load_model(loaded, "model.pt")
+
+with torch.no_grad():
+    reload_diff = (model(Xte) - loaded(Xte)).abs().max().item()
+print(f"reload_diff={reload_diff}")
+
+test_acc = accuracy(loaded(Xte), yte)
+print(f"test_acc={test_acc}")

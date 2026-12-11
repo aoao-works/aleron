@@ -1,0 +1,92 @@
+def read_all_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = text.split("\n")
+    if len(lines) > 0 and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def main():
+    old = read_all_lines("old.txt")
+    new = read_all_lines("new.txt")
+    n = len(old)
+    m = len(new)
+
+    # L[i][j] = common lines of old[i:] and new[j:]
+    L = []
+    for i in range(n + 1):
+        L.append([0] * (m + 1))
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            if old[i] == new[j]:
+                L[i][j] = L[i + 1][j + 1] + 1
+            else:
+                a = L[i + 1][j]
+                b = L[i][j + 1]
+                if a >= b:
+                    L[i][j] = a
+                else:
+                    L[i][j] = b
+
+    ops = []
+    i = 0
+    j = 0
+    while i < n and j < m:
+        if old[i] == new[j]:
+            ops.append((" ", old[i]))
+            i = i + 1
+            j = j + 1
+        else:
+            if L[i + 1][j] >= L[i][j + 1]:
+                ops.append(("-", old[i]))
+                i = i + 1
+            else:
+                ops.append(("+", new[j]))
+                j = j + 1
+    while i < n:
+        ops.append(("-", old[i]))
+        i = i + 1
+    while j < m:
+        ops.append(("+", new[j]))
+        j = j + 1
+
+    printed = []
+    added = 0
+    removed = 0
+    kept = 0
+    k = 0
+    total = len(ops)
+    while k < total:
+        if ops[k][0] != " ":
+            if ops[k][0] == "+":
+                added = added + 1
+            else:
+                removed = removed + 1
+            printed.append(ops[k][0] + " " + ops[k][1])
+            k = k + 1
+        else:
+            e = k
+            while e < total and ops[e][0] == " ":
+                e = e + 1
+            run = e - k
+            kept = kept + run
+            if run > 4:
+                printed.append("  " + ops[k][1])
+                printed.append("  " + ops[k + 1][1])
+                printed.append("  ... " + str(run - 4) + " lines")
+                printed.append("  " + ops[e - 2][1])
+                printed.append("  " + ops[e - 1][1])
+            else:
+                for q in range(k, e):
+                    printed.append("  " + ops[q][1])
+            k = e
+
+    for line in printed:
+        print(line)
+    print("")
+    print(str(added) + " added, " + str(removed) + " removed, " + str(kept) + " kept")
+
+
+main()

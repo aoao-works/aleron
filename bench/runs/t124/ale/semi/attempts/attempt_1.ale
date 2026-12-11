@@ -1,0 +1,42 @@
+model Enc = Linear(20 -> 32) |> relu |> Linear(32 -> 8)
+model Dec = Linear(8 -> 32) |> relu |> Linear(32 -> 20)
+model Head = Linear(8 -> 4)
+
+# read_csv ends the program with "error: cannot read <path>: ..." if a file cannot be read
+U = read_csv("unlabeled.csv", cols=20, header=True)
+tr = read_csv("train.csv", cols=21, header=True)
+va = read_csv("val.csv", cols=21, header=True)
+te = read_csv("test.csv", cols=21, header=True)
+
+mu, sd = U.mean(dim=0), U.std(dim=0) + 1e-6      # statistics of unlabeled.csv only
+U = (U - mu) / sd
+x_tr, y_tr = (tr[:, :20] - mu) / sd, tr[:, 20].long()
+x_va, y_va = (va[:, :20] - mu) / sd, va[:, 20].long()
+x_te, y_te = (te[:, :20] - mu) / sd, te[:, 20].long()
+
+# Pretraining: encoder and decoder reconstruct the unlabeled data
+enc, dec = Enc(seed=0), Dec(seed=1)
+opt = adam([enc, dec], lr=0.005)
+for e in range(15):
+    for xb in batches(U, size=100, seed=e):
+        loss = step(opt, mse(dec(enc(xb)), xb))
+print(f"recon={mse(dec(enc(U)), U):.6f}")
+
+# Classifier: the encoder is frozen (not in this optimizer); only the head is trained
+head = Head(seed=2)
+opt2 = adam(head, lr=0.01)
+best_val, best_epoch, best_head, wait = -1.0, -1, copy(head), 0
+for e in range(60):
+    for xb, yb in batches((x_tr, y_tr), size=20, seed=e):
+        loss = step(opt2, cross_entropy(head(enc(xb)), yb))
+    val = accuracy(head(enc(x_va)), y_va)
+    if val > best_val:
+        best_val, best_epoch, best_head, wait = val, e, copy(head), 0
+    else:
+        wait += 1
+        if wait >= 5:
+            break
+
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_val:.4f}")
+print(f"test_acc={accuracy(best_head(enc(x_te)), y_te):.4f}")

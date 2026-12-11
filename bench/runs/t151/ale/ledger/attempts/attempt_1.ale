@@ -1,0 +1,65 @@
+try:
+    lines = open("commands.txt").read().splitlines()
+except OSError:
+    lines = None
+    print("error: cannot read commands.txt")
+
+if lines is not None:
+    balances = {}
+    failed = 0
+    for number, line in enumerate(lines, 1):
+        words = line.split()
+        command = words[0] if words else ""
+        reason = None
+        amount = 0
+        if command not in ("deposit", "withdraw", "transfer", "close"):
+            reason = "unknown command " + command
+        elif command == "transfer":
+            source = words[1]
+            target = words[2]
+            text = words[3]
+        elif command == "close":
+            name = words[1]
+        else:
+            name = words[1]
+            text = words[2]
+
+        if reason is None and command != "close":
+            if text.isdigit() and int(text) > 0:
+                amount = int(text)
+            else:
+                reason = "bad amount " + text
+
+        if reason is None:
+            if command == "deposit":
+                balances[name] = balances.get(name, 0) + amount
+            elif command == "withdraw":
+                if name not in balances:
+                    reason = "no account " + name
+                elif balances[name] < amount:
+                    reason = name + " has only " + str(balances[name])
+                else:
+                    balances[name] = balances[name] - amount
+            elif command == "transfer":
+                if source not in balances:
+                    reason = "no account " + source
+                elif balances[source] < amount:
+                    reason = source + " has only " + str(balances[source])
+                else:
+                    balances[source] = balances[source] - amount
+                    balances[target] = balances.get(target, 0) + amount
+            else:
+                if name not in balances:
+                    reason = "no account " + name
+                elif balances[name] != 0:
+                    reason = name + " is not empty"
+                else:
+                    del balances[name]
+
+        if reason is not None:
+            failed += 1
+            print("line " + str(number) + ": " + reason)
+
+    for name in sorted(balances):
+        print(name + " " + str(balances[name]))
+    print("total " + str(sum(balances.values())) + " failed " + str(failed))

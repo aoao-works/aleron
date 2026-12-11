@@ -24,6 +24,8 @@ import subprocess
 import sys
 import tempfile
 
+from . import trees
+
 _MODEL_ATTRS = ("backward", "parameters", "state_dict", "load_state_dict", "zero_grad")
 _TORCH_DT = {"float32": "f32", "float64": "f64", "int64": "i64", "int32": "i32", "bool": "bool"}
 
@@ -45,7 +47,7 @@ def _is_seed(st) -> bool:
 def _const_assign(st) -> bool:
     return isinstance(st, ast.Assign) and all(isinstance(t, (ast.Name, ast.Tuple)) for t in st.targets) and all(
         isinstance(n, (ast.Constant, ast.Tuple, ast.UnaryOp, ast.BinOp, ast.operator, ast.unaryop, ast.Load))
-        for n in ast.walk(st.value))
+        for n in trees.walk(st.value))
 
 
 def _guard(st) -> bool:
@@ -64,7 +66,7 @@ def _script(tree: ast.Module):
 
 
 def _calls(node) -> set:
-    return {n.func.id for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    return {n.func.id for n in trees.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
 
 
 def _modelish(tree: ast.Module):
@@ -73,7 +75,7 @@ def _modelish(tree: ast.Module):
     fns = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
 
     def direct(node) -> bool:
-        for n in ast.walk(node):
+        for n in trees.walk(node):
             if isinstance(n, ast.Name) and (n.id in classes or n.id in ("nn", "optim")):
                 return True
             if isinstance(n, ast.Attribute) and n.attr in _MODEL_ATTRS:
@@ -101,7 +103,7 @@ def _textual(nodes) -> bool:
     words (split() / split(" ")), a vocabulary (Counter, dict.get(w, unk)). Reading numbers out of CSV lines
     (strip().split(",")) is not: Aleron reads those itself and checks what is done with them."""
     for st in nodes:
-        for n in ast.walk(st):
+        for n in trees.walk(st):
             if not isinstance(n, ast.Call):
                 continue
             f = n.func
@@ -120,14 +122,14 @@ def _textual(nodes) -> bool:
 def _first_sets(name: str, stmts) -> bool:
     """The first of `stmts` that mentions `name` sets it before reading it (`for i in ...`, `i = 0`)."""
     for st in stmts:
-        if not any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(st)):
+        if not any(isinstance(n, ast.Name) and n.id == name for n in trees.walk(st)):
             continue
         if isinstance(st, ast.For):
-            return any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(st.target)) and not any(
-                isinstance(n, ast.Name) and n.id == name for n in ast.walk(st.iter))
+            return any(isinstance(n, ast.Name) and n.id == name for n in trees.walk(st.target)) and not any(
+                isinstance(n, ast.Name) and n.id == name for n in trees.walk(st.iter))
         if isinstance(st, ast.Assign):
-            return any(isinstance(n, ast.Name) and n.id == name for t in st.targets for n in ast.walk(t)) and not any(
-                isinstance(n, ast.Name) and n.id == name for n in ast.walk(st.value))
+            return any(isinstance(n, ast.Name) and n.id == name for t in st.targets for n in trees.walk(t)) and not any(
+                isinstance(n, ast.Name) and n.id == name for n in trees.walk(st.value))
         return False
     return False
 
@@ -135,9 +137,9 @@ def _first_sets(name: str, stmts) -> bool:
 def _stored(stmts) -> list:
     out = []
     for st in stmts:
-        comp = {n.id for c in ast.walk(st) if isinstance(c, ast.comprehension) for n in ast.walk(c.target)
+        comp = {n.id for c in trees.walk(st) if isinstance(c, ast.comprehension) for n in trees.walk(c.target)
                 if isinstance(n, ast.Name)}
-        for n in ast.walk(st):
+        for n in trees.walk(st):
             if isinstance(n, ast.Name) and n.id in comp:
                 continue
             name = None
@@ -151,14 +153,14 @@ def _stored(stmts) -> list:
 
 
 def _loaded(nodes) -> set:
-    return {n.id for st in nodes for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    return {n.id for st in nodes for n in trees.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
 
 
 def _only_len(name: str, nodes) -> bool:
     """Every read of `name` is len(name)."""
-    reads = [n for st in nodes for n in ast.walk(st) if isinstance(n, ast.Name) and n.id == name
+    reads = [n for st in nodes for n in trees.walk(st) if isinstance(n, ast.Name) and n.id == name
              and isinstance(n.ctx, ast.Load)]
-    lens = [n for st in nodes for n in ast.walk(st) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    lens = [n for st in nodes for n in trees.walk(st) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
             and n.func.id == "len" and len(n.args) == 1 and isinstance(n.args[0], ast.Name) and n.args[0].id == name]
     return bool(reads) and len(reads) == len(lens)
 
@@ -197,11 +199,11 @@ def _defines(st) -> set:
         return {a.asname or a.name for a in st.names}
     if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return {st.name}
-    return {n.id for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return {n.id for n in trees.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
 def _uses(st) -> set:
-    return {n.id for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    return {n.id for n in trees.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
 
 
 def _header(tree: ast.Module, script: list, region: list) -> list:
@@ -233,7 +235,7 @@ _BUILTINS = set(dir(builtins))
 
 def _data_dir(path: str, stmts) -> str:
     here = os.path.dirname(os.path.abspath(path))
-    names = [n.value for st in stmts for n in ast.walk(st) if isinstance(n, ast.Constant)
+    names = [n.value for st in stmts for n in trees.walk(st) if isinstance(n, ast.Constant)
              and isinstance(n.value, str) and "." in n.value and len(n.value) < 80]
     if names and any(os.path.exists(os.path.join(here, x)) for x in names):
         return here
@@ -333,7 +335,7 @@ def plan(src: str, path: str, line: int):
     if j is None and later is not None:
         # the model statement stops on a value of the statements before it (Bag(len(vocab) + 2)): they run
         # as Python up to the last one that sets it
-        reads = {n.id for n in ast.walk(later) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        reads = {n.id for n in trees.walk(later) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
         j = max((i for i, st in enumerate(stmts[:limit]) if set(_stored([st])) & reads), default=None)
         if j is None:
             return None
@@ -352,7 +354,7 @@ def plan(src: str, path: str, line: int):
         j = next((i for i, st in enumerate(stmts[:limit]) if _calls(st) & users), None)
         if j is None:
             return None
-    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | set(fns)
+    taken = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name)} | set(fns)
     fn = "prep"
     while fn in taken:
         fn += "_data"
@@ -386,7 +388,7 @@ def plan(src: str, path: str, line: int):
         free = set()         # names the functions the rest uses read as globals
         for n in ([] if main is not None else reach):
             d = defs[n]
-            own = {a.arg for a in ast.walk(d) if isinstance(a, ast.arg)} | set(_stored(d.body))
+            own = {a.arg for a in trees.walk(d) if isinstance(a, ast.arg)} | set(_stored(d.body))
             free |= _loaded([d]) - own
         live = [n for n in _stored(region) if n in free or n in _loaded(rest) and not _first_sets(n, rest)]
         snap = snaps[k - 1]
@@ -413,7 +415,7 @@ def plan(src: str, path: str, line: int):
             if n in defs and defs[n] not in used:
                 used.append(defs[n])
                 todo += list(_calls(defs[n]))
-        files = {n.value for st in region + used for n in ast.walk(st) if isinstance(n, ast.Constant)
+        files = {n.value for st in region + used for n in trees.walk(st) if isinstance(n, ast.Constant)
                  and isinstance(n.value, str) and 0 < len(n.value) < 200 and os.path.isfile(os.path.join(data, n.value))}
         deps, mixed = _deps(region, defs, files)
         counts = {}
@@ -531,7 +533,7 @@ def _deps(region: list, defs: dict, files: set):
     """-> (name -> the data files its value is computed from, so Aleron knows test data from the rest; the names
     set by a statement that mixes test and other files in more than one name)."""
     def consts(node, seen=()):
-        out = {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and n.value in files}
+        out = {n.value for n in trees.walk(node) if isinstance(n, ast.Constant) and n.value in files}
         for c in _calls(node):
             if c in defs and c not in seen:
                 out |= consts(defs[c], seen + (c,))
@@ -547,16 +549,16 @@ def _deps(region: list, defs: dict, files: set):
         for tgt, val in pairs:
             node = val if tgt is not None else st
             direct = consts(node)
-            keyed = {id(n.value) for n in ast.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+            keyed = {id(n.value) for n in trees.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
                      and isinstance(n.slice, ast.Constant) and n.slice.value in files}   # data["unlabeled.csv"]: that file
-            reads = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+            reads = {n.id for n in trees.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
                      and id(n) not in keyed}
             d = direct | set().union(*[env.get(n, set()) for n in reads])
             if tgt is not None:
                 touched, plain = set(_stored([tgt])), True
             else:
                 touched = set(_stored([st]))
-                for n in ast.walk(st):        # counts[w] = ..., xs.append(...): the container changes
+                for n in trees.walk(st):        # counts[w] = ..., xs.append(...): the container changes
                     if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name):
                         touched.add(n.value.id)
                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _MUTATE \
@@ -596,7 +598,7 @@ class _Consts(ast.NodeTransformer):
         self.consts = consts
 
     def visit_FunctionDef(self, n):
-        own = {a.arg for a in ast.walk(n.args) if isinstance(a, ast.arg)} | set(_stored(n.body))
+        own = {a.arg for a in trees.walk(n.args) if isinstance(a, ast.arg)} | set(_stored(n.body))
         if own & {k for k in self.consts if not k.startswith("len(")}:    # its own `n`: not the program's value
             return n
         return self.generic_visit(n)

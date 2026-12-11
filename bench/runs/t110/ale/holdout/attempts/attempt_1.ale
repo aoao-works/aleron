@@ -1,0 +1,43 @@
+model Net {
+    fc1: Linear(8 -> 64)
+    fc2: Linear(64 -> 3)
+    fn forward(self, h) { self.fc2(relu(self.fc1(h))) }
+}
+
+fn load(path) {
+    let d = read_csv(path, cols=9, header=true)?
+    ok((d[:, :8], cast(d[:, 8], i64)))
+}
+
+fn main() {
+    let (x, y) = load("train.csv")?
+    let (xt, yt) = load("test.csv")?
+    let mu = mean(x, dim=0)
+    let sd = std(x, dim=0) + 1e-6
+    let xn = (x - mu) / sd
+    let xtn = (xt - mu) / sd
+    var m = Net(seed=0)
+    let opt = adam(m, lr=0.01)
+    var best = -1.0
+    var best_e = -1
+    var best_m = copy(m)
+    var bad = 0
+    for e in 0..50 {
+        for (xb, yb) in batches((xn, y), size=32, seed=e) {
+            let loss = step(opt, cross_entropy(m(xb), yb))
+        }
+        let acc = accuracy(m(xn), y)
+        if acc > best {
+            best = acc
+            best_e = e
+            best_m = copy(m)
+            bad = 0
+        } else {
+            bad = bad + 1
+            if bad >= 5 { break }
+        }
+    }
+    let test_acc = accuracy(best_m(xtn), yt)
+    print("best_epoch={best_e}")
+    print("test_acc={test_acc}")
+}

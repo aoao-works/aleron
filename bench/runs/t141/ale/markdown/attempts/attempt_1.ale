@@ -1,0 +1,150 @@
+import re
+
+
+def esc(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+BOLD = re.compile(r"\*\*(.+?)\*\*")
+ITALIC = re.compile(r"\*(.+?)\*")
+
+
+def styles(text):
+    text = LINK.sub(lambda m: '<a href="' + m.group(2) + '">' + m.group(1) + "</a>", text)
+    text = BOLD.sub(lambda m: "<b>" + m.group(1) + "</b>", text)
+    text = ITALIC.sub(lambda m: "<i>" + m.group(1) + "</i>", text)
+    return text
+
+
+def inline(text):
+    # backtick parts are code: nothing inside them is changed
+    pieces = esc(text).split("`")
+    out = []
+    for i, piece in enumerate(pieces):
+        if i % 2 == 1:
+            out.append("<code>" + piece + "</code>")
+        else:
+            out.append(styles(piece))
+    return "".join(out)
+
+
+def heading_level(line):
+    n = 0
+    while n < len(line) and line[n] == "#":
+        n += 1
+    if 1 <= n <= 3 and len(line) > n and line[n] == " ":
+        return n
+    return 0
+
+
+def is_rule(line):
+    return len(line) >= 3 and all(ch == "-" for ch in line)
+
+
+def list_kind(line):
+    if line.startswith("- "):
+        return "ul"
+    n = 0
+    while n < len(line) and line[n].isdigit():
+        n += 1
+    if n > 0 and line[n:n + 2] == ". ":
+        return "ol"
+    return None
+
+
+def list_text(line):
+    if line.startswith("- "):
+        return line[2:].strip()
+    n = 0
+    while n < len(line) and line[n].isdigit():
+        n += 1
+    return line[n + 2:].strip()
+
+
+def starts_block(line):
+    if line.strip() == "```":
+        return True
+    if heading_level(line) > 0:
+        return True
+    if is_rule(line):
+        return True
+    if line.startswith("> "):
+        return True
+    return list_kind(line) is not None
+
+
+with open("doc.md") as f:
+    lines = f.read().splitlines()
+
+out = []
+i = 0
+n = len(lines)
+while i < n:
+    line = lines[i]
+    if line.strip() == "":
+        i += 1
+        continue
+
+    if line.strip() == "```":
+        out.append("<pre>")
+        i += 1
+        while i < n and lines[i].strip() != "```":
+            out.append(esc(lines[i]))
+            i += 1
+        out.append("</pre>")
+        i += 1
+        continue
+
+    level = heading_level(line)
+    if level > 0:
+        out.append("<h" + str(level) + ">" + inline(line[level + 1:].strip())
+                   + "</h" + str(level) + ">")
+        i += 1
+        continue
+
+    if is_rule(line):
+        out.append("<hr>")
+        i += 1
+        continue
+
+    if line.startswith("> "):
+        parts = []
+        while i < n and lines[i].startswith("> "):
+            parts.append(lines[i][2:].strip())
+            i += 1
+        out.append("<blockquote>" + inline(" ".join(parts)) + "</blockquote>")
+        continue
+
+    kind = list_kind(line)
+    if kind is not None:
+        items = []
+        while i < n:
+            k = list_kind(lines[i])
+            if k == kind:
+                items.append(list_text(lines[i]))
+                i += 1
+            elif k is None and lines[i].startswith("  ") and lines[i].strip() != "" and len(items) > 0:
+                items[-1] = items[-1] + " " + lines[i].strip()
+                i += 1
+            else:
+                break
+        tag = "ul" if kind == "ul" else "ol"
+        out.append("<" + tag + ">")
+        for item in items:
+            out.append("<li>" + inline(item) + "</li>")
+        out.append("</" + tag + ">")
+        continue
+
+    parts = [line.strip()]
+    i += 1
+    while i < n:
+        nxt = lines[i]
+        if nxt.strip() == "" or starts_block(nxt):
+            break
+        parts.append(nxt.strip())
+        i += 1
+    out.append("<p>" + inline(" ".join(parts)) + "</p>")
+
+for line in out:
+    print(line)

@@ -1,0 +1,137 @@
+import re
+
+
+def split_csv(line):
+    fields = []
+    current = ""
+    quoted = False
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if quoted:
+            if c == '"':
+                if i + 1 < len(line) and line[i + 1] == '"':
+                    current += '"'
+                    i += 2
+                else:
+                    quoted = False
+                    i += 1
+            else:
+                current += c
+                i += 1
+        elif c == '"':
+            quoted = True
+            i += 1
+        elif c == ",":
+            fields.append(current)
+            current = ""
+            i += 1
+        else:
+            current += c
+            i += 1
+    fields.append(current)
+    return fields
+
+
+def load(path):
+    lines = []
+    for raw in open(path).read().split("\n"):
+        line = raw.rstrip("\r")
+        if line.strip() != "":
+            lines.append(line)
+    header = [h.strip() for h in split_csv(lines[0])]
+    rows = []
+    for line in lines[1:]:
+        values = split_csv(line)
+        row = {}
+        for k in range(len(header)):
+            if k < len(values):
+                row[header[k]] = values[k]
+            else:
+                row[header[k]] = ""
+        rows.append(row)
+    return header, rows
+
+
+def is_number(text):
+    return re.match(r"^[+-]?(\d+\.?\d*|\.\d+)$", text.strip()) is not None
+
+
+def same_value(a, b):
+    a = a.strip()
+    b = b.strip()
+    if a == b:
+        return True
+    if is_number(a) and is_number(b):
+        return float(a) == float(b)
+    return False
+
+
+def show(text):
+    s = text.strip()
+    if s == "":
+        return "(empty)"
+    return s
+
+
+old_header, old_rows = load("old.csv")
+new_header, new_rows = load("new.csv")
+
+old_by = {}
+for row in old_rows:
+    old_by[int(row["id"].strip())] = row
+new_by = {}
+for row in new_rows:
+    new_by[int(row["id"].strip())] = row
+
+added = [c for c in new_header if c not in old_header]
+removed = [c for c in old_header if c not in new_header]
+print("columns added: " + (", ".join(added) if len(added) > 0 else "none"))
+print("columns removed: " + (", ".join(removed) if len(removed) > 0 else "none"))
+
+old_ids = sorted(old_by.keys())
+new_ids = sorted(new_by.keys())
+for i in old_ids:
+    if i not in new_by:
+        print("- " + str(i))
+for i in new_ids:
+    if i not in old_by:
+        print("+ " + str(i))
+
+shared = [c for c in old_header if c in new_header and c != "id"]
+changed = {}
+number_sums = {}
+number_counts = {}
+for c in shared:
+    changed[c] = 0
+    number_sums[c] = 0.0
+    number_counts[c] = 0
+
+same_count = 0
+for i in old_ids:
+    if i not in new_by:
+        continue
+    before = old_by[i]
+    after = new_by[i]
+    entries = []
+    for c in shared:
+        a = before[c]
+        b = after[c]
+        if not same_value(a, b):
+            entries.append(c + " " + show(a) + " -> " + show(b))
+            changed[c] += 1
+            if is_number(a) and is_number(b):
+                number_sums[c] += float(b) - float(a)
+                number_counts[c] += 1
+    if len(entries) > 0:
+        print("* " + str(i) + ": " + "; ".join(entries))
+    else:
+        same_count += 1
+
+print("same " + str(same_count))
+
+for c in shared:
+    line = c + " changed " + str(changed[c])
+    if number_counts[c] > 0:
+        line += " mean " + "{:+.2f}".format(number_sums[c] / number_counts[c])
+    print(line)

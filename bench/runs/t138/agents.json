@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks",
+ "note": "Two Python and two Aleron sessions at the same time (t137 and t138). Aleron's line: `Aleron, which is Python 3 (all of it, with the standard library) and needs no imports. Write the Python you would write anyway, straight down, and save it as .ale: `check` follows the types through the program and finds what would fail.`",
+ "sessions": {
+  "py/general": {
+   "tasks": "queue wrap sheet poker changes trains stock spans calc life",
+   "tokens": 93157,
+   "first_submissions_passed": 9
+  },
+  "ale/general": {
+   "tasks": "queue wrap sheet poker changes trains stock spans calc life",
+   "tokens": 90850,
+   "first_submissions_passed": 10
+  }
+ }
+}

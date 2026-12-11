@@ -1,0 +1,411 @@
+new a lru 4
+new b fifo 4
+new c lfu 4
+get a k0
+get c k3
+put b k4 v2
+get a k1
+get c k2
+get b k1
+get b k0
+get c k3
+put b k2 v8
+get c k2
+get b k4
+get b k1
+get b k1
+keys c
+get c k2
+keys a
+get a k0
+put b k4 v17
+put a k1 v18
+get c k0
+get a k0
+put b k1 v21
+put b k0 v22
+get c k3
+get a k0
+get b k1
+put c k0 v26
+keys b
+get c k1
+put a k1 v29
+get c k6
+get a k1
+put c k2 v32
+get c k4
+get c k5
+get b k1
+put a k5 v36
+put a k2 v37
+drop b k0
+stats c
+get c k1
+put c k0 v41
+get b k1
+stats a
+put a k6 v44
+put a k3 v45
+get b k2
+put b k6 v47
+put z k4 v48
+put b k0 v49
+put c k4 v50
+get z k1
+get a k1
+put b k0 v53
+drop b k6
+get c k6
+put a k3 v56
+get c k3
+get c k3
+get a k1
+get a k5
+put b k0 v61
+stats c
+get a k5
+drop b k6
+keys a
+put c k1 v66
+get a k1
+keys b
+put c k2 v69
+get c k2
+put c k1 v71
+drop c k2
+put b k3 v73
+get a k1
+get a k2
+stats c
+put b k6 v77
+get a k6
+get b k0
+get c k4
+get a k2
+get c k4
+get c k1
+drop b k1
+keys a
+put c k5 v86
+get b k4
+drop a k1
+get a k1
+stats b
+get c k3
+stats c
+get a k2
+keys b
+put b k2 v95
+put b k0 v96
+get a k1
+get c k7
+get c k4
+drop a k2
+put a k4 v101
+put c k8 v102
+get b k0
+keys c
+get b k7
+get c k1
+get c k3
+get b k1
+put a k5 v109
+put a k1 v110
+get b k1
+get a k1
+get b k1
+put b k6 v114
+keys a
+get c k8
+drop a k2
+put b k1 v118
+drop c k0
+keys b
+get a k1
+put c k1 v122
+get c k4
+stats b
+put a k1 v125
+get a k2
+get a k3
+put c k5 v128
+put b k5 v129
+keys b
+get c k5
+stats c
+get c k7
+get a k1
+put c k1 v135
+get b k0
+get b k0
+put c k2 v138
+put c k6 v139
+get b k3
+put c k4 v141
+get b k1
+get a k4
+get a k0
+put a k0 v145
+put b k7 v146
+keys a
+keys b
+put b k1 v149
+put c k0 v150
+new b fifo 1
+get c k0
+get z k1
+get b k2
+put b k0 v154
+put b k5 v155
+get a k1
+put a k3 v157
+stats b
+get a k2
+get c k1
+get b k0
+get a k6
+keys b
+drop a k1
+get c k3
+get a k2
+put c k4 v167
+get c k1
+put b k3 v169
+put a k0 v170
+get c k0
+put b k7 v172
+get a k4
+get a k3
+put a k1 v175
+get a k4
+put a k0 v177
+stats c
+get a k0
+put a k4 v180
+stats a
+drop b k1
+drop a k1
+get a k3
+put b k1 v185
+put b k4 v186
+put b k0 v187
+put a k3 v188
+stats a
+get c k1
+get b k0
+get a k0
+get c k1
+drop a k1
+put b k1 v195
+get a k6
+put c k2 v197
+put c k3 v198
+get b k1
+get c k5
+put b k8 v201
+get c k2
+put c k5 v203
+put c k0 v204
+drop b k0
+put a k1 v206
+get c k3
+get c k4
+get a k2
+put b k3 v210
+put a k3 v211
+get c k3
+get a k1
+stats a
+put z k4 v215
+get b k1
+put a k1 v217
+drop a k1
+put b k3 v219
+get b k5
+get b k2
+drop a k0
+get a k3
+get a k2
+stats a
+drop c k8
+get a k0
+get a k0
+put c k1 v229
+get b k0
+get b k2
+get a k2
+put b k1 v233
+get c k1
+get c k3
+keys b
+get c k0
+put b k0 v238
+keys a
+put c k1 v240
+get b k1
+get c k6
+put a k4 v243
+get a k0
+get a k3
+get b k1
+keys a
+get b k1
+put b k4 v249
+put c k1 v250
+new d lfu 2
+stats d
+keys d
+get a k1
+get b k3
+get c k4
+put c k7 v254
+put b k2 v255
+put z k3 v256
+get a k1
+put b k3 v258
+get b k2
+get c k0
+get a k1
+get a k0
+get b k1
+get b k4
+get c k2
+get a k2
+get a k1
+get a k4
+put b k3 v269
+stats b
+get b k6
+get c k0
+put a k6 v273
+get a k0
+put a k0 v275
+get b k1
+put a k4 v277
+stats c
+get b k6
+stats a
+put b k3 v281
+get c k3
+put c k3 v283
+put b k3 v284
+get b k1
+get a k3
+put b k0 v287
+keys c
+get b k2
+get c k0
+put c k1 v291
+stats c
+get b k3
+get a k3
+get c k0
+get a k1
+get b k1
+get a k0
+put c k0 v299
+get a k4
+stats c
+get a k4
+get c k2
+put z k6 v304
+get c k5
+get c k0
+put b k1 v307
+get c k3
+get a k4
+get c k0
+stats b
+stats b
+put b k1 v313
+get b k1
+keys c
+get b k1
+get c k2
+keys a
+get c k0
+put b k0 v320
+get c k5
+get b k6
+put b k2 v323
+put a k3 v324
+get b k2
+get c k4
+drop c k0
+get b k4
+get b k5
+get b k7
+put b k1 v331
+get b k4
+get a k7
+put a k3 v334
+get c k2
+get c k0
+get z k1
+get c k1
+put c k3 v339
+put b k4 v340
+get a k1
+drop a k5
+get c k3
+get a k1
+keys a
+get a k4
+get c k5
+get b k0
+get c k4
+get c k3
+put b k5 v351
+put b k1 v352
+stats c
+put b k3 v354
+stats c
+drop c k7
+get b k4
+get c k3
+put a k1 v359
+get c k7
+put b k1 v361
+put b k0 v362
+get c k0
+put c k2 v364
+get c k2
+get b k3
+drop c k2
+get b k1
+get b k3
+put a k0 v370
+put a k1 v371
+get a k2
+get b k3
+drop b k3
+put c k0 v375
+stats a
+get b k0
+put c k0 v378
+get c k0
+put c k1 v380
+keys a
+get b k4
+get c k0
+keys c
+put a k2 v385
+get c k1
+put b k3 v387
+get a k6
+get c k0
+get c k1
+keys a
+put a k3 v392
+stats c
+get b k1
+stats b
+put a k1 v396
+put c k6 v397
+get c k2
+put c k0 v399
+stats a
+stats b
+stats c
+stats d

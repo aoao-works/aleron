@@ -1,0 +1,44 @@
+text = read_file("ballots.txt")?
+ballots = []
+for raw in text.splitlines():
+    s = raw.strip()
+    if s != "":
+        ballots.append(s.split(">"))
+
+names = set()
+for b in ballots:
+    for n in b:
+        names.add(n)
+
+eliminated = set()
+winner = ""
+won_round = 0
+k = 0
+while winner == "":
+    k += 1
+    votes = {}
+    for n in names:
+        if n not in eliminated:
+            votes[n] = 0
+    exhausted = 0
+    counted = 0
+    for b in ballots:
+        left = [n for n in b if n not in eliminated]
+        if len(left) == 0:
+            exhausted += 1
+        else:
+            votes[left[0]] += 1
+            counted += 1
+    ranked = sorted([(-votes[n], n) for n in votes])
+    parts = [f"{n} {-nv}" for nv, n in ranked]
+    line = ", ".join(parts)
+    print(f"round {k}: {line} exhausted {exhausted}")
+    top_votes = -ranked[0][0]
+    if 2 * top_votes > counted:
+        winner = ranked[0][1]
+        won_round = k
+    else:
+        loser = ranked[-1][1]
+        eliminated.add(loser)
+
+print(f"winner {winner} in round {won_round}")

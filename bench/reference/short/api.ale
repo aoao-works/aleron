@@ -1,0 +1,4 @@
+for name in ["alice", "bob", "carol"]:
+    match http_get("http://127.0.0.1:8765/score?name={name}"):
+        ok(body): print("{name}: {body}")
+        err(_): print("{name}: error")

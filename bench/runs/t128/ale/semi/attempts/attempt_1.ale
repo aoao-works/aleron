@@ -1,0 +1,49 @@
+U = read_csv("unlabeled.csv")
+d_tr = read_csv("train.csv")
+d_va = read_csv("val.csv")
+d_te = read_csv("test.csv")
+
+mu = U.mean(dim=0)
+sd = U.std(dim=0)
+Ux = (U - mu) / sd
+X_tr = (d_tr[:, :20] - mu) / sd
+y_tr = d_tr[:, 20].long()
+X_va = (d_va[:, :20] - mu) / sd
+y_va = d_va[:, 20].long()
+X_te = (d_te[:, :20] - mu) / sd
+y_te = d_te[:, 20].long()
+
+enc = nn.Sequential(nn.Linear(20, 32), nn.ReLU(), nn.Linear(32, 8))
+dec = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 20))
+opt = torch.optim.Adam(list(enc.parameters()) + list(dec.parameters()), lr=0.005)
+for epoch in range(15):
+    for xb, _yb in batches(Ux, Ux, size=100):
+        step(opt, F.mse_loss(dec(enc(xb)), xb))
+recon = F.mse_loss(dec(enc(Ux)), Ux).item()
+print(f"recon={recon}")
+
+H_tr = enc(X_tr).detach()
+H_va = enc(X_va).detach()
+H_te = enc(X_te).detach()
+head = nn.Linear(8, 4)
+opt2 = torch.optim.Adam(head.parameters(), lr=0.01)
+best_val = -1.0
+best_epoch = -1
+best_test = 0.0
+bad = 0
+for epoch in range(60):
+    for xb, yb in batches(H_tr, y_tr, size=20):
+        step(opt2, F.cross_entropy(head(xb), yb))
+    va = accuracy(head(H_va), y_va)
+    if va > best_val:
+        best_val = va
+        best_epoch = epoch
+        best_test = accuracy(head(H_te), y_te)
+        bad = 0
+    else:
+        bad += 1
+        if bad >= 5:
+            break
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_val}")
+print(f"test_acc={best_test}")

@@ -1,0 +1,12 @@
+model Lin = Linear(8 -> 1)
+
+X = randn([256, 8], seed=0)
+w_true = randn([8, 1], seed=1)
+noise = randn([256, 1], seed=2) * 0.1
+y = X @ w_true + noise
+
+m = Lin(seed=3)
+opt = sgd(m, lr=0.05)
+for e in range(300):
+    loss = step(opt, mse(m(X), y))
+print(f"mse={mse(m(X), y):.6f}")

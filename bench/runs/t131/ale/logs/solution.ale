@@ -1,0 +1,92 @@
+DIGITS = "0123456789"
+LEVELS = ["ERROR", "INFO", "WARN"]
+
+
+def is_digits(s):
+    if len(s) == 0:
+        return False
+    for c in s:
+        if c not in DIGITS:
+            return False
+    return True
+
+
+def good_time(t):
+    if len(t) != 5:
+        return False
+    if t[2] != ":":
+        return False
+    h = t[0:2]
+    m = t[3:5]
+    if not is_digits(h) or not is_digits(m):
+        return False
+    return int(h) <= 23 and int(m) <= 59
+
+
+def main():
+    text = open("app.txt").read()
+    lines = text.split("\n")
+    if len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    good = 0
+    bad = 0
+    level_count = {"ERROR": 0, "INFO": 0, "WARN": 0}
+    svc_sum = {}
+    svc_n = {}
+    svc_max = {}
+    err_hour = {}
+
+    for line in lines:
+        parts = line.split(" ")
+        ok = False
+        if len(parts) == 4:
+            if good_time(parts[0]) and parts[1] in level_count and parts[2] != "" and is_digits(parts[3]):
+                ok = True
+        if not ok:
+            bad += 1
+            continue
+        good += 1
+        level = parts[1]
+        svc = parts[2]
+        ms = int(parts[3])
+        level_count[level] += 1
+        if svc in svc_sum:
+            svc_sum[svc] += ms
+            svc_n[svc] += 1
+            if ms > svc_max[svc]:
+                svc_max[svc] = ms
+        else:
+            svc_sum[svc] = ms
+            svc_n[svc] = 1
+            svc_max[svc] = ms
+        if level == "ERROR":
+            hour = parts[0][0:2]
+            if hour in err_hour:
+                err_hour[hour] += 1
+            else:
+                err_hour[hour] = 1
+
+    print("lines=%d bad=%d" % (good, bad))
+    for lv in LEVELS:
+        print("%s %d" % (lv, level_count[lv]))
+
+    rows = []
+    for s in sorted(svc_sum.keys()):
+        avg = svc_sum[s] / svc_n[s]
+        rows.append((avg, s, svc_max[s]))
+    rows = sorted(rows, key=lambda r: (-r[0], r[1]))
+    for r in rows:
+        print("%s avg=%.1f max=%d" % (r[1], r[0], r[2]))
+
+    worst = "00"
+    worst_n = 0
+    for h in range(24):
+        key = "%02d" % h
+        if key in err_hour and err_hour[key] > worst_n:
+            worst = key
+            worst_n = err_hour[key]
+    print("worst_hour=%s errors=%d" % (worst, worst_n))
+
+
+main()

@@ -1,0 +1,60 @@
+model Enc = Linear(20 -> 32) |> relu |> Linear(32 -> 8)
+model Dec = Linear(8 -> 32) |> relu |> Linear(32 -> 20)
+
+model Ae:
+    enc: Enc
+    dec: Dec
+    def forward(self, x):
+        self.dec(self.enc(x))
+
+model Clf = Linear(8 -> 4)
+
+def load(path, n):
+    match read_csv(path, cols=n, header=True):
+        ok(d): ok(d)
+        err(e): err(path)
+
+def fetch():
+    u = load("unlabeled.csv", 20)?
+    tr = load("train.csv", 21)?
+    va = load("val.csv", 21)?
+    te = load("test.csv", 21)?
+    ok((u, tr, va, te))
+
+def run(u, tr, va, te):
+    mu, sd = mean(u, dim=0), std(u, dim=0) + 1e-6
+    xu = (u - mu) / sd
+    xtr, ytr = (tr[:, :20] - mu) / sd, cast(tr[:, 20], i64)
+    xva, yva = (va[:, :20] - mu) / sd, cast(va[:, 20], i64)
+    xte, yte = (te[:, :20] - mu) / sd, cast(te[:, 20], i64)
+
+    m = Ae(seed=0)
+    opt = adam(m, lr=0.005)
+    for e in range(15):
+        for xb, yb in batches((xu, xu), size=100, seed=e):
+            loss = step(opt, mse(m(xb), xb))
+    recon = item(mse(m(xu), xu))
+    print(f"recon={recon:.6f}")
+
+    ftr, fva, fte = m.enc(xtr), m.enc(xva), m.enc(xte)
+    head = Clf(seed=0)
+    opt2 = adam(head, lr=0.01)
+    best, best_e, bad = -1.0, 0, 0
+    best_head = copy(head)
+    for e in range(60):
+        for xb, yb in batches((ftr, ytr), size=20, seed=e):
+            loss = step(opt2, cross_entropy(head(xb), yb))
+        acc = accuracy(head(fva), yva)
+        if acc > best:
+            best, best_e, best_head, bad = acc, e, copy(head), 0
+        else:
+            bad += 1
+            if bad >= 5:
+                break
+    print(f"best_epoch={best_e}")
+    print(f"best_val_acc={best:.4f}")
+    print(f"test_acc={accuracy(best_head(fte), yte):.4f}")
+
+match fetch():
+    ok((u, tr, va, te)): run(u, tr, va, te)
+    err(name): print(f"error: cannot read {name}")

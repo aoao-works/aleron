@@ -141,6 +141,9 @@ Aleron は Python にトランスパイルします。生成したコードは `
 | `Int`、`Float`、`Bool`、`Str`、`Unit` | スカラー |
 | `Tensor[dtype, d1, d2, ...]` | テンソル。dtype は `f32` `f64` `i64` `i32` `bool`。`Tensor[f32]` はスカラーのテンソル（ランク 0） |
 | `Result[T, E]` | 成功（`ok(v)`）または失敗（`err(e)`） |
+| `Dict[K, V]` | キーは `Int`、`Str`、`Bool` のいずれか、値は 1 つの型。`var d = dict_new()` の型は最初の `dict_put` から推論する。`d = dict_put(d, k, v)`（新しい辞書を返す）、`dict_get(d, k)`（`Result` を返す）、`dict_has`、`dict_remove`、`dict_keys`、`dict_values`、`len(d)` |
+| struct の名前 | レコード。`struct Point { x: Float, y: Float }` と宣言し、`Point(x=1.0, y=2.0)`（すべてのフィールドを名前で渡す）で作り、`p.x` で読む |
+| enum の名前 | 直和型。`enum Shape { Circle(Float), Rect(Float, Float), Empty }` と宣言し、`Shape.Circle(1.0)`、`Shape.Empty` で作り、すべての場合を尽くす `match`（`Circle(r) => ...`）で読む |
 | `List[T]` | 同じ型の値の並び。`var h = []` の要素の型は、最初の `push` から推論する。`h = push(h, x)`（新しいリストを返す）、`h[i]`、`h[a..b]`、`h[a:]`、`len(h)`、`max/min/sum/mean(h)`、`for x in h` |
 | `Optim[M]` | モデル `M` の最適化器 |
 | モデル名 | `model` で定義したもの |
@@ -189,7 +192,7 @@ fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float u
   last
 }
 ```
-- `let` は不変、`var` は可変です。
+- `let` は不変、`var` は可変です。これは厳格な書き方（`fn`）の規則で、値の持ち主は 1 つ、リストや辞書を別の名前に渡すと複製になります。Python の書き方（`def` とトップレベルの文）では `let` を書かず、リストや辞書は共有され、その場で書き換わります。
 - ブロックの最後の式が、そのブロックの値になります。`if` と `match` も式です。
 - `x |> f(a)` は `f(x, a)` と同じ意味です。行頭に `|>` を書けば、次の行に続けられます。
 
@@ -201,6 +204,27 @@ api Meteo at "https://api.open-meteo.com" {
 ```
 - API を宣言すると、`Meteo.forecast(latitude=35.68, ...)` のように、型付きの関数として呼べます。
 - 呼び出すと自動的に `net("api.open-meteo.com")` の効果が付きます。
+
+### 4.5 Python の書き方
+AI モデルは Python を Aleron よりはるかに多く読んでいます。そこで、意味が同じ場合は Python の書き方をそのまま受け付けます（`def f(x):` と字下げのブロック、トップレベルの文、`let` なしの変数、`#` コメント、内包表記、条件式、f 文字列、メソッド呼び出し、`xs.append(x)`、`d[k] += 1`）。この書き方では、意味も Python と同じです。整数どうしの `/` は Float になり、リストは共有され、名前には別の値を入れ直せます。
+
+**Aleron にない Python の書き方。** `.ale` ファイルが Python として正しく、クラス・ジェネレーター・ライブラリなど Aleron が知らないものを使っている場合は、拒否せずに Python として検査し（`plain.py`：安全性、未定義の名前、標準ライブラリの属性と引数、型）、4.6 の囲いの中で Python として実行します。Aleron だけの書き方（`model Net = ...`、`?`、`|>`）を含むプログラムは Python としては読めないので、Aleron としてだけ検査します。逆に、Python のプログラムで、Aleron 自身の型だけがエラーと言い、Python としての検査では問題がない場合は、エラーにせず Python として実行します。
+
+**Python のプログラムを JavaScript で動かす。** こうしたプログラムは、長くかかりそうなときや前回 0.4 秒を超えたときには、JavaScript に変換して Node.js で動かします（`pyjs.py`、`pyjslib.py`、実行時の部品は `pyrt.js`）。変数・属性・コンテナーにどんな種類の値が入るかを、変わらなくなるまで追いかけ、分かった種類に合わせて普通の JavaScript の演算を書きます（int は number、2^53 を超えたら BigInt）。変換できない書き方が 1 つでもあれば Python のままです。捕まえていないエラーや予想外の種類の値に出会うと、変換したプログラムは、それまでに出力したバイト数を終了コードで伝えて止まります。そのあと Python が最初から実行し、すでに出力した分は二重に出しません。このリポジトリと普段書くようなプログラム集の Python 約 280 本のうち 200 本を変換でき、出力はすべて Python と同じです。
+
+**Python のプログラムの型。** `pytypes.py` は、Python のプログラムを抽象解釈で読み、その行に着いたら必ず失敗するものだけを報告します（`"a" + 1`、存在しない属性、引数の数の間違い、`None` にしかならない値を別の型として使うこと、など）。判断できないものについては何も言いません。このリポジトリの Python 448 本では報告 0 件、標準ライブラリの 612 本では 3 件です。Aleron が自分で読める Python 風のプログラムにも、もう 1 つの目として使います。
+
+**PyTorch の書き方。** `.ale` ファイルには、普段どおりの PyTorch を import なしで書けます（`torch`、`nn`、`F`、`math`、`Counter` など、使っているものは `given.py` が補います）。`nnstyle.py` は、`nn.Sequential`、`nn.Module` のクラス、`optim`、zero_grad / backward / step の行、`no_grad` を、Aleron のモデルと学習として読みます。そのため、shape は型として検査され、小さいプログラムは PyTorch を読み込まずに動きます。読めない書き方があれば Python のプログラムとして扱い、同じ短い書き方（`read_csv`、`batches`、`step`、`accuracy` など）は `torchlib.py` が用意します。
+
+**一部の分岐だけで値が入る名前。** Python にはこれを禁じる規則がなく、それを前提にしたプログラムもあります（`if cmd == "pay": who = ...` と書き、あとでもう一度 `if cmd == "pay":` で使う、など）。Aleron 自身の規則では、すべての分岐で値を入れる必要があります。それだけが理由で Python のプログラムを拒否しそうなときは、`unset.py` がもう一度調べ、分岐から使う場所までの間に条件判定がない場合だけ報告します。
+
+**Aleron のモデルと PyTorch。** Aleron が独自の規則を持たないテンソルの関数とメソッドは、PyTorch のものを同じ名前で使えます（`torchops.py`）。結果の型は、検査のときに、中身のないテンソル（`meta` デバイス）で PyTorch を実際に動かして調べます。こうしたプログラムは PyTorch バックエンドで動きます。
+
+### 4.6 実行中のプログラムが触れられるもの
+規則は `aleron/guard.py` にあり、`rt.js` も同じ規則です。ファイルは作業フォルダの中だけで、秘密を持つファイルは読めません。隠しファイル、実行ファイル、既存のソースコードには書き込めません。通信先は、**実行する人**が `--allow-net` で許可したホストだけです。プログラムが宣言したホストは、書いた側の希望にすぎないからです。`extern` の Python は、実行前に `pysafe.py` で検査し、監査フックの中で実行します。`aleron run x.py` は、Python のプログラムに同じことをします。監査フックは `os`、`os.path`、組み込み関数の自分用の写しで動くので、プログラムがそれらを差し替えても変わりません。監査フックは、不注意なコードや注入されたコードを止める柵で、完全なサンドボックスではありません。ネイティブコードなら越えられます。
+
+### 4.7 2 つの実行エンジン
+テンソルを使わないプログラムは、Python でも JavaScript でも実行できます（`jsgen.py`、`rt.js`。Node.js は権限を絞り、環境変数を渡さずに起動します）。`engine.py` がループの回数を見積もり、長いプログラムは Node.js で、短いプログラムは起動の速い Python で実行します。出力はどちらも同じで、`tests/test_engines.py` が比べています。
 
 ## 5. 静的検査の一覧（エラーコード）
 
@@ -223,7 +247,13 @@ api Meteo at "https://api.open-meteo.com" {
 | W0403 | 宣言したのに使っていない効果（警告） |
 | E0404 | extern の関数に `uses {...}` がない（Python の中は検査できないので、効果は必ず書く） |
 | E0501 | `match` が網羅的でない |
-| E0502 | 不変の変数への代入 |
+| E0502 | `fn` の中での、不変の変数への代入や引数の変更 |
+| W0108 | 使われない値、使われないループの要素。警告 |
+| W0109 | 終わらない `while`。警告 |
+| W0110 | 実行されないコード。警告 |
+| W0111 | `for i in range(...)` の最後の回で、リストの終わりを越える添字。警告 |
+| W0112 | 常に空の範囲。警告 |
+| W0113 | 入れ替わった 2 つの引数。警告 |
 | W0503 | `Result` を文として捨てている（失敗しても誰も気づかない。`?` か `match` を書く）。警告 |
 | E0601 | テストデータで学習している（`step` に渡す損失がテストデータに依存する） |
 | E0602 | テストデータを、テストデータ自身の統計量（行方向の mean/sum）で変換している |
@@ -232,6 +262,9 @@ api Meteo at "https://api.open-meteo.com" {
 | W0606 | 最良のエポックを選んだループの後で、テストデータの評価に「最後まで学習したモデル」を使っている（選んだモデルではない）。警告 |
 | W0607 | （`aleron from-python` のみ）Dropout・BatchNorm があるのに `.eval()` を一度も呼んでいない。評価が学習モードのまま行われる。警告 |
 | W0608 | （`aleron from-python` のみ）学習ループの中で `.eval()` を呼び、`.train()` を一度も呼んでいない。2 エポック目から Dropout なしで学習する。警告 |
+| W0609 | 正解ラベルの列が入力の列にも含まれている |
+| W0610 | 何も足さない層：Linear の直後の Linear、cross_entropy に渡すスコアの最後の ReLU |
+| W0611 | 標準化で平均を足している：`(x + mean) / std` |
 | E0604 | 予測と正解の行の順番が違う（片方だけ `take(x, p)` でシャッフルした） |
 | E0701 | （`aleron from-python`）文字列やファイルからコードを実行する：`eval`・`exec`・`__import__`・`importlib`、pickle 系の読み込み、`torch.load(weights_only=False)`、`np.load(allow_pickle=True)`、安全でない `yaml.load`、`trust_remote_code=True` |
 | E0702 | （`aleron from-python`）プロセスを起動する・ネイティブコードを呼ぶ：`subprocess`、`os.system` など、`ctypes` |
@@ -254,7 +287,7 @@ E06xx は、型検査のあとに走る**データフロー検査**（`aleron/fl
 | `aleron check FILE [--json]` | 静的検査だけを行う（実行しない） |
 | `aleron sig FILE [--json]` | インターフェース（モデル・関数・API のシグネチャ、パラメータ数）を出力する |
 | `aleron build FILE [-o OUT]` | Python（PyTorch）のコードを生成する |
-| `aleron run FILE` | 検査し、生成し、`main` を実行する |
+| `aleron run FILE [--allow-net HOST] [--allow-dir DIR]` | 検査して実行する（`.ale`、または安全検査を通した `.py`） |
 | `aleron explain CODE` | エラーコードの説明を表示する |
 | `aleron builtins` | 組み込み関数のシグネチャ一覧を表示する |
 | `aleron guide` | AI 向けの 1 ページの言語リファレンスを表示する（パッケージに同梱。`pip install` だけで、どの AI もこれを読んで書き始められる） |
@@ -279,6 +312,11 @@ aleron/
   flow.py         データフロー検査（テストデータの漏れ、行の順番、softmax の二重がけ、学習データでの早期終了）
   builtins.py     組み込み関数と層の仕様（`aleron builtins` の出力元）
   codegen.py      Python へのトランスパイル
+  pyjs.py, pyjslib.py, pyrt.js  Python のプログラムを JavaScript に変換する
+  plain.py        Python として読めるプログラムの検査と実行
+  pylib.py        Python の標準の名前を Aleron のプログラムで使えるようにする
+  pytypes.py      Python のプログラムの型の誤り
+  torchops.py     PyTorch のテンソル演算を Aleron のプログラムで使えるようにする
   runtime.py      生成コードが使うランタイム（バックエンドの選択、Result、能力チェック、表示）
   backend_torch.py  PyTorch バックエンド
   backend_numpy.py  numpy バックエンド（自前の autograd）
@@ -290,11 +328,11 @@ aleron/
 
 | 入れなかったもの | 理由 |
 |---|---|
-| 例外、null | 失敗の可能性がシグネチャから消えるため |
+| 例外、null（厳格な書き方で） | 失敗の可能性がシグネチャから消えるため |
 | 暗黙の型変換・dtype の昇格 | 静かに精度や意味が変わるため |
 | 演算子のオーバーロード、マクロ、デコレータ | 読んだだけでは意味が決まらないため |
 | グローバルな可変状態 | 局所性が壊れるため |
-| シャドーイング | 同じ名前が別の意味を持つと、AI が取り違えるため |
+| シャドーイング（厳格な書き方で） | 同じ名前が別の意味を持つと、AI が取り違えるため |
 | 隠れた乱数 | 再現性が失われるため |
 
 ## 9. 今後の課題（ロードマップ）

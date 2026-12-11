@@ -1,0 +1,52 @@
+u = read_csv("unlabeled.csv")
+tr = read_csv("train.csv")
+va = read_csv("val.csv")
+te = read_csv("test.csv")
+
+mu = u.mean(0)
+sd = u.std(0)
+u = (u - mu) / sd
+
+xtr, ytr = (tr[:, :20] - mu) / sd, tr[:, 20].long()
+xva, yva = (va[:, :20] - mu) / sd, va[:, 20].long()
+xte, yte = (te[:, :20] - mu) / sd, te[:, 20].long()
+
+enc = nn.Sequential(nn.Linear(20, 32), nn.ReLU(), nn.Linear(32, 8))
+dec = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 20))
+ae = nn.Sequential(enc, dec)
+opt = adam(ae, lr=0.005)
+for epoch in range(15):
+    for xb, yb in batches(u, u, size=100):
+        step(opt, F.mse_loss(ae(xb), yb))
+
+recon = F.mse_loss(ae(u), u).item()
+print(f"recon={recon}")
+
+for p in enc.parameters():
+    p.requires_grad = False
+
+head = nn.Linear(8, 4)
+clf = nn.Sequential(enc, head)
+opt = adam(head, lr=0.01)
+
+best_acc = -1.0
+best_epoch = -1
+best_model = None
+bad = 0
+for epoch in range(60):
+    for xb, yb in batches(xtr, ytr, size=20):
+        step(opt, F.cross_entropy(clf(xb), yb))
+    acc = accuracy(clf(xva), yva)
+    if acc > best_acc:
+        best_acc = acc
+        best_epoch = epoch
+        best_model = copy(clf)
+        bad = 0
+    else:
+        bad += 1
+        if bad == 5:
+            break
+
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_acc}")
+print(f"test_acc={accuracy(best_model(xte), yte)}")

@@ -1,0 +1,121 @@
+def esc(s):
+    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def plain(s):
+    s = re.sub(r'\[([^\]]*)\]\(([^)]*)\)', r'<a href="\2">\1</a>', s)
+    s = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', s)
+    s = re.sub(r'\*(.+?)\*', r'<i>\1</i>', s)
+    return s
+
+
+def inline(s):
+    parts = esc(s).split('`')
+    out = []
+    for i in range(len(parts)):
+        if i % 2 == 1 and i < len(parts) - 1:
+            out.append('<code>' + parts[i] + '</code>')
+        else:
+            out.append(plain(parts[i]))
+    return ''.join(out)
+
+
+def heading_level(line):
+    n = len(line) - len(line.lstrip('#'))
+    if 1 <= n <= 3 and line[n:n + 1] == ' ':
+        return n
+    return 0
+
+
+def is_ul(line):
+    return line.startswith('- ')
+
+
+def is_ol(line):
+    j = 0
+    while j < len(line) and line[j].isdigit():
+        j += 1
+    return j > 0 and line[j:j + 2] == '. '
+
+
+def item_text(line, ordered):
+    if ordered:
+        j = 0
+        while line[j].isdigit():
+            j += 1
+        return line[j + 2:].strip()
+    return line[2:].strip()
+
+
+def is_quote(line):
+    return line.startswith('> ')
+
+
+def is_fence(line):
+    return line.rstrip() == '```'
+
+
+def is_rule(line):
+    return len(line) >= 3 and line.strip('-') == ''
+
+
+def is_block(line):
+    return (heading_level(line) > 0 or is_fence(line) or is_rule(line)
+            or is_ul(line) or is_ol(line) or is_quote(line))
+
+
+lines = open('doc.md').read().replace('\r', '').split('\n')
+n = len(lines)
+out = []
+i = 0
+while i < n:
+    line = lines[i]
+    level = heading_level(line)
+    if line.strip() == '':
+        i += 1
+    elif is_fence(line):
+        out.append('<pre>')
+        i += 1
+        while i < n and not is_fence(lines[i]):
+            out.append(esc(lines[i]))
+            i += 1
+        out.append('</pre>')
+        i += 1
+    elif level > 0:
+        out.append('<h' + str(level) + '>' + inline(line[level + 1:].strip())
+                   + '</h' + str(level) + '>')
+        i += 1
+    elif is_rule(line):
+        out.append('<hr>')
+        i += 1
+    elif is_ul(line) or is_ol(line):
+        ordered = is_ol(line)
+        items = []
+        while i < n and lines[i].strip() != '':
+            cur = lines[i]
+            if (is_ol(cur) if ordered else is_ul(cur)):
+                items.append(item_text(cur, ordered))
+            elif cur.startswith('  ') and len(items) > 0:
+                items[-1] = items[-1] + ' ' + cur.strip()
+            else:
+                break
+            i += 1
+        out.append('<ol>' if ordered else '<ul>')
+        for it in items:
+            out.append('<li>' + inline(it) + '</li>')
+        out.append('</ol>' if ordered else '</ul>')
+    elif is_quote(line):
+        parts = []
+        while i < n and is_quote(lines[i]):
+            parts.append(lines[i][2:].strip())
+            i += 1
+        out.append('<blockquote>' + inline(' '.join(parts)) + '</blockquote>')
+    else:
+        parts = []
+        while i < n and lines[i].strip() != '' and (len(parts) == 0 or not is_block(lines[i])):
+            parts.append(lines[i].strip())
+            i += 1
+        out.append('<p>' + inline(' '.join(parts)) + '</p>')
+
+for block in out:
+    print(block)

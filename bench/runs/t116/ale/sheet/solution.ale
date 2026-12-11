@@ -1,0 +1,100 @@
+formulas = {}
+order = []
+with open("cells.txt") as f:
+    for raw in f:
+        line = raw.strip()
+        if line == "":
+            continue
+        parts = line.split(" = ", 1)
+        name = parts[0].strip()
+        formulas[name] = parts[1].split(" ")
+        order.append(name)
+
+state = {}
+value = {}
+
+
+def is_name(token):
+    return token[0] in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def operand(token):
+    if is_name(token):
+        return cell_value(token)
+    return int(token)
+
+
+def compute(tokens):
+    term = operand(tokens[0])
+    if term is None:
+        return None
+    total = 0
+    sign = 1
+    i = 1
+    while i < len(tokens):
+        op = tokens[i]
+        v = operand(tokens[i + 1])
+        if v is None:
+            return None
+        if op == "*":
+            term = term * v
+        else:
+            total = total + sign * term
+            if op == "+":
+                sign = 1
+            else:
+                sign = -1
+            term = v
+        i = i + 2
+    return total + sign * term
+
+
+def cell_value(name):
+    if name not in formulas:
+        return 0
+    if name in state:
+        if state[name] == 1:
+            return value[name]
+        # the cell needs its own value: a cycle, so an error
+        return None
+    state[name] = 0
+    result = compute(formulas[name])
+    state[name] = 1
+    value[name] = result
+    return result
+
+
+def sort_key(name):
+    return (name[0], int(name[1:]))
+
+
+names = sorted(order, key=sort_key)
+
+total = 0
+errors = 0
+for name in names:
+    v = cell_value(name)
+    if v is None:
+        print(name + " error")
+        errors = errors + 1
+    else:
+        print(name + " " + str(v))
+        total = total + v
+
+used = {}
+for name in order:
+    for token in formulas[name]:
+        if is_name(token):
+            used[token] = True
+
+unused = []
+for name in names:
+    if name not in used:
+        unused.append(name)
+
+print("sum " + str(total))
+print("errors " + str(errors))
+line = "unused"
+if len(unused) > 0:
+    line = line + " " + " ".join(unused)
+print(line)

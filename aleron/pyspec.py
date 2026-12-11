@@ -9,6 +9,8 @@ from __future__ import annotations
 import ast
 import copy
 
+from . import trees
+
 
 def _is_none(e) -> bool:
     return isinstance(e, ast.Constant) and e.value is None
@@ -95,7 +97,7 @@ def specialize(tree: ast.Module) -> dict:
         opt = [p for p in names if p in defaults and _is_none(defaults[p])]
         if not opt:
             continue
-        calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == name]
+        calls = [c for c in trees.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == name]
         if not calls:
             continue
         sets = [_supplied(fn, c, opt) for c in calls]
@@ -178,16 +180,16 @@ def drop_none_parts(tree: ast.Module) -> list:
     caller drops that part (`U, _ = load(p)`, or `d = load(p); U, _ = d`): the function returns x alone."""
     done = []
     for fn in [d for d in tree.body if isinstance(d, ast.FunctionDef)]:
-        rets = [n for n in ast.walk(fn) if isinstance(n, ast.Return)]
+        rets = [n for n in trees.walk(fn) if isinstance(n, ast.Return)]
         if not rets or not all(isinstance(r.value, ast.Tuple) for r in rets):
             continue
         k = {len(r.value.elts) for r in rets}
         if len(k) != 1:
             continue
         k = k.pop()
-        nones = {n.targets[0].id for n in ast.walk(fn) if isinstance(n, ast.Assign) and len(n.targets) == 1
+        nones = {n.targets[0].id for n in trees.walk(fn) if isinstance(n, ast.Assign) and len(n.targets) == 1
                  and isinstance(n.targets[0], ast.Name) and _is_none(n.value)}
-        stored = [n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+        stored = [n.id for n in trees.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
         nones = {x for x in nones if stored.count(x) == 1}
 
         def none_at(i):
@@ -196,13 +198,13 @@ def drop_none_parts(tree: ast.Module) -> list:
         drop = [i for i in range(k) if none_at(i)]
         if not drop or len(drop) == k:
             continue
-        calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+        calls = [c for c in trees.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
                  and c.func.id == fn.name]
-        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == fn.name]
+        uses = [n for n in trees.walk(tree) if isinstance(n, ast.Name) and n.id == fn.name]
         if not calls or len(uses) != len(calls):
             continue
         parent = {}
-        for n in ast.walk(tree):
+        for n in trees.walk(tree):
             for c in ast.iter_child_nodes(n):
                 parent[id(c)] = n
         unpacks, ok = [], True
@@ -215,7 +217,7 @@ def drop_none_parts(tree: ast.Module) -> list:
             if isinstance(t, ast.Tuple):
                 unpacks.append(t)
             elif isinstance(t, ast.Name):       # d = load(p) ... U, _ = d
-                loads = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == t.id]
+                loads = [n for n in trees.walk(tree) if isinstance(n, ast.Name) and n.id == t.id]
                 for n in loads:
                     if n is t:
                         continue
@@ -241,8 +243,8 @@ def drop_none_parts(tree: ast.Module) -> list:
             a.targets = [new]
         done.append(fn.name)
     for fn in [d for d in tree.body if isinstance(d, ast.FunctionDef) and d.name in done]:
-        refs = [n.id for n in ast.walk(fn) if isinstance(n, ast.Name)]
-        for owner in [n for n in ast.walk(fn) if isinstance(getattr(n, "body", None), list)]:
+        refs = [n.id for n in trees.walk(fn) if isinstance(n, ast.Name)]
+        for owner in [n for n in trees.walk(fn) if isinstance(getattr(n, "body", None), list)]:
             for field in ("body", "orelse"):
                 stmts = getattr(owner, field, None)
                 if isinstance(stmts, list):    # labels = [] / y = None that nothing reads any more
@@ -261,7 +263,7 @@ def specialize_flags(tree: ast.Module) -> dict:
     that the function only tests (`if with_label:`): one copy per value, with those ifs decided. The copies can
     then return different things (x, y / x) as Python does."""
     renamed = {}
-    for c in list(ast.walk(tree)):        # load("train.csv", "train.csv" != "unlabeled.csv") once unrolled
+    for c in list(trees.walk(tree)):        # load("train.csv", "train.csv" != "unlabeled.csv") once unrolled
         for field, v in ast.iter_fields(c):
             vals = v if isinstance(v, list) else [v]
             for j, e in enumerate(vals):
@@ -280,8 +282,8 @@ def specialize_flags(tree: ast.Module) -> dict:
             continue
         names = [x.arg for x in a.args]
         defaults = dict(zip(names[len(names) - len(a.defaults):], a.defaults))
-        calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == fn.name]
-        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == fn.name]
+        calls = [c for c in trees.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == fn.name]
+        uses = [n for n in trees.walk(tree) if isinstance(n, ast.Name) and n.id == fn.name]
         if not calls or len(uses) != len(calls) or any(any(isinstance(x, ast.Starred) for x in c.args)
                                                         or any(k.arg is None for k in c.keywords) for c in calls):
             continue
@@ -292,12 +294,12 @@ def specialize_flags(tree: ast.Module) -> dict:
 
         def only_tested(p):
             tests = set()
-            for n in ast.walk(fn):
+            for n in trees.walk(fn):
                 if isinstance(n, (ast.If, ast.IfExp)):
                     t = n.test.operand if isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not) else n.test
                     if isinstance(t, ast.Name) and t.id == p:
                         tests.add(id(t))
-            refs = [n for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id == p]
+            refs = [n for n in trees.walk(fn) if isinstance(n, ast.Name) and n.id == p]
             return refs and all(id(n) in tests for n in refs)
         flags = [(i, p) for i, p in enumerate(names)
                  if all(value(c, i, p) is not None for c in calls) and only_tested(p)]
@@ -350,12 +352,12 @@ def drop_path_helpers(tree: ast.Module) -> list:
         if not (isinstance(d, ast.FunctionDef) and len(d.args.args) == 1 and not d.args.defaults):
             continue
         p = d.args.args[0].arg
-        dotted = [ast.unparse(n) for n in ast.walk(d) if isinstance(n, ast.Attribute)]
+        dotted = [ast.unparse(n) for n in trees.walk(d) if isinstance(n, ast.Attribute)]
         uses_os = any(s.startswith(("os.path", "os.getcwd", "pathlib", "Path")) for s in dotted)
         other = any(s.startswith(("torch", "np", "numpy", "nn", "F.", "csv")) for s in dotted)
         joins = any(isinstance(n, ast.Call) and ast.unparse(n.func) in ("os.path.join", "Path") and any(
-            isinstance(a, ast.Name) and a.id == p for a in n.args) for n in ast.walk(d))
-        if uses_os and joins and not other and not any(isinstance(n, (ast.With, ast.Global)) for n in ast.walk(d)):
+            isinstance(a, ast.Name) and a.id == p for a in n.args) for n in trees.walk(d))
+        if uses_os and joins and not other and not any(isinstance(n, (ast.With, ast.Global)) for n in trees.walk(d)):
             helpers.append(d.name)
             tree.body.remove(d)
     if helpers:
@@ -396,7 +398,7 @@ def split_nested_unpacking(tree: ast.Module) -> int:
     """(xtr, ytr), (xva, yva) = load("train.csv"), load("val.csv")  ->  xtr, ytr = load("train.csv");
     xva, yva = load("val.csv"), when the values do not read any of the names assigned."""
     count = 0
-    for node in list(ast.walk(tree)):
+    for node in list(trees.walk(tree)):
         for field in ("body", "orelse", "finalbody"):
             body = getattr(node, field, None)
             if not isinstance(body, list):
@@ -406,9 +408,9 @@ def split_nested_unpacking(tree: ast.Module) -> int:
                 if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Tuple) \
                         and isinstance(st.value, ast.Tuple) and len(st.targets[0].elts) == len(st.value.elts) \
                         and any(isinstance(t, ast.Tuple) for t in st.targets[0].elts):
-                    stored = {n.id for n in ast.walk(st.targets[0]) if isinstance(n, ast.Name)}
-                    read = {n.id for n in ast.walk(st.value) if isinstance(n, ast.Name)}
-                    if not stored & read and not any(isinstance(n, ast.Starred) for n in ast.walk(st.targets[0])):
+                    stored = {n.id for n in trees.walk(st.targets[0]) if isinstance(n, ast.Name)}
+                    read = {n.id for n in trees.walk(st.value) if isinstance(n, ast.Name)}
+                    if not stored & read and not any(isinstance(n, ast.Starred) for n in trees.walk(st.targets[0])):
                         for t, v in zip(st.targets[0].elts, st.value.elts):
                             out.append(ast.copy_location(ast.Assign([t], v), st))
                         count += 1
@@ -425,7 +427,7 @@ def inline_nested_defs(tree: ast.Module) -> list:
     name argument replaces the parameter, any other argument is bound to the parameter first. Only for a body
     without loops' returns: straight statements, then one final `return`."""
     done = []
-    for outer in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+    for outer in [n for n in trees.walk(tree) if isinstance(n, ast.FunctionDef)]:
         for g in [b for b in outer.body if isinstance(b, ast.FunctionDef)]:
             a = g.args
             if g.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.defaults or a.posonlyargs:
@@ -433,13 +435,13 @@ def inline_nested_defs(tree: ast.Module) -> list:
             params = [x.arg for x in a.args]
             if not g.body or not isinstance(g.body[-1], ast.Return) or g.body[-1].value is None:
                 continue
-            inner = [n for b in g.body for n in ast.walk(b)]
+            inner = [n for b in g.body for n in trees.walk(b)]
             if any(isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom, ast.Nonlocal, ast.Global, ast.FunctionDef,
-                                  ast.Lambda, ast.ClassDef)) for b in g.body[:-1] for n in ast.walk(b)):
+                                  ast.Lambda, ast.ClassDef)) for b in g.body[:-1] for n in trees.walk(b)):
                 continue
             if any(isinstance(n, ast.Name) and n.id == g.name for n in inner):
                 continue           # recursive
-            uses = [n for b in outer.body if b is not g for n in ast.walk(b) if isinstance(n, ast.Name) and n.id == g.name]
+            uses = [n for b in outer.body if b is not g for n in trees.walk(b) if isinstance(n, ast.Name) and n.id == g.name]
             sites = [b for b in outer.body if isinstance(b, (ast.Assign, ast.Expr)) and isinstance(b.value, ast.Call)
                      and isinstance(b.value.func, ast.Name) and b.value.func.id == g.name]
             if not sites or len(uses) != len(sites) or any(
@@ -447,7 +449,7 @@ def inline_nested_defs(tree: ast.Module) -> list:
                     or any(isinstance(x, ast.Starred) for x in b.value.args) for b in sites)                     or any(isinstance(b, ast.Assign) and len(b.targets) != 1 for b in sites):
                 continue
             local = {n.id for n in inner if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} | set(params)
-            outer_names = {n.id for n in ast.walk(outer) if isinstance(n, ast.Name)} - local
+            outer_names = {n.id for n in trees.walk(outer) if isinstance(n, ast.Name)} - local
             body = []
             k = 0
             for b in outer.body:
@@ -486,7 +488,7 @@ def inline_nested_defs(tree: ast.Module) -> list:
 
 def _bound(fn: ast.FunctionDef) -> set:
     names = {a.arg for a in fn.args.args + fn.args.kwonlyargs + fn.args.posonlyargs}
-    for n in ast.walk(fn):
+    for n in trees.walk(fn):
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             names.add(n.id)
     return names
@@ -506,10 +508,10 @@ def _lift_nested_defs(tree: ast.Module) -> list:
             if g.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or a.defaults or g.name in top:
                 continue
             if any(isinstance(n, (ast.Nonlocal, ast.Global, ast.Yield, ast.YieldFrom, ast.FunctionDef, ast.Lambda,
-                                  ast.ClassDef)) for b in g.body for n in ast.walk(b)):
+                                  ast.ClassDef)) for b in g.body for n in trees.walk(b)):
                 continue
-            uses = [n for b in outer.body if b is not g for n in ast.walk(b) if isinstance(n, ast.Name) and n.id == g.name]
-            calls = [n for b in outer.body if b is not g for n in ast.walk(b) if isinstance(n, ast.Call)
+            uses = [n for b in outer.body if b is not g for n in trees.walk(b) if isinstance(n, ast.Name) and n.id == g.name]
+            calls = [n for b in outer.body if b is not g for n in trees.walk(b) if isinstance(n, ast.Call)
                      and isinstance(n.func, ast.Name) and n.func.id == g.name]
             if not calls or len(uses) != len(calls) or any(
                     any(isinstance(x, ast.Starred) for x in c.args) or any(kw.arg is None for kw in c.keywords)
@@ -517,7 +519,7 @@ def _lift_nested_defs(tree: ast.Module) -> list:
                 continue
             own = _bound(g)
             outer_names = _bound(outer) - {g.name}
-            free = sorted({n.id for n in ast.walk(g) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+            free = sorted({n.id for n in trees.walk(g) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
                            and n.id not in own and n.id in outer_names})
             g.args.args = g.args.args + [ast.arg(x) for x in free]
             for c in calls:
@@ -546,17 +548,17 @@ def unroll_file_lists(tree: ast.Module) -> list:
     arrays[0]): the loop is unrolled and each append is one variable (arrays_0, arrays_1)."""
     notes = []
     consts = {}
-    for st in ast.walk(tree):
+    for st in trees.walk(tree):
         if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
                 and _str_list(st.value, {}) is not None:
             consts[st.targets[0].id] = st.value
-    for owner in [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]:
+    for owner in [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]:
         body = owner.body
         for i, st in enumerate(body):
             if not (isinstance(st, ast.For) and isinstance(st.target, ast.Name) and not st.orelse
                     and _str_list(st.iter, consts) is not None):
                 continue
-            apps = [n for n in ast.walk(st) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            apps = [n for n in trees.walk(st) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                     and n.func.attr == "append" and isinstance(n.func.value, ast.Name) and len(n.args) == 1]
             if len(apps) != 1 or not any(isinstance(b, ast.Expr) and b.value is apps[0] for b in st.body):
                 continue
@@ -567,11 +569,11 @@ def unroll_file_lists(tree: ast.Module) -> list:
                 continue
             keys = _str_list(st.iter, consts)
             # every other use of the list: `a, b = lst` (as many names as files) or lst[k]
-            uses = [n for n in ast.walk(owner) if isinstance(n, ast.Name) and n.id == lst]
-            unpacks = [n for n in ast.walk(owner) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Name)
+            uses = [n for n in trees.walk(owner) if isinstance(n, ast.Name) and n.id == lst]
+            unpacks = [n for n in trees.walk(owner) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Name)
                        and n.value.id == lst and len(n.targets) == 1 and isinstance(n.targets[0], ast.Tuple)
                        and len(n.targets[0].elts) == len(keys)]
-            subs = [n for n in ast.walk(owner) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+            subs = [n for n in trees.walk(owner) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
                     and n.value.id == lst and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, int)
                     and -len(keys) <= n.slice.value < len(keys)]
             if len(uses) != 2 + len(unpacks) + len(subs):     # the `= []` and the append
@@ -610,12 +612,12 @@ def unroll_file_dicts(tree: ast.Module) -> list:
     notes = []
     # module-level and function-level string lists: FILES = ["a.csv", ...]
     consts = {}
-    for st in ast.walk(tree):
+    for st in trees.walk(tree):
         if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
                 and _str_list(st.value, {}) is not None:
             consts[st.targets[0].id] = st.value
     dicts = set()
-    for body_owner in [n for n in ast.walk(tree) if hasattr(n, "body") and isinstance(getattr(n, "body"), list)]:
+    for body_owner in [n for n in trees.walk(tree) if hasattr(n, "body") and isinstance(getattr(n, "body"), list)]:
         for field in ("body", "orelse"):
             stmts = getattr(body_owner, field, None)
             if not isinstance(stmts, list):
@@ -642,11 +644,11 @@ def unroll_file_dicts(tree: ast.Module) -> list:
                         and _str_list(st.iter, consts) is not None
                         and any(isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store)
                                 and isinstance(n.slice, ast.Name) and n.slice.id == st.target.id
-                                and isinstance(n.value, ast.Name) for n in ast.walk(st))):
+                                and isinstance(n.value, ast.Name) for n in trees.walk(st))):
                     for key in _str_list(st.iter, consts):
                         for b in st.body:
                             out.append(_Subst(st.target.id, key).visit(copy.deepcopy(b)))
-                    for n in ast.walk(st):
+                    for n in trees.walk(st):
                         if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name):
                             dicts.add(n.value.id)
                     continue
@@ -660,16 +662,16 @@ def unroll_file_dicts(tree: ast.Module) -> list:
         for f in tree.body:
             if isinstance(f, ast.FunctionDef) and any(
                     isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name)
-                    and n.value.id == d for n in ast.walk(f)) and not any(
-                    isinstance(n, ast.Global) and d in n.names for n in ast.walk(f)):
+                    and n.value.id == d for n in trees.walk(f)) and not any(
+                    isinstance(n, ast.Global) and d in n.names for n in trees.walk(f)):
                 return f
         return tree
     for d in dicts:
         scope = scope_of(d)
-        uses = [n for n in ast.walk(scope) if isinstance(n, ast.Name) and n.id == d]
-        subs = [n for n in ast.walk(scope) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+        uses = [n for n in trees.walk(scope) if isinstance(n, ast.Name) and n.id == d]
+        subs = [n for n in trees.walk(scope) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
                 and n.value.id == d]
-        inits = [n for n in ast.walk(scope) if isinstance(n, ast.Assign) and len(n.targets) == 1
+        inits = [n for n in trees.walk(scope) if isinstance(n, ast.Assign) and len(n.targets) == 1
                  and isinstance(n.targets[0], ast.Name) and n.targets[0].id == d
                  and isinstance(n.value, ast.Dict) and not n.value.keys]
         if all(isinstance(s.slice, ast.Constant) and isinstance(s.slice.value, str) for s in subs) \
@@ -728,14 +730,14 @@ def assume_files_exist(tree: ast.Module) -> int:
 def drop_dead_lists(tree: ast.Module) -> None:
     """After the rewrites above: loops left with nothing to do (`for n in names: pass`) and lists of file names
     nothing reads any more (`names = ["a.csv", ...]`) are removed."""
-    for owner in [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]:
+    for owner in [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]:
         for field in ("body", "orelse", "finalbody"):
             stmts = getattr(owner, field, None)
             if isinstance(stmts, list):
                 setattr(owner, field, [s for s in stmts if not (
                     isinstance(s, ast.For) and not s.orelse and all(isinstance(b, ast.Pass) for b in s.body))])
-    loads = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
-    for owner in [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]:
+    loads = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    for owner in [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]:
         for field in ("body", "orelse", "finalbody"):
             stmts = getattr(owner, field, None)
             if isinstance(stmts, list):
@@ -768,7 +770,7 @@ def unpack_tuple_indexes(tree: ast.Module) -> list:
             sizes = {len(r.value.elts) if isinstance(r.value, ast.Tuple) else None for r in rets}
             if len(sizes) == 1 and None not in sizes:
                 arity[g.name] = sizes.pop()
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    names = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name)}
     done = []
     for fn in tree.body:
         if not isinstance(fn, ast.FunctionDef):
@@ -781,7 +783,7 @@ def unpack_tuple_indexes(tree: ast.Module) -> list:
         for c in ast.iter_child_nodes(fn):
             parent[id(c)] = fn
         params = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
-        inner = {n.id for d in nodes if isinstance(d, (ast.FunctionDef, ast.Lambda)) for n in ast.walk(d)
+        inner = {n.id for d in nodes if isinstance(d, (ast.FunctionDef, ast.Lambda)) for n in trees.walk(d)
                  if isinstance(n, ast.Name)}
         assigns = {}        # name -> its Assign statements, or None when it is bound another way
         for n in nodes:
@@ -864,8 +866,8 @@ def split_tuple_vars(tree: ast.Module) -> list:
     with None slots `(-1.0, None, None, None)`), read as best[0], taken apart (`acc, lr, e, m = best`) or tested with
     `best is None` -> one variable per slot (best_0 ... best_3), and a flag best__set when it starts as None. Aleron has
     no t[0] and no null; each slot then starts like any `x = None` that is set later."""
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
-        a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)}
+    names = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name)} | {
+        a.arg for a in trees.walk(tree) if isinstance(a, ast.arg)}
     scopes = [tree] + [f for f in tree.body if isinstance(f, ast.FunctionDef)]
     done = []
     for scope in scopes:
@@ -876,11 +878,11 @@ def split_tuple_vars(tree: ast.Module) -> list:
                 parent[id(c)] = n
         params = {a.arg for a in scope.args.args + scope.args.kwonlyargs} if isinstance(scope, ast.FunctionDef) else set()
         declared = {g for n in nodes if isinstance(n, (ast.Global, ast.Nonlocal)) for g in n.names}
-        inner = {n.id for d in ast.walk(scope) if d is not scope and isinstance(
-            d, (ast.FunctionDef, ast.Lambda, ast.ClassDef)) for n in ast.walk(d) if isinstance(n, ast.Name)}
+        inner = {n.id for d in trees.walk(scope) if d is not scope and isinstance(
+            d, (ast.FunctionDef, ast.Lambda, ast.ClassDef)) for n in trees.walk(d) if isinstance(n, ast.Name)}
         if scope is tree:      # a module name is also read by the functions
             inner |= {n.id for f in tree.body if isinstance(f, (ast.FunctionDef, ast.ClassDef))
-                      for n in ast.walk(f) if isinstance(n, ast.Name)}
+                      for n in trees.walk(f) if isinstance(n, ast.Name)}
         cand = {}
         for n in nodes:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
@@ -970,7 +972,7 @@ def split_tuple_vars(tree: ast.Module) -> list:
                         new.append(ast.Assign([ast.Name(flag, ast.Store())], ast.Constant(False)))
                 else:
                     elts = a.value.elts
-                    reads_parts = any(isinstance(n, ast.Name) and n.id in parts for e in elts for n in ast.walk(e))
+                    reads_parts = any(isinstance(n, ast.Name) and n.id in parts for e in elts for n in trees.walk(e))
                     if reads_parts:     # best = (acc, best[1]): every slot from the old values at once
                         new = [ast.Assign([ast.Tuple([ast.Name(v, ast.Store()) for v in parts], ast.Store())],
                                           ast.Tuple(list(elts), ast.Load()))]
@@ -980,7 +982,7 @@ def split_tuple_vars(tree: ast.Module) -> list:
                         new.append(ast.Assign([ast.Name(flag, ast.Store())], ast.Constant(True)))
                 for s in new:
                     ast.copy_location(s, a)
-                    for c in ast.walk(s):
+                    for c in trees.walk(s):
                         if not hasattr(c, "lineno") and isinstance(c, (ast.expr,)):
                             ast.copy_location(c, a)
                 subst[id(a)] = new
@@ -1012,7 +1014,7 @@ def _module_names(tree: ast.Module) -> set:
         elif isinstance(st, (ast.Import, ast.ImportFrom)):
             out |= {(a.asname or a.name).split(".")[0] for a in st.names}
         elif isinstance(st, ast.Assign):
-            out |= {n.id for t in st.targets for n in ast.walk(t) if isinstance(n, ast.Name)}
+            out |= {n.id for t in st.targets for n in trees.walk(t) if isinstance(n, ast.Name)}
     return out
 
 
@@ -1031,7 +1033,7 @@ def _callback(cb, outer: ast.FunctionDef):
         if len(g.body) == 1 and isinstance(g.body[0], ast.Return) and g.body[0].value is not None:
             expr, stmts = g.body[0].value, None
         elif not any(isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom, ast.Nonlocal, ast.Global, ast.FunctionDef,
-                                    ast.Lambda)) for b in g.body for n in ast.walk(b)):
+                                    ast.Lambda)) for b in g.body for n in trees.walk(b)):
             expr, stmts = None, g.body
         else:
             return None
@@ -1060,8 +1062,8 @@ def inline_callbacks(tree: ast.Module) -> list:
     a list of the copy, returned with its result; the caller appends the returned items to its own list."""
     fns = {d.name: d for d in tree.body if isinstance(d, ast.FunctionDef)}
     module = _module_names(tree)
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
-        a.arg for a in ast.walk(tree) if isinstance(a, ast.arg)} | set(fns)
+    names = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name)} | {
+        a.arg for a in trees.walk(tree) if isinstance(a, ast.arg)} | set(fns)
 
     def unique(base):
         v = base
@@ -1111,12 +1113,12 @@ def inline_callbacks(tree: ast.Module) -> list:
             if expr is None and any(not isinstance(fparent.get(id(c)), ast.Expr) for c in calls):
                 continue          # a callback with statements, used for its value
             body_nodes = [expr] if expr is not None else stmts
-            local = {n.id for b in body_nodes for n in ast.walk(b) if isinstance(n, ast.Name)
+            local = {n.id for b in body_nodes for n in trees.walk(b) if isinstance(n, ast.Name)
                      and isinstance(n.ctx, ast.Store)} | set(params)
-            loads = [n for b in body_nodes for n in ast.walk(b) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+            loads = [n for b in body_nodes for n in trees.walk(b) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
             parent = {}
             for b in body_nodes:
-                for n in ast.walk(b):
+                for n in trees.walk(b):
                     for c in ast.iter_child_nodes(n):
                         parent[id(c)] = n
             outs = sorted({n.id for n in loads if n.id not in local and isinstance(parent.get(id(n)), ast.Attribute)
@@ -1124,7 +1126,7 @@ def inline_callbacks(tree: ast.Module) -> list:
             free = sorted({n.id for n in loads if n.id not in local and n.id not in module} - set(outs))
             if local - set(params):
                 continue          # the callback's own variables: not inlined
-            fnames = {n.id for n in ast.walk(f) if isinstance(n, ast.Name)} | set(fparams)
+            fnames = {n.id for n in trees.walk(f) if isinstance(n, ast.Name)} | set(fparams)
             ren = {}
             for v in free + outs:
                 ren[v] = v if v not in fnames else unique(f"{v}_cb")
@@ -1140,10 +1142,10 @@ def inline_callbacks(tree: ast.Module) -> list:
             d.args.defaults = [pairs[x.arg] for x in optional]
             _Fold(set(), {p}).visit(d)
             dparent = {}
-            for n in ast.walk(d):
+            for n in trees.walk(d):
                 for c in ast.iter_child_nodes(n):
                     dparent[id(c)] = n
-            sites = [n for n in ast.walk(d) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == p]
+            sites = [n for n in trees.walk(d) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == p]
             for c in sites:
                 exprs = dict(zip(params, c.args))
                 holder = dparent[id(c)]
@@ -1207,7 +1209,7 @@ def inline_callbacks(tree: ast.Module) -> list:
                         ast.Attribute(ast.Name(v, ast.Load()), "append", ast.Load()), [ast.Name(item, ast.Load())], []))],
                         []))
                 ostparent = {}
-                for n in ast.walk(outer):
+                for n in trees.walk(outer):
                     for c in ast.iter_child_nodes(n):
                         ostparent[id(c)] = n
                 box = ostparent[id(st)]
@@ -1215,9 +1217,9 @@ def inline_callbacks(tree: ast.Module) -> list:
                     if isinstance(val, list) and any(y is st for y in val):
                         j = next(j for j, y in enumerate(val) if y is st)
                         val[j:j + 1] = [ast.copy_location(s, st) for s in [new_st] + after]
-            if g is not None and not any(isinstance(n, ast.Name) and n.id == g.name for n in ast.walk(outer)):
+            if g is not None and not any(isinstance(n, ast.Name) and n.id == g.name for n in trees.walk(outer)):
                 gparent = {}
-                for n in ast.walk(outer):
+                for n in trees.walk(outer):
                     for c in ast.iter_child_nodes(n):
                         gparent[id(c)] = n
                 box = gparent[id(g)]
@@ -1230,7 +1232,7 @@ def inline_callbacks(tree: ast.Module) -> list:
     for name in set(done):          # an original no call is left to (its copies took them)
         f = next((d for d in tree.body if isinstance(d, ast.FunctionDef) and d.name == name), None)
         if f is not None and not any(isinstance(n, ast.Name) and n.id == name for d in tree.body if d is not f
-                                     for n in ast.walk(d)):
+                                     for n in trees.walk(d)):
             tree.body.remove(f)
     ast.fix_missing_locations(tree)
     return done
@@ -1241,7 +1243,7 @@ _FILE_ERRORS = ("OSError", "IOError", "FileNotFoundError", "Exception", "ValueEr
 
 
 def _reads_file(node) -> bool:
-    for n in ast.walk(node):
+    for n in trees.walk(node):
         if isinstance(n, ast.Call):
             f = n.func
             if isinstance(f, ast.Attribute) and f.attr in _READS and isinstance(f.value, ast.Name) \
@@ -1277,7 +1279,7 @@ def drop_file_handlers(tree: ast.Module) -> int:
     def reads(stmts) -> bool:          # a reader call, or a call of a function of the program that reads a file
         return _reads_file(ast.Module(stmts, [])) or any(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in readers
-            for s in stmts for n in ast.walk(s))
+            for s in stmts for n in trees.walk(s))
 
     class _Drop(ast.NodeTransformer):
         def visit_Try(self, st):
@@ -1297,11 +1299,11 @@ def drop_file_handlers(tree: ast.Module) -> int:
     # functions that can no longer return None
     never = set()
     for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef)]:
-        rets = [r for r in ast.walk(fn) if isinstance(r, ast.Return)]
+        rets = [r for r in trees.walk(fn) if isinstance(r, ast.Return)]
         if rets and all(r.value is not None and not _is_none(r.value) for r in rets) and _reads_file(fn):
             never.add(fn.name)
     assigned: dict = {}
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Assign):
             for t in n.targets:
                 if isinstance(t, ast.Name):
@@ -1324,19 +1326,19 @@ def drop_file_handlers(tree: ast.Module) -> int:
     # a flag only ever None once the dead branches are gone (`missing = None`, set to a name only where a read
     # failed): `missing is not None` is False, and `missing = None` itself goes when nothing else reads it
     none_only = {}
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
                 and _is_none(n.value):
             none_only.setdefault(n.targets[0].id, True)
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         bound = []
         if isinstance(n, ast.Assign):
             if len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and _is_none(n.value):
                 continue
-            bound = [t for tg in n.targets for t in ast.walk(tg) if isinstance(t, ast.Name)]
+            bound = [t for tg in n.targets for t in trees.walk(tg) if isinstance(t, ast.Name)]
         elif isinstance(n, (ast.AugAssign, ast.AnnAssign, ast.For, ast.comprehension, ast.withitem, ast.NamedExpr)):
             tg = getattr(n, "target", None) or getattr(n, "optional_vars", None)
-            bound = [t for t in ast.walk(tg) if isinstance(t, ast.Name)] if tg is not None else []
+            bound = [t for t in trees.walk(tg) if isinstance(t, ast.Name)] if tg is not None else []
         elif isinstance(n, (ast.Global, ast.Nonlocal)):
             for x in n.names:
                 none_only[x] = False
@@ -1346,15 +1348,15 @@ def drop_file_handlers(tree: ast.Module) -> int:
         for t in bound:
             none_only[t.id] = False
     absent = {x for x, ok in none_only.items() if ok}
-    tests = [c for c in ast.walk(tree) if isinstance(c, ast.Compare) and len(c.ops) == 1
+    tests = [c for c in trees.walk(tree) if isinstance(c, ast.Compare) and len(c.ops) == 1
              and isinstance(c.ops[0], (ast.Is, ast.IsNot)) and isinstance(c.left, ast.Name) and c.left.id in absent
              and _is_none(c.comparators[0])]
     absent = {c.left.id for c in tests}
     if absent:
         _Fold(absent, set()).visit(tree)
-        loads = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        loads = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
         dead = absent - loads
-        for owner in [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]:
+        for owner in [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]:
             for field in ("body", "orelse", "finalbody"):
                 stmts = getattr(owner, field, None)
                 if isinstance(stmts, list):
@@ -1371,7 +1373,7 @@ def inline_str_consts(tree: ast.Module) -> list:
     """Module-level `TRAIN = "train.csv"` never assigned again: every read becomes the string itself (Aleron has
     constants for numbers; a file name is only ever passed to a reader)."""
     stores: dict = {}
-    for n in ast.walk(tree):
+    for n in trees.walk(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
             stores[n.id] = stores.get(n.id, 0) + 1
     consts = {}
@@ -1416,7 +1418,7 @@ def unroll_static_appends(tree: ast.Module) -> None:
     -> p_1 = img[:, 0:0 + 4, 0:0 + 4]; ...; patches = [p_1, p_2, p_3, p_4]: a list of fixed length, which
     torch.stack / np.stack take. Only loops with fixed bounds whose bodies only bind names and append."""
     count = [0]
-    owners = [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]
+    owners = [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]
     for owner in owners:
         body = owner.body
         i = 0
@@ -1432,7 +1434,7 @@ def unroll_static_appends(tree: ast.Module) -> None:
             while j < len(body) and isinstance(body[j], ast.For) and ok:
                 loop = body[j]
                 if not any(isinstance(n, ast.Attribute) and n.attr == "append" and isinstance(n.value, ast.Name)
-                           and n.value.id == name for n in ast.walk(loop)):
+                           and n.value.id == name for n in trees.walk(loop)):
                     break
                 res = _unroll(loop, name, {}, count)
                 if res is None:
@@ -1445,19 +1447,19 @@ def unroll_static_appends(tree: ast.Module) -> None:
                 i += 1
                 continue
             rest = body[j:]
-            reads = [n for st2 in rest for n in ast.walk(st2) if isinstance(n, ast.Name) and n.id == name]
-            ok_reads = {id(c.args[0]) for st2 in rest for c in ast.walk(st2) if isinstance(c, ast.Call) and c.args
+            reads = [n for st2 in rest for n in trees.walk(st2) if isinstance(n, ast.Name) and n.id == name]
+            ok_reads = {id(c.args[0]) for st2 in rest for c in trees.walk(st2) if isinstance(c, ast.Call) and c.args
                         and isinstance(c.func, (ast.Name, ast.Attribute))
                         and (c.func.id if isinstance(c.func, ast.Name) else c.func.attr)
                         in ("stack", "cat", "concat", "concatenate", "vstack", "hstack")}
-            ok_reads |= {id(g.iter) for st2 in rest for g in ast.walk(st2) if isinstance(g, ast.comprehension)}
+            ok_reads |= {id(g.iter) for st2 in rest for g in trees.walk(st2) if isinstance(g, ast.comprehension)}
             if not reads or any(id(n) not in ok_reads for n in reads):
                 i += 1          # a history (losses.append(...)) and the like: not a list of parts
                 continue
             if any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == name
-                   for st2 in rest for n in ast.walk(st2)) or any(
+                   for st2 in rest for n in trees.walk(st2)) or any(
                     isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
-                    for st2 in rest for n in ast.walk(st2)):
+                    for st2 in rest for n in trees.walk(st2)):
                 i += 1          # appended to or rebound later: not a fixed list
                 continue
             new = out_stmts + [ast.copy_location(ast.Assign([ast.Name(name, ast.Store())], ast.List(elts, ast.Load())), st)]
@@ -1521,7 +1523,7 @@ def _subst_all(e, env: dict):
 def expand_literal_comps(tree: ast.Module) -> None:
     """`parts = [a, b, c]` (assigned once, only read as the iterable of comprehensions) and
     `[f(p) for p in parts]` -> `[f(a), f(b), f(c)]`, which torch.stack / torch.cat take."""
-    owners = [n for n in ast.walk(tree) if isinstance(getattr(n, "body", None), list)]
+    owners = [n for n in trees.walk(tree) if isinstance(getattr(n, "body", None), list)]
     for owner in owners:
         for st in list(owner.body):
             if not (isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)
@@ -1529,17 +1531,17 @@ def expand_literal_comps(tree: ast.Module) -> None:
                 continue
             name = st.targets[0].id
             elts = st.value.elts
-            uses = [n for n in ast.walk(owner) if isinstance(n, ast.Name) and n.id == name]
+            uses = [n for n in trees.walk(owner) if isinstance(n, ast.Name) and n.id == name]
 
             def target_ok(t):
                 if isinstance(t, ast.Name):
                     return True
                 return isinstance(t, ast.Tuple) and all(isinstance(v, ast.Name) for v in t.elts) and all(
                     isinstance(x, ast.Tuple) and len(x.elts) == len(t.elts) for x in elts)
-            comps = [c for c in ast.walk(owner) if isinstance(c, ast.ListComp) and len(c.generators) == 1
+            comps = [c for c in trees.walk(owner) if isinstance(c, ast.ListComp) and len(c.generators) == 1
                      and not c.generators[0].ifs and target_ok(c.generators[0].target)
                      and isinstance(c.generators[0].iter, ast.Name) and c.generators[0].iter.id == name]
-            stacks = [c for c in ast.walk(owner) if isinstance(c, ast.Call) and c.args and isinstance(c.args[0], ast.Name)
+            stacks = [c for c in trees.walk(owner) if isinstance(c, ast.Call) and c.args and isinstance(c.args[0], ast.Name)
                       and c.args[0].id == name and isinstance(c.func, (ast.Name, ast.Attribute))
                       and (c.func.id if isinstance(c.func, ast.Name) else c.func.attr)
                       in ("stack", "cat", "concat", "concatenate", "vstack", "hstack")]
@@ -1613,9 +1615,9 @@ def _floats_of(e, var: str):
 
 def _only_len(tree, name: str) -> bool:
     """Is `name` read only as len(name) (besides being bound)?"""
-    lens = {id(c.args[0]) for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+    lens = {id(c.args[0]) for c in trees.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
             and c.func.id == "len" and len(c.args) == 1 and isinstance(c.args[0], ast.Name) and c.args[0].id == name}
-    return all(id(n) in lens for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name
+    return all(id(n) in lens for n in trees.walk(tree) if isinstance(n, ast.Name) and n.id == name
                and isinstance(n.ctx, ast.Load))
 
 
@@ -1685,8 +1687,8 @@ def _blank_test(t, var: str) -> bool:
     if not (isinstance(t, ast.BoolOp) and isinstance(t.op, ast.Or) and is_not(t.values[0])):
         return False
     for v in t.values[1:]:
-        bound = {n.id for n in ast.walk(v) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-        free = {n.id for n in ast.walk(v) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - bound
+        bound = {n.id for n in trees.walk(v) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        free = {n.id for n in trees.walk(v) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - bound
         if free - {var, "all", "any", "len"}:
             return False
     return True
@@ -1694,8 +1696,8 @@ def _blank_test(t, var: str) -> bool:
 
 def _row_only(e, var: str) -> bool:
     """An expression of the row `var` alone (and of names it binds itself): float(v) for v in row[:8], row[3]."""
-    bound = {n.id for n in ast.walk(e) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-    free = {n.id for n in ast.walk(e) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - bound
+    bound = {n.id for n in trees.walk(e) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    free = {n.id for n in trees.walk(e) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - bound
     return not free - {var, "float", "int", "map", "list"}
 
 
@@ -1721,13 +1723,13 @@ def _whole_reads(node, body: list, i: int, st: ast.With) -> bool:
         return False
     rows = st.body[0].targets[0].id
     if not sliced:
-        uses = [n for n in ast.walk(node) if isinstance(n, ast.Name) and n.id == rows and isinstance(n.ctx, ast.Load)]
-        subs = [n for n in ast.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+        uses = [n for n in trees.walk(node) if isinstance(n, ast.Name) and n.id == rows and isinstance(n.ctx, ast.Load)]
+        subs = [n for n in trees.walk(node) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
                 and n.value.id == rows and isinstance(n.slice, ast.Slice) and n.slice.step is None
                 and n.slice.upper is None and isinstance(n.slice.lower, ast.Constant) and n.slice.lower.value == 1]
         if not uses or len(uses) != len(subs):
             return False
-        for n in ast.walk(node):
+        for n in trees.walk(node):
             for field, val in ast.iter_fields(n):
                 if isinstance(val, ast.AST) and val in subs:
                     setattr(n, field, ast.copy_location(ast.Name(rows, ast.Load()), val))
@@ -1783,8 +1785,8 @@ def _loop_reads(tree: ast.Module):
     [vals = [float(v) for v in r]]; xs.append(<e1>); ys.append(<e2>)  ->  with open(p) as f: ...;
     rows_reader = [r for r in reader if r]; then xs = [<e1> for r in rows_reader], ys = [...]: the form
     csv_to_loadtxt reads. Also `rows = list(csv.reader(f))[1:]` (see _whole_reads)."""
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-    for node in list(ast.walk(tree)):        # xs, ys = [], []  ->  xs = []; ys = []
+    names = {n.id for n in trees.walk(tree) if isinstance(n, ast.Name)}
+    for node in list(trees.walk(tree)):        # xs, ys = [], []  ->  xs = []; ys = []
         for field in ("body", "orelse", "finalbody"):
             body = getattr(node, field, None)
             if isinstance(body, list) and any(_empty_lists(b) for b in body):
@@ -1797,13 +1799,13 @@ def _loop_reads(tree: ast.Module):
                         out.append(b)
                 setattr(node, field, out)
     holder = {}         # a statement -> (the list it is in, its index)
-    for node in ast.walk(tree):
+    for node in trees.walk(tree):
         for field in ("body", "orelse", "finalbody"):
             stmts = getattr(node, field, None)
             for k, b in enumerate(stmts if isinstance(stmts, list) else []):
                 if isinstance(b, ast.stmt):
                     holder[id(b)] = (getattr(node, field), k)
-    for node in list(ast.walk(tree)):
+    for node in list(trees.walk(tree)):
         for field in ("body", "orelse", "finalbody"):
             body = getattr(node, field, None)
             if not isinstance(body, list):
@@ -1862,7 +1864,7 @@ def _loop_reads(tree: ast.Module):
                               and len(stmts[j].targets) == 1 and isinstance(stmts[j].targets[0], ast.Name)
                               and stmts[j].targets[0].id == lst), None)
                     if j is None or not (isinstance(stmts[j].value, ast.List) and not stmts[j].value.elts) \
-                            or any(isinstance(n, ast.Name) and n.id == lst for b in stmts[j + 1:end] for n in ast.walk(b)):
+                            or any(isinstance(n, ast.Name) and n.id == lst for b in stmts[j + 1:end] for n in trees.walk(b)):
                         return None
                     return j
                 for lst, _ in appends:
@@ -1991,7 +1993,7 @@ def csv_to_loadtxt(tree: ast.Module) -> list:
     if not names:
         return []
     while True:          # data = rows: another name for the matrix
-        more = [n.targets[0].id for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1
+        more = [n.targets[0].id for n in trees.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1
                 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Name) and n.value.id in names
                 and n.targets[0].id not in names]
         if not more:

@@ -1,0 +1,48 @@
+grid = open("maze.txt").read().splitlines()
+rows = len(grid)
+cols = len(grid[0])
+
+start = None
+end = None
+for r in range(rows):
+    for c in range(cols):
+        if grid[r][c] == "S":
+            start = (r, c)
+        if grid[r][c] == "E":
+            end = (r, c)
+
+# cheapest cost to every reachable cell (costs are never negative, so relaxing until nothing changes is enough)
+dist = {start: 0}
+changed = True
+while changed:
+    changed = False
+    for r in range(rows):
+        for c in range(cols):
+            if (r, c) not in dist:
+                continue
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nr = r + dr
+                nc = c + dc
+                if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] != "#":
+                    ch = grid[nr][nc]
+                    step = int(ch) if ch.isdigit() else 0
+                    cand = dist[(r, c)] + step
+                    if (nr, nc) not in dist or cand < dist[(nr, nc)]:
+                        dist[(nr, nc)] = cand
+                        changed = True
+
+print("size: " + str(rows) + "x" + str(cols))
+if end in dist:
+    print("cost: " + str(dist[end]))
+else:
+    print("cost: none")
+print("reachable: " + str(len(dist)))
+
+best_walls = -1
+best_row = 0
+for r in range(rows):
+    walls = grid[r].count("#")
+    if walls > best_walls:
+        best_walls = walls
+        best_row = r
+print("walls: " + str(best_walls) + " in row " + str(best_row))

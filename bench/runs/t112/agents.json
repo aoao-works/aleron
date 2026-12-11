@@ -1,0 +1,15 @@
+{
+ "model": "haiku",
+ "prompt": "both arms, one task per agent, same closing sentence (`End with one line: ...`); the two-page `aleron guide` / `aleron guide ml` of 2026-12-10",
+ "note": "stock, vote, calc, life, queue and wrap were made after the language and guide used here (held out); tabular, full, vit and attn are older tasks",
+ "py/stock": {"tokens": 45190, "first_submission": "pass"}, "ale/stock": {"tokens": 52086, "first_submission": "wrong_output", "note": "`lots = stock[item]` was a silent copy in Aleron; since then a def shares lists as Python does, and this program is right"},
+ "py/vote": {"tokens": 46432, "first_submission": "wrong_output", "note": "a comma the task does not ask for"}, "ale/vote": {"tokens": 48472, "first_submission": "wrong_output", "note": "the same comma"},
+ "py/calc": {"tokens": 46002, "first_submission": "pass"}, "ale/calc": {"tokens": 50629, "first_submission": "pass"},
+ "py/life": {"tokens": 45085, "first_submission": "pass"}, "ale/life": {"tokens": 46762, "first_submission": "pass"},
+ "py/queue": {"tokens": 44492, "first_submission": "pass"}, "ale/queue": {"tokens": 46475, "first_submission": "pass"},
+ "py/wrap": {"tokens": 45249, "first_submission": "pass"}, "ale/wrap": {"tokens": 46494, "first_submission": "pass"},
+ "py/tabular": {"tokens": 44539, "first_submission": "pass"}, "ale/tabular": {"tokens": 46706, "first_submission": "pass"},
+ "py/full": {"tokens": 46665, "first_submission": "pass"}, "ale/full": {"tokens": 48624, "first_submission": "pass"},
+ "py/vit": {"tokens": 46352, "first_submission": "pass"}, "ale/vit": {"tokens": 49860, "first_submission": "pass"},
+ "py/attn": {"tokens": 45476, "first_submission": "pass"}, "ale/attn": {"tokens": 48370, "first_submission": "pass"}
+}

@@ -1,0 +1,376 @@
+import re
+
+LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+DIGITS = "0123456789"
+ALNUM = LETTERS + DIGITS
+COMPARE = ["<", "<=", ">", ">=", "==", "!="]
+
+FUNCS = {}
+ERRS = []
+CUR = [0]
+RETVAL = [0]
+
+
+def failed():
+    return len(ERRS) > 0
+
+
+def fail(message):
+    ERRS.append("line " + str(CUR[0]) + ": " + message)
+
+
+def tokenize(text):
+    tokens = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c == " " or c == "\t":
+            i += 1
+        elif c in DIGITS:
+            j = i
+            while j < len(text) and text[j] in DIGITS:
+                j += 1
+            tokens.append(text[i:j])
+            i = j
+        elif c in LETTERS:
+            j = i
+            while j < len(text) and text[j] in ALNUM:
+                j += 1
+            tokens.append(text[i:j])
+            i = j
+        elif text[i:i + 2] in ["<=", ">=", "==", "!="]:
+            tokens.append(text[i:i + 2])
+            i += 2
+        else:
+            tokens.append(c)
+            i += 1
+    return tokens
+
+
+def is_number(t):
+    return t[0] in DIGITS
+
+
+def is_name(t):
+    return t[0] in LETTERS and t != "and" and t != "or"
+
+
+# expression parsing: each function returns (node, next position)
+
+def parse_or(toks, pos):
+    left, pos = parse_and(toks, pos)
+    while pos < len(toks) and toks[pos] == "or":
+        right, pos = parse_and(toks, pos + 1)
+        left = ("or", left, right)
+    return left, pos
+
+
+def parse_and(toks, pos):
+    left, pos = parse_cmp(toks, pos)
+    while pos < len(toks) and toks[pos] == "and":
+        right, pos = parse_cmp(toks, pos + 1)
+        left = ("and", left, right)
+    return left, pos
+
+
+def parse_cmp(toks, pos):
+    left, pos = parse_add(toks, pos)
+    if pos < len(toks) and toks[pos] in COMPARE:
+        op = toks[pos]
+        right, pos = parse_add(toks, pos + 1)
+        left = ("bin", op, left, right)
+    return left, pos
+
+
+def parse_add(toks, pos):
+    left, pos = parse_mul(toks, pos)
+    while pos < len(toks) and (toks[pos] == "+" or toks[pos] == "-"):
+        op = toks[pos]
+        right, pos = parse_mul(toks, pos + 1)
+        left = ("bin", op, left, right)
+    return left, pos
+
+
+def parse_mul(toks, pos):
+    left, pos = parse_unary(toks, pos)
+    while pos < len(toks) and (toks[pos] == "*" or toks[pos] == "/" or toks[pos] == "%"):
+        op = toks[pos]
+        right, pos = parse_unary(toks, pos + 1)
+        left = ("bin", op, left, right)
+    return left, pos
+
+
+def parse_unary(toks, pos):
+    if toks[pos] == "-":
+        inner, pos = parse_unary(toks, pos + 1)
+        return ("neg", inner), pos
+    return parse_primary(toks, pos)
+
+
+def parse_primary(toks, pos):
+    t = toks[pos]
+    if is_number(t):
+        return ("num", int(t)), pos + 1
+    if t == "(":
+        inner, pos = parse_or(toks, pos + 1)
+        return inner, pos + 1
+    # a name: a variable, or a call when a ( follows
+    if pos + 1 < len(toks) and toks[pos + 1] == "(":
+        args = []
+        pos = pos + 2
+        if toks[pos] == ")":
+            pos += 1
+        else:
+            while True:
+                arg, pos = parse_or(toks, pos)
+                args.append(arg)
+                if toks[pos] == ",":
+                    pos += 1
+                else:
+                    pos += 1
+                    break
+        return ("call", t, args), pos
+    return ("var", t), pos + 1
+
+
+def parse_expr(text):
+    node, pos = parse_or(tokenize(text), 0)
+    return node
+
+
+def parse_list(text):
+    toks = tokenize(text)
+    exprs = []
+    if len(toks) == 0:
+        return exprs
+    pos = 0
+    while True:
+        node, pos = parse_or(toks, pos)
+        exprs.append(node)
+        if pos < len(toks) and toks[pos] == ",":
+            pos += 1
+        else:
+            break
+    return exprs
+
+
+def first_word(text):
+    m = re.match(r"^[A-Za-z_]\w*", text)
+    if m is None:
+        return ""
+    return m.group(0)
+
+
+# statements: a block runs from index i up to its end or else line
+
+def parse_block(lines, i):
+    stmts = []
+    while i < len(lines):
+        ln = lines[i][0]
+        text = lines[i][1]
+        word = first_word(text)
+        rest = text[len(word):].strip()
+        if word == "end" or word == "else":
+            return stmts, i
+        if word == "if":
+            cond = parse_expr(rest)
+            then_body, i = parse_block(lines, i + 1)
+            else_body = []
+            if i < len(lines) and lines[i][1] == "else":
+                else_body, i = parse_block(lines, i + 1)
+            stmts.append(("if", ln, cond, then_body, else_body))
+            i += 1
+        elif word == "while":
+            cond = parse_expr(rest)
+            body, i = parse_block(lines, i + 1)
+            stmts.append(("while", ln, cond, body))
+            i += 1
+        elif word == "def":
+            m = re.match(r"^([A-Za-z_]\w*)\s*\((.*)\)$", rest)
+            params = []
+            for p in m.group(2).split(","):
+                if p.strip() != "":
+                    params.append(p.strip())
+            body, i = parse_block(lines, i + 1)
+            FUNCS[m.group(1)] = {"params": params, "body": body}
+            i += 1
+        elif word == "return":
+            stmts.append(("return", ln, parse_expr(rest)))
+            i += 1
+        elif word == "print":
+            stmts.append(("print", ln, parse_list(rest)))
+            i += 1
+        else:
+            m = re.match(r"^([A-Za-z_]\w*)\s*=(.*)$", text)
+            if m is not None and not m.group(2).startswith("="):
+                stmts.append(("assign", ln, m.group(1), parse_expr(m.group(2))))
+            else:
+                stmts.append(("expr", ln, parse_expr(text)))
+            i += 1
+    return stmts, i
+
+
+def ev(node, env):
+    kind = node[0]
+    if kind == "num":
+        return node[1]
+    if kind == "var":
+        if node[1] in env:
+            return env[node[1]]
+        fail("no variable " + node[1])
+        return 0
+    if kind == "neg":
+        value = ev(node[1], env)
+        if failed():
+            return 0
+        return -value
+    if kind == "and":
+        left = ev(node[1], env)
+        if failed():
+            return 0
+        if left == 0:
+            return 0
+        right = ev(node[2], env)
+        if failed():
+            return 0
+        if right != 0:
+            return 1
+        return 0
+    if kind == "or":
+        left = ev(node[1], env)
+        if failed():
+            return 0
+        if left != 0:
+            return 1
+        right = ev(node[2], env)
+        if failed():
+            return 0
+        if right != 0:
+            return 1
+        return 0
+    if kind == "bin":
+        op = node[1]
+        a = ev(node[2], env)
+        if failed():
+            return 0
+        b = ev(node[3], env)
+        if failed():
+            return 0
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if op == "/" or op == "%":
+            if b == 0:
+                fail("division by zero")
+                return 0
+            if op == "/":
+                return a // b
+            return a % b
+        if op == "<":
+            return 1 if a < b else 0
+        if op == "<=":
+            return 1 if a <= b else 0
+        if op == ">":
+            return 1 if a > b else 0
+        if op == ">=":
+            return 1 if a >= b else 0
+        if op == "==":
+            return 1 if a == b else 0
+        return 1 if a != b else 0
+    # a call
+    name = node[1]
+    if name not in FUNCS:
+        fail("no function " + name)
+        return 0
+    values = []
+    for arg in node[2]:
+        value = ev(arg, env)
+        if failed():
+            return 0
+        values.append(value)
+    func = FUNCS[name]
+    if len(values) != len(func["params"]):
+        fail(name + " takes " + str(len(func["params"])) + " arguments")
+        return 0
+    frame = {}
+    for k in range(len(values)):
+        frame[func["params"][k]] = values[k]
+    saved = CUR[0]
+    stopped = run(func["body"], frame)
+    CUR[0] = saved
+    if failed():
+        return 0
+    if stopped:
+        return RETVAL[0]
+    return 0
+
+
+# run returns True when a return statement ran or a failure stopped the program
+
+def run(stmts, env):
+    for st in stmts:
+        CUR[0] = st[1]
+        kind = st[0]
+        if kind == "assign":
+            value = ev(st[3], env)
+            if failed():
+                return True
+            env[st[2]] = value
+        elif kind == "print":
+            texts = []
+            for expr in st[2]:
+                value = ev(expr, env)
+                if failed():
+                    return True
+                texts.append(str(value))
+            print(" ".join(texts))
+        elif kind == "expr":
+            ev(st[2], env)
+            if failed():
+                return True
+        elif kind == "return":
+            value = ev(st[2], env)
+            if failed():
+                return True
+            RETVAL[0] = value
+            return True
+        elif kind == "if":
+            cond = ev(st[2], env)
+            if failed():
+                return True
+            if cond != 0:
+                stopped = run(st[3], env)
+            else:
+                stopped = run(st[4], env)
+            if stopped:
+                return True
+        elif kind == "while":
+            while True:
+                CUR[0] = st[1]
+                cond = ev(st[2], env)
+                if failed():
+                    return True
+                if cond == 0:
+                    break
+                if run(st[3], env):
+                    return True
+    return False
+
+
+lines = []
+number = 0
+for raw in open("program.txt").read().split("\n"):
+    number += 1
+    text = raw.strip()
+    if text == "" or text.startswith("#"):
+        continue
+    lines.append((number, text))
+
+program, rest_index = parse_block(lines, 0)
+top = {}
+run(program, top)
+if failed():
+    print(ERRS[0])

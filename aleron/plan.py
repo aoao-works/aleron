@@ -13,10 +13,11 @@ t < ~2.4 s.
 """
 from __future__ import annotations
 
-import dataclasses
 import os
 
 from . import ast as A
+from . import record
+from .scopes import REBOUND
 
 CONV_COST = 0.5                   # im2col + GEMM convolution, relative to plain matmul (measured on fusion)
 NUMPY_BUDGET = 2.5e9              # weighted multiply-adds numpy does in about a second (measured, 2 threads)
@@ -31,10 +32,10 @@ def _walk(node):
     elif isinstance(node, tuple):
         for x in node:
             yield from _walk(x)
-    elif dataclasses.is_dataclass(node):
+    elif record.is_dataclass(node):
         yield node
-        for f in dataclasses.fields(node):
-            yield from _walk(getattr(node, f.name))
+        for f in record.fields(node):
+            yield from _walk(getattr(node, f))
 
 
 def _static_int(e, chk):
@@ -67,7 +68,27 @@ def _csv_rows(path: str) -> int | None:
     return int(size / (sum(len(l) + 1 for l in lines) / len(lines)))
 
 
-def _epochs(node, chk) -> int:
+def _arguments(prog, chk) -> dict:
+    """The largest Int each parameter is given by a call or by its default (`for i in range(steps)`)."""
+    fns = {it.name: it for it in prog.items if isinstance(it, A.FnDef)}
+    out: dict = {}
+
+    def note(p, e):
+        v = _static_int(e, chk) if e is not None else None
+        if v is not None:
+            out[p] = max(out.get(p, 1), v)
+    for fn in fns.values():
+        for p in fn.params:
+            note(p.name, p.default)
+    for n in _walk(prog.items):
+        if isinstance(n, A.Call) and isinstance(n.func, A.Name) and n.func.name in fns:
+            names = [p.name for p in fns[n.func.name].params]
+            for p, e in [*zip(names, n.args), *n.kwargs]:
+                note(p, e)
+    return out
+
+
+def _epochs(node, chk, given: dict) -> int:
     """Largest product of constant `for` bounds along one nest of loops."""
     best = 1
     for n in _walk(node):
@@ -75,9 +96,10 @@ def _epochs(node, chk) -> int:
             if n.end is None:
                 own = len(n.start.items) if isinstance(n.start, A.ListLit) else 1
             else:
-                a, b = _static_int(n.start, chk), _static_int(n.end, chk)
+                a, b = (given.get(x.name.removesuffix(REBOUND)) if isinstance(x, A.Name) and v is None else v
+                        for x, v in ((n.start, _static_int(n.start, chk)), (n.end, _static_int(n.end, chk))))
                 own = b - a if a is not None and b is not None and b > a else 1
-            best = max(best, own * max((_epochs(s, chk) for s in n.body.stmts), default=1))
+            best = max(best, own * max((_epochs(s, chk, given) for s in n.body.stmts), default=1))
     return best
 
 
@@ -104,7 +126,8 @@ def estimate(prog: A.Program, chk, cwd: str = ".") -> dict:
                 unknown.append(n.target)
             else:
                 rows += r
-    epochs = max((_epochs(it.body, chk) for it in prog.items if isinstance(it, A.FnDef)), default=1)
+    given = _arguments(prog, chk)
+    epochs = max((_epochs(it.body, chk, given) for it in prog.items if isinstance(it, A.FnDef)), default=1)
     work = 3 * (lin + CONV_COST * conv) * max(rows, 1) * epochs
     return {"work": work, "rows": rows, "epochs": epochs, "per_row": lin + conv, "unknown": unknown,
             "numpy_seconds": work / NUMPY_BUDGET}
@@ -113,5 +136,7 @@ def estimate(prog: A.Program, chk, cwd: str = ".") -> dict:
 def choose(prog: A.Program, chk, cwd: str = ".") -> tuple[str, dict]:
     """'numpy' when numpy is expected to finish before torch (start-up included), else 'torch'."""
     est = estimate(prog, chk, cwd)
+    if any(isinstance(n, A.Call) and getattr(n, "target", None) == "torch_op" for n in _walk(prog.items)):
+        return "torch", est                   # PyTorch's own operations (torchops.py)
     small = not est["unknown"] and est["numpy_seconds"] < NUMPY_MAX_SECONDS
     return ("numpy" if small else "torch"), est

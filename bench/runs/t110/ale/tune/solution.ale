@@ -1,0 +1,43 @@
+model Net = Linear(10 -> 128) |> relu |> Linear(128 -> 3)
+
+def load(path):
+    d = read_csv(path, cols=11, header=True)?
+    ok((d[:, :10], cast(d[:, 10], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+mu, sd = mean(x, dim=0), std(x, dim=0) + 1e-6      # training statistics only
+xs = (x - mu) / sd
+xts = (xt - mu) / sd
+
+best_score = -1.0
+best_lr = 0.0
+best_e = 0
+for lr in [0.03, 0.003]:
+    tot = [0.0] * 40
+    for k in range(5):
+        vx = xs[k * 120:(k + 1) * 120]
+        vy = y[k * 120:(k + 1) * 120]
+        tx = concat([xs[:k * 120], xs[(k + 1) * 120:]], dim=0)
+        ty = concat([y[:k * 120], y[(k + 1) * 120:]], dim=0)
+        m = Net(seed=0)
+        opt = adam(m, lr=lr)
+        for e in range(40):
+            for xb, yb in batches((tx, ty), size=32, seed=e):
+                loss = step(opt, cross_entropy(m(xb), yb))
+            tot[e] = tot[e] + accuracy(m(vx), vy)
+    for e in range(40):
+        if tot[e] / 5.0 > best_score:
+            best_score = tot[e] / 5.0
+            best_lr = lr
+            best_e = e + 1
+
+m = Net(seed=0)
+opt = adam(m, lr=best_lr)
+for e in range(best_e):
+    for xb, yb in batches((xs, y), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+
+print(f"lr={best_lr}")
+print(f"epochs={best_e}")
+print(f"test_acc={accuracy(m(xts), yt):.4f}")

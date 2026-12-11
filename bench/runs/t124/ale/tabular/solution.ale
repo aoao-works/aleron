@@ -1,0 +1,18 @@
+model Net = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+tr = read_csv("train.csv", cols=9, header=True)
+te = read_csv("test.csv", cols=9, header=True)
+x, y = tr[:, :8], tr[:, 8].long()
+xt, yt = te[:, :8], te[:, 8].long()
+
+mu, sd = x.mean(dim=0), x.std(dim=0) + 1e-6       # training statistics only
+x, xt = (x - mu) / sd, (xt - mu) / sd
+
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(30):
+    losses = []
+    for xb, yb in batches((x, y), size=32, seed=e):
+        losses.append(step(opt, cross_entropy(m(xb), yb)))
+    print(f"epoch={e} loss={sum(losses) / len(losses):.6f}")
+print(f"test_acc={accuracy(m(xt), yt):.4f}")

@@ -1,0 +1,57 @@
+U = read_csv("unlabeled.csv")
+tr = read_csv("train.csv")
+va = read_csv("val.csv")
+te = read_csv("test.csv")
+
+mu = U.mean(dim=0)
+sd = U.std(dim=0)
+Us = (U - mu) / sd
+xtr = (tr[:, :20] - mu) / sd
+ytr = tr[:, 20].long()
+xva = (va[:, :20] - mu) / sd
+yva = va[:, 20].long()
+xte = (te[:, :20] - mu) / sd
+yte = te[:, 20].long()
+
+enc = nn.Sequential(nn.Linear(20, 32), nn.ReLU(), nn.Linear(32, 8))
+dec = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 20))
+opt = torch.optim.Adam(list(enc.parameters()) + list(dec.parameters()), lr=0.005)
+for epoch in range(15):
+    for xb, _ in batches(Us, Us, size=100):
+        loss = step(opt, F.mse_loss(dec(enc(xb)), xb))
+with torch.no_grad():
+    recon = F.mse_loss(dec(enc(Us)), Us).item()
+print(f"recon={recon}")
+
+# the encoder is frozen: its outputs are computed once and never change
+with torch.no_grad():
+    Htr = enc(xtr)
+    Hva = enc(xva)
+    Hte = enc(xte)
+
+head = nn.Linear(8, 4)
+opt2 = torch.optim.Adam(head.parameters(), lr=0.01)
+best_val = -1.0
+best_epoch = -1
+best_head = None
+wait = 0
+for epoch in range(60):
+    for hb, yb in batches(Htr, ytr, size=20):
+        loss2 = step(opt2, F.cross_entropy(head(hb), yb))
+    with torch.no_grad():
+        val_acc = accuracy(head(Hva), yva)
+    if val_acc > best_val:
+        best_val = val_acc
+        best_epoch = epoch
+        best_head = copy(head)
+        wait = 0
+    else:
+        wait += 1
+        if wait == 5:
+            break
+
+with torch.no_grad():
+    test_acc = accuracy(best_head(Hte), yte)
+print(f"best_epoch={best_epoch}")
+print(f"best_val_acc={best_val}")
+print(f"test_acc={test_acc}")

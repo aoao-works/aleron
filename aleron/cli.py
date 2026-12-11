@@ -9,7 +9,7 @@ import sys
 
 from .builtins import BUILTINS, LAYERS
 from .checker import fmt_effects
-from .compiler import Result, analyze, build
+from .compiler import Result, analyze, build, learning
 from .diagnostics import CODES
 from .types import LayerT, ModelT
 
@@ -38,16 +38,35 @@ def _report(r: Result, file: str, as_json: bool) -> None:
     if errors or warnings:
         print(f"{errors} error(s), {warnings} warning(s)")
         topics = list(dict.fromkeys(_topic(d.code) for d in r.diags))
-        print(f"more, only if a fix is unclear: aleron guide {' '.join(topics)}")
+        if r.beyond is None:
+            print(f"more, only if a fix is unclear: aleron guide {' '.join(topics)}")
     else:
         print("ok")
 
 
+def check_python(file: str) -> Result:
+    """A .py file is Python, whatever else Aleron could read it as."""
+    from . import plain
+    src = _read(file)
+    found = plain.check(src, file, imports_all=True)
+    return analyze(src, file) if found is None else learning(src, Result(None, None, found))
+
+
 def cmd_check(a) -> int:
-    r = analyze(_read(a.file), a.file)
+    r = analyze(_read(a.file), a.file) if not a.file.endswith(".py") else check_python(a.file)
     _report(r, a.file, a.json)
+    if not a.json:
+        _log_check(a.file, _read(a.file), [{"code": d.code, "line": d.line, "msg": d.msg} for d in r.diags])
+    if r.ok and not a.json and r.checker is not None and "main" in r.checker.fns:
+        from .guard import allowed_hosts
+        hosts = sorted(e[4:] for e in r.checker.fns["main"].effects if e.startswith("net:"))
+        if set(hosts) - allowed_hosts():
+            print("note: the person running it must allow " + " ".join(f"--allow-net {h}" for h in hosts))
     if getattr(a, "types", False) and r.checker is not None and not a.json:
         _print_types(r)
+    if r.ok:
+        from .launch import keep
+        keep(a.file, r)
     return 0 if r.ok else 1
 
 
@@ -84,12 +103,12 @@ def _log_check(path: str, src: str, diags: list) -> None:
 
 def cmd_from_python(a) -> int:
     """Translate a PyTorch script to Aleron, check it, and report at the lines of the .py file."""
-    import dataclasses
+    import copy
     from .frompy import Unsupported, translate_files
-    from .pysafe import safety_checks
+    from .pysafe import safety_tree
     src = _read(a.file)
     allow = tuple(getattr(a, "allow_net", None) or ())
-    unsafe = safety_checks(src, allow)
+    unsafe = [d for p, d in safety_tree([a.file], allow)]
     if unsafe:                  # nothing of the program runs, not even the probe that learns its data's shapes
         _log_check(a.file, src, [{"code": d.code, "line": d.line, "msg": d.msg} for d in unsafe])
         if a.json:
@@ -139,7 +158,9 @@ def cmd_from_python(a) -> int:
             msg = "the weights loaded here are never used"
             fix = "evaluate (or save) the model after loading the best weights, or drop the load"
         fix = PY_FIXES.get(d.code, fix)
-        return dataclasses.replace(d, line=line, msg=msg, fix=fix)
+        d = copy.copy(d)
+        d.line, d.msg, d.fix = line, msg, fix
+        return d
     def placeholder(d) -> bool:
         """W0108 on `best_test = None`: a Python start value the program overwrites before reading (the
         translation had to give it a value; Python's own start is not a mistake)."""
@@ -166,9 +187,9 @@ def cmd_from_python(a) -> int:
     warnings = len(r.diags) + len(own) - errors
     if errors or warnings:
         print(f"{errors} error(s), {warnings} warning(s)")
-        if not errors and any(d.code.startswith("W06") for d in r.diags + own):
+        if not errors and any(d.code.startswith("W06") and d.code != "W0610" for d in r.diags + own):
             print("not ok: the W06xx warning above means the reported result cannot be trusted "
-                  "(the program runs, but it measures or selects on the wrong rows or in the wrong mode); apply its fix")
+                  "(the program runs, but it learns, measures or selects on the wrong numbers or in the wrong mode); apply its fix")
         elif not errors:
             print("not ok yet: fix the warnings, or make sure each is intended")
     else:
@@ -214,6 +235,8 @@ def _signatures(r: Result) -> dict:
                        "fields": fields})
     fns = []
     for name, s in chk.fns.items():
+        if "#" in name:           # a copy of a fn with untyped parameters, for other argument types
+            continue
         text = f"fn {name}(" + ", ".join(n if n in s.untyped else f"{n}: {t}" for n, t in s.params) + ")"
         rets = list(dict.fromkeys(str(t) for t in s.instances.values())) if s.untyped else [str(s.ret)]
         if rets and rets != ["Unit"] and rets != ["?"]:
@@ -278,30 +301,13 @@ def cmd_build(a) -> int:
 
 
 def cmd_run(a) -> int:
-    code, r = build(_read(a.file), a.file)
-    if code is None:
-        _report(r, a.file, False)
-        return 1
-    if "main" not in r.checker.fns:
-        print(f"{a.file}:1:1 E0101 no `fn main()` to run")
-        return 1
-    why = ""
-    if os.environ.get("ALERON_BACKEND", "auto") == "auto" and "aleron.runtime" not in sys.modules:
-        from . import plan
-        choice, est = plan.choose(r.prog, r.checker)
-        os.environ["ALERON_BACKEND"] = choice
-        why = f" (auto: est. {est['numpy_seconds']:.2g} s of numpy compute; ALERON_BACKEND=torch|numpy to override)"
-    from . import runtime
-    print(f"// backend: {runtime.BACKEND}{why}", file=sys.stderr)
-    gen = a.file + ".py"
-    try:
-        exec(compile(code, gen, "exec"), {"__name__": "__main__"})
-    except Exception as ex:
-        if os.environ.get("ALERON_TRACEBACK"):
-            raise
-        _runtime_error(ex, a.file, gen, code)
-        return 1
-    return 0
+    from .launch import run
+    for name, values, sep in (("ALERON_ALLOW_NET", a.allow_net, ","), ("ALERON_ALLOW_DIR", a.allow_dir, os.pathsep)):
+        if values:
+            os.environ[name] = sep.join(filter(None, [os.environ.get(name), *values]))
+    if a.trust_extern:
+        os.environ["ALERON_TRUST_EXTERN"] = "1"
+    return run(a.file)
 
 
 HINTS = {
@@ -408,8 +414,12 @@ def main(argv=None) -> int:
     s.add_argument("file")
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_build)
-    s = sub.add_parser("run", help="check, transpile and run fn main")
+    s = sub.add_parser("run", help="check and run a program (.ale, or a checked and fenced-in .py)")
     s.add_argument("file")
+    s.add_argument("--allow-net", action="append", metavar="HOST", help="a host the program may connect to; repeatable")
+    s.add_argument("--allow-dir", action="append", metavar="DIR",
+                   help="a folder besides the working folder it may use; repeatable")
+    s.add_argument("--trust-extern", action="store_true", help="run extern Python without the safety checks of its code")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("explain", help="explain an error code")
     s.add_argument("code")

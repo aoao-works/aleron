@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t119/t120",
+ "note": "Two Python and two Aleron sessions at the same time. Aleron's guide: ml.md in this folder; PyTorch's own spelling of models and training also runs as Aleron's",
+ "sessions": {
+  "py/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 67903,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 62073,
+   "first_submissions_passed": 10
+  }
+ }
+}

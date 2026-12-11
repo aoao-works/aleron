@@ -1,0 +1,19 @@
+def load(path):
+    d = read_csv(path, cols=17, header=True)
+    return d[:, :16].long(), d[:, 16].long()
+
+xs, ys = load("train.csv")
+xt, yt = load("test.csv")
+
+model Seq:
+    emb: Embedding(40 -> 16)
+    out: Linear(16 -> 3)
+    def forward(self, ids):
+        return self.out(self.emb(ids).mean(dim=1))
+
+m = Seq(seed=0)
+opt = adam(m, lr=0.02)
+for e in range(20):
+    for xb, yb in batches((xs, ys), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(xt), yt):.4f}")

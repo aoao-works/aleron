@@ -1,0 +1,56 @@
+def tokens(text):
+    t = text.strip().lower()
+    if t.endswith("!"):
+        t = t[:-1]
+    return t.split()
+
+def parse(path):
+    labels, toks = [], []
+    for line in read_file(path).splitlines():
+        if line.strip() == "":
+            continue
+        lab, body = line.split("\t", 1)
+        labels.append(int(lab))
+        toks.append(tokens(body))
+    return labels, toks
+
+ytr_list, ttr = parse("train.tsv")
+yte_list, tte = parse("test.tsv")
+
+counts = {}
+for toks in ttr:
+    for w in toks:
+        counts[w] = counts.get(w, 0) + 1
+vocab = {}
+for w in counts:
+    if counts[w] >= 2:
+        vocab[w] = len(vocab) + 2
+V = len(vocab) + 2
+
+def encode(toks_list):
+    rows = []
+    for toks in toks_list:
+        ids = [vocab.get(w, 1) for w in toks[:16]]
+        rows.append(ids + [0] * (16 - len(ids)))
+    return tensor(rows).long()
+
+xtr, ytr = encode(ttr), tensor(ytr_list).long()
+xte, yte = encode(tte), tensor(yte_list).long()
+
+model Bag:
+    emb: Embedding(V -> 32)
+    out: Linear(32 -> 2)
+    def forward(self, ids):
+        return self.out(self.emb(ids).mean(dim=1))
+
+m = Bag(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(20):
+    for xb, yb in batches((xtr, ytr), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+
+save_model(m, "model.pt")
+m2 = load_model(Bag, "model.pt")
+reload_diff = (m(xte) - m2(xte)).abs().max().item()
+print(f"reload_diff={reload_diff:.10f}")
+print(f"test_acc={accuracy(m2(xte), yte):.4f}")

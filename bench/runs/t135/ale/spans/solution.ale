@@ -1,0 +1,85 @@
+OPEN_AT = 540
+CLOSE_AT = 1080
+
+
+def to_minutes(text):
+    parts = text.split(":")
+    if len(parts) != 2:
+        return None
+    hh = parts[0]
+    mm = parts[1]
+    if len(hh) != 2 or len(mm) != 2 or not hh.isdigit() or not mm.isdigit():
+        return None
+    hours = int(hh)
+    minutes = int(mm)
+    if hours > 23 or minutes > 59:
+        return None
+    return hours * 60 + minutes
+
+
+def clock(minutes):
+    return "{:02d}:{:02d}".format(minutes // 60, minutes % 60)
+
+
+def main():
+    lines = open("bookings.csv").read().splitlines()
+    rooms = {}
+    invalid = 0
+    for line in lines[1:]:
+        fields = line.split(",")
+        if len(fields) != 3:
+            invalid += 1
+            continue
+        room = fields[0]
+        start = to_minutes(fields[1])
+        end = to_minutes(fields[2])
+        if start is None or end is None or end <= start:
+            invalid += 1
+            continue
+        if room not in rooms:
+            rooms[room] = []
+        rooms[room].append((start, end))
+
+    for room in sorted(rooms.keys()):
+        bookings = sorted(rooms[room])
+        merged = []
+        for booking in bookings:
+            start = booking[0]
+            end = booking[1]
+            if len(merged) > 0 and start <= merged[-1][1]:
+                if end > merged[-1][1]:
+                    merged[-1] = (merged[-1][0], end)
+            else:
+                merged.append((start, end))
+
+        busy = 0
+        spans = []
+        for span in merged:
+            busy += span[1] - span[0]
+            spans.append(clock(span[0]) + "-" + clock(span[1]))
+
+        cursor = OPEN_AT
+        best_start = OPEN_AT
+        best_len = 0
+        for span in merged:
+            free = span[0] - cursor
+            if free > best_len:
+                best_len = free
+                best_start = cursor
+            if span[1] > cursor:
+                cursor = span[1]
+        if CLOSE_AT - cursor > best_len:
+            best_len = CLOSE_AT - cursor
+            best_start = cursor
+
+        if best_len == 0:
+            gap = "none"
+        else:
+            gap = clock(best_start) + "-" + clock(best_start + best_len)
+
+        print(room + ": " + " ".join(spans) + " busy=" + str(busy) + " gap=" + gap)
+
+    print("invalid=" + str(invalid))
+
+
+main()

@@ -1,0 +1,21 @@
+model Net = Linear(8 -> 64) |> relu |> Linear(64 -> 3)
+
+def load(path):
+    d = read_csv(path, cols=9, header=True)?      # 8 features, then the label
+    ok((d[:, :8], cast(d[:, 8], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+mu, sd = mean(x, dim=0), std(x, dim=0)            # training statistics only
+xs = (x - mu) / sd
+xts = (xt - mu) / sd
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(30):
+    total, n = 0.0, 0.0
+    for xb, yb in batches((xs, y), size=32, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+        total = total + loss
+        n = n + 1.0
+    print(f"epoch={e} loss={total / n}")
+print(f"test_acc={accuracy(m(xts), yt)}")

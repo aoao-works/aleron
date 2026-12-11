@@ -1,0 +1,81 @@
+def to_minutes(text):
+    parts = text.split(":")
+    if len(parts) != 2:
+        return None
+    hh = parts[0]
+    mm = parts[1]
+    if len(hh) != 2 or len(mm) != 2 or not hh.isdigit() or not mm.isdigit():
+        return None
+    hours = int(hh)
+    minutes = int(mm)
+    if hours > 23 or minutes > 59:
+        return None
+    return hours * 60 + minutes
+
+
+def clock(t):
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+rooms = {}
+invalid = 0
+first = True
+for line in open("bookings.csv"):
+    if first:
+        first = False
+        continue
+    if line.strip() == "":
+        continue
+    parts = line.strip().split(",")
+    if len(parts) != 3:
+        invalid += 1
+        continue
+    room = parts[0].strip()
+    start = to_minutes(parts[1].strip())
+    end = to_minutes(parts[2].strip())
+    if start is None or end is None or end <= start:
+        invalid += 1
+        continue
+    if room not in rooms:
+        rooms[room] = []
+    rooms[room].append((start, end))
+
+for room in sorted(rooms.keys()):
+    bookings = sorted(rooms[room])
+    merged = []
+    for start, end in bookings:
+        if len(merged) > 0 and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+
+    busy = 0
+    spans = []
+    for start, end in merged:
+        busy += end - start
+        spans.append(f"{clock(start)}-{clock(end)}")
+
+    cur = 540
+    best_len = 0
+    best_start = 0
+    best_end = 0
+    for start, end in merged:
+        if start - cur > best_len:
+            best_len = start - cur
+            best_start = cur
+            best_end = start
+        if end > cur:
+            cur = end
+    if 1080 - cur > best_len:
+        best_len = 1080 - cur
+        best_start = cur
+        best_end = 1080
+
+    if best_len == 0:
+        gap = "none"
+    else:
+        gap = f"{clock(best_start)}-{clock(best_end)}"
+    print(f"{room}: {' '.join(spans)} busy={busy} gap={gap}")
+
+print(f"invalid={invalid}")

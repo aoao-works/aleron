@@ -1,0 +1,60 @@
+def valid_time(t):
+    if len(t) != 5 or t[2] != ":":
+        return False
+    h = t[0:2]
+    m = t[3:5]
+    if not (h.isdigit() and m.isdigit()):
+        return False
+    return int(h) <= 23 and int(m) <= 59
+
+
+text = open("app.txt").read()
+good = []
+bad = 0
+for line in text.splitlines():
+    parts = line.split(" ")
+    if len(parts) != 4:
+        bad += 1
+    elif not valid_time(parts[0]):
+        bad += 1
+    elif parts[1] not in ("INFO", "WARN", "ERROR"):
+        bad += 1
+    elif not parts[3].isdigit():
+        bad += 1
+    else:
+        good.append(parts)
+
+print(f"lines={len(good)} bad={bad}")
+
+level_count = {"ERROR": 0, "INFO": 0, "WARN": 0}
+svc = {}
+errors_by_hour = {}
+for p in good:
+    level_count[p[1]] += 1
+    ms = int(p[3])
+    if p[2] not in svc:
+        svc[p[2]] = [0, 0, 0]
+    s = svc[p[2]]
+    s[0] += ms
+    s[1] += 1
+    if ms > s[2]:
+        s[2] = ms
+    if p[1] == "ERROR":
+        hh = p[0][0:2]
+        errors_by_hour[hh] = errors_by_hour.get(hh, 0) + 1
+
+for lvl in sorted(level_count):
+    print(f"{lvl} {level_count[lvl]}")
+
+order = sorted(svc, key=lambda n: (-(svc[n][0] / svc[n][1]), n))
+for n in order:
+    avg = svc[n][0] / svc[n][1]
+    print(f"{n} avg={avg:.1f} max={svc[n][2]}")
+
+worst = None
+worst_n = 0
+for hh in sorted(errors_by_hour):
+    if errors_by_hour[hh] > worst_n:
+        worst = hh
+        worst_n = errors_by_hour[hh]
+print(f"worst_hour={worst} errors={worst_n}")

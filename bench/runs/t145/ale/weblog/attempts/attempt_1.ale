@@ -1,0 +1,106 @@
+PATTERN = re.compile(r'^(\S+) - - \[(\d{2})/([A-Za-z]{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2}) \+0000\] "([A-Z]+) (\S+) HTTP/1\.1" (\d{3}) (\d+|-)$')
+MONTHS = {'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6,
+          'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12}
+
+
+def days_from(y, m, d):
+    a = (14 - m) // 12
+    yy = y + 4800 - a
+    mm = m + 12 * a - 3
+    return d + (153 * mm + 2) // 5 + 365 * yy + yy // 4 - yy // 100 + yy // 400 - 32045
+
+
+def seconds(y, mo, d, hh, mi, ss):
+    return days_from(y, mo, d) * 86400 + hh * 3600 + mi * 60 + ss
+
+
+requests = []
+malformed = 0
+for raw in open('access.log').read().splitlines():
+    m = PATTERN.match(raw)
+    if m is None or m.group(3) not in MONTHS:
+        malformed += 1
+        continue
+    address = m.group(1)
+    mo = MONTHS[m.group(3)]
+    year = int(m.group(4))
+    day = int(m.group(2))
+    hh = int(m.group(5))
+    mi = int(m.group(6))
+    ss = int(m.group(7))
+    path = m.group(9).split('?')[0]
+    status = int(m.group(10))
+    nbytes = 0 if m.group(11) == '-' else int(m.group(11))
+    ts = seconds(year, mo, day, hh, mi, ss)
+    hour_key = m.group(4) + '-' + str(mo).zfill(2) + '-' + m.group(2) + ' ' + m.group(5)
+    requests.append((address, path, status, nbytes, ts, hour_key))
+
+status_counts = [0, 0, 0, 0]
+sent = 0
+path_count = {}
+path_bytes = {}
+errors = {}
+hours = {}
+times = {}
+for address, path, status, nbytes, ts, hour_key in requests:
+    cls = status // 100
+    if cls == 2:
+        status_counts[0] += 1
+    elif cls == 3:
+        status_counts[1] += 1
+    elif cls == 4:
+        status_counts[2] += 1
+    elif cls == 5:
+        status_counts[3] += 1
+    if address not in errors:
+        errors[address] = 0
+    if status >= 400:
+        errors[address] += 1
+    sent += nbytes
+    path_count[path] = path_count.get(path, 0) + 1
+    path_bytes[path] = path_bytes.get(path, 0) + nbytes
+    hours[hour_key] = hours.get(hour_key, 0) + 1
+    if address not in times:
+        times[address] = []
+    times[address].append(ts)
+
+print('requests ' + str(len(requests)) + ' malformed ' + str(malformed))
+print('status 2xx ' + str(status_counts[0]) + ' 3xx ' + str(status_counts[1])
+      + ' 4xx ' + str(status_counts[2]) + ' 5xx ' + str(status_counts[3]))
+print('sent ' + str(sent) + ' bytes')
+
+ranked = sorted(path_count, key=lambda p: (-path_count[p], p))
+for p in ranked[:5]:
+    mean = path_bytes[p] / path_count[p]
+    print(p + ' ' + str(path_count[p]) + ' ' + format(mean, '.1f'))
+
+best_addr = None
+best_errors = -1
+for a in errors:
+    if errors[a] > best_errors:
+        best_errors = errors[a]
+        best_addr = a
+print('most errors ' + best_addr + ' ' + str(best_errors))
+
+best_hour = None
+best_hour_count = -1
+for h in sorted(hours):
+    if hours[h] > best_hour_count:
+        best_hour_count = hours[h]
+        best_hour = h
+print('busiest hour ' + best_hour + ':00 ' + str(best_hour_count))
+
+all_sessions = []
+for a in times:
+    tl = sorted(times[a])
+    start = tl[0]
+    last = tl[0]
+    for t in tl[1:]:
+        if t - last > 1800:
+            all_sessions.append((last - start, start, a))
+            start = t
+        last = t
+    all_sessions.append((last - start, start, a))
+
+best = max(all_sessions, key=lambda s: (s[0], -s[1]))
+print('sessions ' + str(len(all_sessions)) + ' longest ' + str(best[0]) + ' s by ' + best[2])

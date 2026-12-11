@@ -1,0 +1,50 @@
+# Image + tabular fusion classifier.
+# Data: train.csv / val.csv / test.csv, a header line, then per row:
+#   144 pixel columns p0..p143 (a 12x12 image, row-major), 6 tabular features f0..f5, label (0..4).
+N_PIX = 144
+N_FEAT = 6
+N_CLASSES = 5
+BATCH = 40
+EPOCHS = 40
+PATIENCE = 4
+LR = 0.005
+
+model ImageBranch = Conv2d(1 -> 8, k=3, pad=1) |> relu |> MaxPool2d(2) |> Conv2d(8 -> 32, k=3, pad=1) |> relu |> MaxPool2d(2) |> flatten |> Linear(32*3*3 -> 48) |> relu
+model TabBranch = Linear(N_FEAT -> 32) |> relu |> Linear(32 -> 16) |> relu
+model Net:
+    image: ImageBranch
+    tab: TabBranch
+    img_proj: Linear(48 -> 64)
+    tab_proj: Linear(16 -> 64)
+    head: Linear(64 -> N_CLASSES)
+    def forward(self, img, feat):
+        self.head(relu(self.img_proj(self.image(img)) + self.tab_proj(self.tab(feat))))
+
+def load(path):
+    d = read_csv(path, cols=151, header=True)?
+    ok((reshape(d[:, :N_PIX], [rows(d), 1, 12, 12]), d[:, 144:150], cast(d[:, 150], i64)))
+
+def train_epoch(m, opt, img, feat, y, seed):
+    losses = []
+    for xb, fb, yb in batches((img, feat, y), size=BATCH, seed=seed):
+        losses.append(step(opt, cross_entropy(m(xb, fb), yb)))
+    mean(losses)
+
+x, f, y = load("train.csv")?
+xv, fv, yv = load("val.csv")?
+xt, ft, yt = load("test.csv")?
+mu, sd = mean(f, dim=0), std(f, dim=0) + 1e-6
+m = Net(seed=0)
+opt = adam(m, lr=LR)
+best, best_epoch, best_m, bad = -1.0, -1, copy(m), 0
+for e in range(EPOCHS):
+    loss = train_epoch(m, opt, x, (f - mu) / sd, y, e)
+    acc = accuracy(m(xv, (fv - mu) / sd), yv)
+    print("epoch={e} loss={loss:.4f} val_acc={acc:.4f}")
+    if acc > best:
+        best, best_epoch, best_m, bad = acc, e, copy(m), 0
+    else:
+        bad += 1
+        if bad >= PATIENCE: break
+print("best_epoch={best_epoch}")
+print("test_acc={accuracy(best_m(xt, (ft - mu) / sd), yt):.4f}")

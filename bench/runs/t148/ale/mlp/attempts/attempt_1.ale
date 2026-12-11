@@ -1,0 +1,10 @@
+torch.manual_seed(0)
+X = torch.randn(512, 20)
+W = torch.randn(20, 4)
+y = (X @ W).argmax(dim=1)
+model = nn.Sequential(nn.Linear(20, 32), nn.ReLU(), nn.Linear(32, 4))
+opt = adam(model, lr=0.01)
+for _ in range(300):
+    step(opt, F.cross_entropy(model(X), y))
+acc = accuracy(model(X), y)
+print(f"acc={acc}")

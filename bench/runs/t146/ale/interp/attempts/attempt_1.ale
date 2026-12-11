@@ -1,0 +1,275 @@
+TOKEN = re.compile(r"\d+|[A-Za-z_]\w*|<=|>=|==|!=|[-+*/%()<>,]")
+WORD = re.compile(r"[A-Za-z_]\w*")
+ASSIGN = re.compile(r"([A-Za-z_]\w*)\s*=(?!=)")
+
+
+class Fail(Exception):
+    pass
+
+
+# ---------- expressions: parse into tuples ----------
+
+def peek(toks, st):
+    if st[0] < len(toks):
+        return toks[st[0]]
+    return None
+
+
+def parse_or(toks, st):
+    node = parse_and(toks, st)
+    while peek(toks, st) == "or":
+        st[0] += 1
+        right = parse_and(toks, st)
+        node = ("or", node, right)
+    return node
+
+
+def parse_and(toks, st):
+    node = parse_cmp(toks, st)
+    while peek(toks, st) == "and":
+        st[0] += 1
+        right = parse_cmp(toks, st)
+        node = ("and", node, right)
+    return node
+
+
+def parse_cmp(toks, st):
+    node = parse_add(toks, st)
+    op = peek(toks, st)
+    if op in ("<", "<=", ">", ">=", "==", "!="):
+        st[0] += 1
+        right = parse_add(toks, st)
+        node = ("cmp", op, node, right)
+    return node
+
+
+def parse_add(toks, st):
+    node = parse_mul(toks, st)
+    while peek(toks, st) in ("+", "-"):
+        op = toks[st[0]]
+        st[0] += 1
+        right = parse_mul(toks, st)
+        node = ("bin", op, node, right)
+    return node
+
+
+def parse_mul(toks, st):
+    node = parse_unary(toks, st)
+    while peek(toks, st) in ("*", "/", "%"):
+        op = toks[st[0]]
+        st[0] += 1
+        right = parse_unary(toks, st)
+        node = ("bin", op, node, right)
+    return node
+
+
+def parse_unary(toks, st):
+    if peek(toks, st) == "-":
+        st[0] += 1
+        return ("neg", parse_unary(toks, st))
+    return parse_primary(toks, st)
+
+
+def parse_primary(toks, st):
+    tok = toks[st[0]]
+    st[0] += 1
+    if tok == "(":
+        node = parse_or(toks, st)
+        st[0] += 1
+        return node
+    if tok.isdigit():
+        return ("num", int(tok))
+    if peek(toks, st) == "(":
+        st[0] += 1
+        args = []
+        if peek(toks, st) != ")":
+            args.append(parse_or(toks, st))
+            while peek(toks, st) == ",":
+                st[0] += 1
+                args.append(parse_or(toks, st))
+        st[0] += 1
+        return ("call", tok, args)
+    return ("var", tok)
+
+
+def parse_expr(text):
+    toks = TOKEN.findall(text)
+    return parse_or(toks, [0])
+
+
+def parse_list(text):
+    toks = TOKEN.findall(text)
+    if not toks:
+        return []
+    st = [0]
+    exprs = [parse_or(toks, st)]
+    while peek(toks, st) == ",":
+        st[0] += 1
+        exprs.append(parse_or(toks, st))
+    return exprs
+
+
+# ---------- statements ----------
+
+functions = {}
+
+
+def parse_block(items, pos):
+    stmts = []
+    while pos[0] < len(items):
+        ln, text = items[pos[0]]
+        pos[0] += 1
+        m = WORD.match(text)
+        word = m.group(0) if m else ""
+        if word == "else" or word == "end":
+            return stmts, word
+        if word == "if":
+            cond = parse_expr(text[2:])
+            body, stop = parse_block(items, pos)
+            other = []
+            if stop == "else":
+                other, stop = parse_block(items, pos)
+            stmts.append(("if", ln, cond, body, other))
+        elif word == "while":
+            cond = parse_expr(text[5:])
+            body, stop = parse_block(items, pos)
+            stmts.append(("while", ln, cond, body))
+        elif word == "def":
+            header = text[3:].strip()
+            open_at = header.index("(")
+            name = header[:open_at].strip()
+            inside = header[open_at + 1:header.rindex(")")]
+            params = [p.strip() for p in inside.split(",") if p.strip() != ""]
+            body, stop = parse_block(items, pos)
+            functions[name] = (params, body)
+        elif word == "print":
+            stmts.append(("print", ln, parse_list(text[5:])))
+        elif word == "return":
+            rest = text[6:].strip()
+            value = parse_expr(rest) if rest != "" else None
+            stmts.append(("return", ln, value))
+        elif ASSIGN.match(text):
+            am = ASSIGN.match(text)
+            stmts.append(("assign", ln, am.group(1), parse_expr(text[am.end():])))
+        else:
+            stmts.append(("expr", ln, parse_expr(text)))
+    return stmts, None
+
+
+# ---------- evaluation ----------
+
+def ev(node, env, ln):
+    kind = node[0]
+    if kind == "num":
+        return node[1]
+    if kind == "var":
+        name = node[1]
+        if name not in env:
+            raise Fail(ln, f"no variable {name}")
+        return env[name]
+    if kind == "neg":
+        return -ev(node[1], env, ln)
+    if kind == "or":
+        if ev(node[1], env, ln) != 0:
+            return 1
+        return 1 if ev(node[2], env, ln) != 0 else 0
+    if kind == "and":
+        if ev(node[1], env, ln) == 0:
+            return 0
+        return 1 if ev(node[2], env, ln) != 0 else 0
+    if kind == "cmp":
+        op = node[1]
+        a = ev(node[2], env, ln)
+        b = ev(node[3], env, ln)
+        if op == "<":
+            r = a < b
+        elif op == "<=":
+            r = a <= b
+        elif op == ">":
+            r = a > b
+        elif op == ">=":
+            r = a >= b
+        elif op == "==":
+            r = a == b
+        else:
+            r = a != b
+        return 1 if r else 0
+    if kind == "bin":
+        op = node[1]
+        a = ev(node[2], env, ln)
+        b = ev(node[3], env, ln)
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if b == 0:
+            raise Fail(ln, "division by zero")
+        if op == "/":
+            return a // b
+        return a % b
+    # a call
+    name = node[1]
+    if name not in functions:
+        raise Fail(ln, f"no function {name}")
+    params, body = functions[name]
+    args = [ev(a, env, ln) for a in node[2]]
+    if len(args) != len(params):
+        raise Fail(ln, f"{name} takes {len(params)} arguments")
+    local = {}
+    for p, v in zip(params, args):
+        local[p] = v
+    result = run(body, local)
+    if result is None:
+        return 0
+    return result[1]
+
+
+def run(stmts, env):
+    for st in stmts:
+        kind = st[0]
+        ln = st[1]
+        if kind == "assign":
+            env[st[2]] = ev(st[3], env, ln)
+        elif kind == "print":
+            values = [ev(e, env, ln) for e in st[2]]
+            print(" ".join(str(v) for v in values))
+        elif kind == "if":
+            if ev(st[2], env, ln) != 0:
+                r = run(st[3], env)
+            else:
+                r = run(st[4], env)
+            if r is not None:
+                return r
+        elif kind == "while":
+            while ev(st[2], env, ln) != 0:
+                r = run(st[3], env)
+                if r is not None:
+                    return r
+        elif kind == "return":
+            if st[2] is None:
+                return ("ret", 0)
+            return ("ret", ev(st[2], env, ln))
+        else:
+            ev(st[2], env, ln)
+    return None
+
+
+# ---------- main ----------
+
+with open("program.txt") as f:
+    source = f.read().splitlines()
+
+items = []
+for number, raw in enumerate(source, 1):
+    text = raw.strip()
+    if text == "" or text.startswith("#"):
+        continue
+    items.append((number, text))
+
+main_stmts, stop = parse_block(items, [0])
+try:
+    run(main_stmts, {})
+except Fail as e:
+    print(f"line {e.args[0]}: {e.args[1]}")

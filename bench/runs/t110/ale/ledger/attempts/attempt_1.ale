@@ -1,0 +1,75 @@
+def amount(text):
+    match int(text):
+        ok(v):
+            if v > 0:
+                ok(v)
+            else:
+                err(f"bad amount {text}")
+        err(e):
+            err(f"bad amount {text}")
+
+def take(accts, name, n):
+    if name not in accts:
+        err(f"no account {name}")
+    elif accts[name] < n:
+        err(f"{name} has only {accts[name]}")
+    else:
+        b = accts
+        b[name] = accts[name] - n
+        ok(b)
+
+def put(accts, name, n):
+    b = accts
+    b[name] = b.get(name, 0) + n
+    ok(b)
+
+def close(accts, name):
+    if name not in accts:
+        err(f"no account {name}")
+    elif accts[name] != 0:
+        err(f"{name} is not empty")
+    else:
+        b = {}
+        for k in accts.keys():
+            if k != name:
+                b[k] = accts[k]
+        ok(b)
+
+def step(accts, parts):
+    cmd = parts[0]
+    if cmd == "deposit":
+        n = amount(parts[2])?
+        put(accts, parts[1], n)
+    elif cmd == "withdraw":
+        n = amount(parts[2])?
+        take(accts, parts[1], n)
+    elif cmd == "transfer":
+        n = amount(parts[3])?
+        b = take(accts, parts[1], n)?
+        put(b, parts[2], n)
+    elif cmd == "close":
+        close(accts, parts[1])
+    else:
+        err(f"unknown command {cmd}")
+
+match read_file("commands.txt"):
+    err(e):
+        print(f"error: {e}")
+    ok(text):
+        accts = {}
+        failed = 0
+        lines = text.split("\n")
+        for i in range(len(lines)):
+            parts = lines[i].split()
+            if len(parts) > 0:
+                match step(accts, parts):
+                    ok(b):
+                        accts = b
+                    err(e):
+                        failed = failed + 1
+                        print(f"line {i + 1}: {e}")
+        total = 0
+        for name in sorted(accts.keys()):
+            print(f"{name} {accts[name]}")
+            total = total + accts[name]
+        print(f"total {total} failed {failed}")

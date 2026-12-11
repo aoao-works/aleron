@@ -1,0 +1,83 @@
+def amount_of(words, idx):
+    if len(words) > idx:
+        return words[idx]
+    return ""
+
+
+def amount_ok(text):
+    return text.isdigit() and int(text) > 0
+
+
+def run(text):
+    text = text.replace("\r", "")
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines = lines[:-1]
+    bal = {}
+    failed = 0
+    n = 0
+    for line in lines:
+        n += 1
+        words = line.split()
+        cmd = amount_of(words, 0)
+        err = None
+        if cmd == "deposit" or cmd == "withdraw":
+            amt = amount_of(words, 2)
+            name = amount_of(words, 1)
+            if not amount_ok(amt):
+                err = "bad amount " + amt
+            elif cmd == "deposit":
+                bal[name] = bal.get(name, 0) + int(amt)
+            else:
+                if name not in bal:
+                    err = "no account " + name
+                elif int(amt) > bal[name]:
+                    err = name + " has only " + str(bal[name])
+                else:
+                    bal[name] = bal[name] - int(amt)
+        elif cmd == "transfer":
+            amt = amount_of(words, 3)
+            src = amount_of(words, 1)
+            dst = amount_of(words, 2)
+            if not amount_ok(amt):
+                err = "bad amount " + amt
+            elif src not in bal:
+                err = "no account " + src
+            elif int(amt) > bal[src]:
+                err = src + " has only " + str(bal[src])
+            else:
+                bal[src] = bal[src] - int(amt)
+                bal[dst] = bal.get(dst, 0) + int(amt)
+        elif cmd == "close":
+            name = amount_of(words, 1)
+            if name not in bal:
+                err = "no account " + name
+            elif bal[name] != 0:
+                err = name + " is not empty"
+            else:
+                del bal[name]
+        else:
+            err = "unknown command " + cmd
+        if err is not None:
+            failed += 1
+            print("line " + str(n) + ": " + err)
+
+    total = 0
+    for name in sorted(bal.keys()):
+        print(name + " " + str(bal[name]))
+        total += bal[name]
+    print("total " + str(total) + " failed " + str(failed))
+
+
+text = None
+try:
+    f = open("commands.txt")
+    text = f.read()
+    f.close()
+except Exception:
+    text = None
+
+if text is None:
+    print("error: cannot read commands.txt")
+else:
+    run(text)

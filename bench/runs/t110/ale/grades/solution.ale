@@ -1,0 +1,88 @@
+def parse_score(s):
+    v = float(s)?
+    ok(v)
+
+def pad(s, w, left):
+    fill = ""
+    for i in range(w - len(s)):
+        fill = fill + " "
+    if left:
+        return s + fill
+    return fill + s
+
+raw = read_file("grades.csv")?
+scores = {}
+for line in raw.split("\n")[1:]:
+    t = line.strip()
+    if t == "":
+        pass
+    else:
+        parts = t.split(",")
+        name = parts[0].strip()
+        val = parts[1].strip()
+        cur = scores.get(name, [])
+        if val == "absent":
+            scores[name] = cur
+        else:
+            v = parse_score(val)?
+            scores[name] = cur + [v]
+
+rows = []
+absent = []
+all_vals = []
+for name, vals in scores.items():
+    if len(vals) == 0:
+        absent.append(name)
+    else:
+        total = 0.0
+        best = vals[0]
+        for v in vals:
+            total = total + v
+            all_vals.append(v)
+            if v > best:
+                best = v
+        avg = total / float(len(vals))
+        rows.append((name, avg, best, len(vals)))
+
+rows = sorted(rows, key=lambda r: (-r[1], r[0]))
+
+ranks = []
+for i in range(len(rows)):
+    if i == 0:
+        ranks.append(1)
+    elif rows[i][1] == rows[i - 1][1]:
+        ranks.append(ranks[i - 1])
+    else:
+        ranks.append(i + 1)
+
+table = [["rank", "name", "avg", "best", "n"]]
+for i in range(len(rows)):
+    r = rows[i]
+    table.append([f"{ranks[i]}", r[0], f"{r[1]:.2f}", f"{r[2]:.1f}", f"{r[3]}"])
+
+widths = []
+for c in range(5):
+    m = 0
+    for row in table:
+        if len(row[c]) > m:
+            m = len(row[c])
+    widths.append(m)
+
+for row in table:
+    line = ""
+    for c in range(5):
+        piece = pad(row[c], widths[c], c == 1)
+        if c == 0:
+            line = piece
+        else:
+            line = line + "  " + piece
+    print(line)
+
+s = sorted(all_vals)
+n = len(s)
+if n % 2 == 1:
+    med = s[n // 2]
+else:
+    med = (s[n // 2 - 1] + s[n // 2]) / 2.0
+print(f"median={med:.2f}")
+print("absent only: " + ", ".join(sorted(absent)))

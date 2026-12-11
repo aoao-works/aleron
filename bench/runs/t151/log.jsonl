@@ -1,0 +1,20 @@
+{"ts": 1796938177.1912253, "trial": "t151", "lang": "ale", "task": "logs", "n": 1, "chars": 1518, "lines": 46, "codes": [], "seconds": 0.2, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938182.2575269, "trial": "t151", "lang": "ale", "task": "ledger", "n": 1, "chars": 2341, "lines": 65, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938183.220929, "trial": "t151", "lang": "ale", "task": "deps", "n": 1, "chars": 716, "lines": 29, "codes": [], "seconds": 0.23, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938184.2758386, "trial": "t151", "lang": "ale", "task": "maze", "n": 1, "chars": 1447, "lines": 48, "codes": [], "seconds": 0.24, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938185.2773006, "trial": "t151", "lang": "ale", "task": "spans", "n": 1, "chars": 1791, "lines": 65, "codes": [], "seconds": 0.22, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938186.2869503, "trial": "t151", "lang": "ale", "task": "grades", "n": 1, "chars": 1453, "lines": 51, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938187.2115986, "trial": "t151", "lang": "ale", "task": "stock", "n": 1, "chars": 1074, "lines": 31, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938188.1949916, "trial": "t151", "lang": "ale", "task": "vote", "n": 1, "chars": 1219, "lines": 39, "codes": [], "seconds": 0.23, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938189.2758284, "trial": "t151", "lang": "ale", "task": "calc", "n": 1, "chars": 3065, "lines": 107, "codes": [], "seconds": 0.23, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938190.3899126, "trial": "t151", "lang": "ale", "task": "life", "n": 1, "chars": 1340, "lines": 56, "codes": [], "seconds": 0.26, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938191.6528537, "trial": "t151", "lang": "py", "task": "logs", "n": 1, "chars": 1645, "lines": 54, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938193.7095902, "trial": "t151", "lang": "py", "task": "ledger", "n": 1, "chars": 2430, "lines": 87, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938195.5321014, "trial": "t151", "lang": "py", "task": "deps", "n": 1, "chars": 1310, "lines": 47, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938197.217383, "trial": "t151", "lang": "py", "task": "maze", "n": 1, "chars": 1496, "lines": 57, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938198.6660023, "trial": "t151", "lang": "py", "task": "spans", "n": 1, "chars": 2160, "lines": 76, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938200.4853537, "trial": "t151", "lang": "py", "task": "grades", "n": 1, "chars": 1944, "lines": 68, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938202.3005345, "trial": "t151", "lang": "py", "task": "stock", "n": 1, "chars": 1412, "lines": 52, "seconds": 0.15, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938204.0934534, "trial": "t151", "lang": "py", "task": "vote", "n": 1, "chars": 1364, "lines": 47, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938205.6985843, "trial": "t151", "lang": "py", "task": "calc", "n": 1, "chars": 2771, "lines": 121, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796938207.384818, "trial": "t151", "lang": "py", "task": "life", "n": 1, "chars": 1551, "lines": 56, "seconds": 0.15, "grade": "the output is exactly right", "outcome": "pass"}

@@ -1,0 +1,84 @@
+records = json.load(open("records.json"))
+schema = json.load(open("schema.json"))
+
+
+def fault(out, path, fname, msg):
+    out.append((fname, path + ": " + msg))
+
+
+def check(value, desc, path, fname, out):
+    t = desc["type"]
+    if t == "string":
+        if type(value) != str:
+            fault(out, path, fname, "expected string")
+            return
+        if "pattern" in desc:
+            if re.fullmatch(desc["pattern"], value) is None:
+                fault(out, path, fname, "does not match " + desc["pattern"])
+        if "enum" in desc:
+            if value not in desc["enum"]:
+                fault(out, path, fname, "not one of " + "|".join(desc["enum"]))
+    elif t == "integer":
+        if type(value) != int:
+            fault(out, path, fname, "expected integer")
+            return
+        check_limits(value, desc, path, fname, out)
+    elif t == "number":
+        if type(value) != int and type(value) != float:
+            fault(out, path, fname, "expected number")
+            return
+        check_limits(value, desc, path, fname, out)
+    elif t == "boolean":
+        if type(value) != bool:
+            fault(out, path, fname, "expected boolean")
+    elif t == "list":
+        if type(value) != list:
+            fault(out, path, fname, "expected list")
+            return
+        if "maxItems" in desc and len(value) > desc["maxItems"]:
+            fault(out, path, fname, "more than " + str(desc["maxItems"]) + " items")
+        if "items" in desc:
+            for i in range(len(value)):
+                check(value[i], desc["items"], path + "[" + str(i) + "]", fname, out)
+    elif t == "object":
+        if type(value) != dict:
+            fault(out, path, fname, "expected object")
+            return
+        fields = desc["fields"]
+        for name in fields:
+            fd = fields[name]
+            sub = path + "." + name
+            if name in value:
+                check(value[name], fd, sub, name, out)
+            elif not ("optional" in fd and fd["optional"]):
+                fault(out, sub, name, "missing")
+        for key in value:
+            if key not in fields:
+                fault(out, path + "." + key, key, "unknown field")
+
+
+def check_limits(value, desc, path, fname, out):
+    if "min" in desc and value < desc["min"]:
+        fault(out, path, fname, "below " + str(desc["min"]))
+    if "max" in desc and value > desc["max"]:
+        fault(out, path, fname, "above " + str(desc["max"]))
+
+
+fine = 0
+total_faults = 0
+by_name = {}
+for k in range(len(records)):
+    out = []
+    check(records[k], schema, "record " + str(k), None, out)
+    if len(out) == 0:
+        fine += 1
+    for fname, line in out:
+        print(line)
+        total_faults += 1
+        if fname is not None:
+            by_name[fname] = by_name.get(fname, 0) + 1
+
+print(str(fine) + " of " + str(len(records)) + " records are fine, " + str(total_faults) + " faults")
+names = sorted(by_name.keys(), key=lambda n: (-by_name[n], n))
+for name in names[:3]:
+    print(name + " " + str(by_name[name]))

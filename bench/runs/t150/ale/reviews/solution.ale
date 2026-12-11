@@ -1,0 +1,68 @@
+def read_reviews(path):
+    labels = []
+    toks = []
+    for line in open(path):
+        label, text = line.rstrip("\n").split("\t")
+        t = text.lower()
+        if t.endswith("!"):
+            t = t[:-1]
+        labels.append(int(label))
+        toks.append(t.split(" "))
+    return labels, toks
+
+
+ytr_list, ttr = read_reviews("train.tsv")
+yte_list, tte = read_reviews("test.tsv")
+
+counts = Counter()
+for words in ttr:
+    for w in words:
+        counts[w] += 1
+
+vocab = {"<pad>": 0, "<unk>": 1}
+for w, c in counts.items():
+    if c >= 2:
+        vocab[w] = len(vocab)
+
+
+def encode(toks):
+    rows = []
+    for words in toks:
+        ids = [vocab.get(w, 1) for w in words][:16]
+        ids = ids + [0] * (16 - len(ids))
+        rows.append(ids)
+    return torch.tensor(rows, dtype=torch.long)
+
+
+xtr = encode(ttr)
+xte = encode(tte)
+ytr = torch.tensor(ytr_list, dtype=torch.long)
+yte = torch.tensor(yte_list, dtype=torch.long)
+
+
+class Bag(nn.Module):
+    def __init__(self, V):
+        super().__init__()
+        self.emb = nn.Embedding(V, 32)
+        self.fc = nn.Linear(32, 2)
+
+    def forward(self, x):
+        return self.fc(self.emb(x).mean(1))
+
+
+model = Bag(len(vocab))
+opt = adam(model, lr=0.01)
+for epoch in range(20):
+    for xb, yb in batches(xtr, ytr, size=32):
+        step(opt, F.cross_entropy(model(xb), yb))
+
+trained_logits = model(xte).detach()
+save_model(model, "model.pt")
+
+loaded = Bag(len(vocab))
+load_model(loaded, "model.pt")
+loaded_logits = loaded(xte).detach()
+
+diff = (trained_logits - loaded_logits).abs().max().item()
+print(f"reload_diff={diff}")
+print(f"test_acc={accuracy(loaded(xte), yte)}")

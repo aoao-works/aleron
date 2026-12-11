@@ -1,0 +1,56 @@
+def to_cents(text):
+    return round(float(text) * 100)
+
+
+lots = {}
+profit = {}
+refused = 0
+first = True
+for line in open("moves.csv"):
+    if first:
+        first = False
+        continue
+    parts = line.strip().split(",")
+    if len(parts) != 4:
+        continue
+    item = parts[0]
+    kind = parts[1]
+    qty = int(parts[2])
+    cents = to_cents(parts[3])
+    if kind == "buy":
+        if item not in lots:
+            lots[item] = []
+            profit[item] = 0
+        lots[item].append([qty, cents])
+    else:
+        stock = 0
+        if item in lots:
+            for lot in lots[item]:
+                stock += lot[0]
+        if stock < qty:
+            refused += 1
+            continue
+        remaining = qty
+        cost = 0
+        while remaining > 0:
+            lot = lots[item][0]
+            take = min(lot[0], remaining)
+            cost += take * lot[1]
+            lot[0] -= take
+            remaining -= take
+            if lot[0] == 0:
+                lots[item].pop(0)
+        profit[item] += qty * cents - cost
+
+names = sorted(lots.keys())
+best = names[0]
+for name in names:
+    left = 0
+    for lot in lots[name]:
+        left += lot[0]
+    print(f"{name:<8}{left:>5}{profit[name] / 100:>10.2f}")
+    if profit[name] > profit[best]:
+        best = name
+
+print(f"refused {refused}")
+print(f"best {best}")

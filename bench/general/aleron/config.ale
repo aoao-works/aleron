@@ -1,0 +1,25 @@
+def check(key, value):
+    if key == "port":
+        match int(value):
+            ok(p): if 1 <= p <= 65535: return ok(())
+            err(_): pass
+        return err("bad port {value}")
+    if key == "workers" and not value.isdigit(): return err("bad workers {value}")
+    ok(())
+
+settings, errors = {}, []
+for i, raw in enumerate(read_file("app.conf")?.splitlines()):
+    line = raw.strip()
+    if line == "" or line.startswith("#"): continue
+    at = line.find("=")
+    if at < 0:
+        errors.append("line {i + 1}: no '='")
+        continue
+    key, value = line[:at].strip(), line[at + 1:].strip()
+    match check(key, value):
+        ok(_): settings[key] = value
+        err(e): errors.append("line {i + 1}: {e}")
+for k, v in sorted(settings.items()):
+    print("{k}={v}")
+for e in errors:
+    print(e)

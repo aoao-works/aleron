@@ -1,0 +1,123 @@
+# numbers
+x = 7
+y = -x + 2 * (3 - 10) / 4
+print x, y, x % 4, -x % 4, -7 / 2
+print 1 + 2 < 4, 3 == 3 and 2 > 5, 0 or 2, 1 and 0 or 5 != 4
+
+print fib(21), gcd(1071, 462)
+def fib(n)
+  if n < 2
+    return n
+  end
+  return fib(n - 1) + fib(n - 2)
+end
+
+def gcd(a, b)
+  while b != 0
+    t = a % b
+    a = b
+    b = t
+  end
+  return a
+end
+
+def show(n)
+  print n
+end
+print show(3) + 1
+show(y - -2)
+
+# primes
+n = 2
+found = 0
+last = 0
+while found < 400
+  d = 2
+  prime = 1
+  while d * d <= n and prime
+    if n % d == 0
+      prime = 0
+    else
+      d = d + 1
+    end
+  end
+  if prime
+    found = found + 1
+    last = n
+    if found % 100 == 0
+      print found, last
+    end
+  end
+  n = n + 1
+end
+
+def collatz(n)
+  steps = 0
+  while n != 1
+    if n % 2 == 0
+      n = n / 2
+    else
+      n = 3 * n + 1
+    end
+    steps = steps + 1
+  end
+  return steps
+end
+best = 0
+at = 0
+i = 1
+while i < 3000
+  c = collatz(i)
+  if c > best
+    best = c
+    at = i
+  end
+  i = i + 1
+end
+print best, at
+def power(b, e)
+  if e == 0
+    return 1
+  end
+  h = power(b, e / 2)
+  if e % 2
+    return h * h * b
+  end
+  return h * h
+end
+print power(3, 60), power(2, 10) % 1000
+
+def ack(m, n)
+  if m == 0
+    return n + 1
+  end
+  if n == 0
+    return ack(m - 1, 1)
+  end
+  return ack(m - 1, ack(m, n - 1))
+end
+print ack(2, 6)
+
+def early(n)
+  while 1
+    if n > 10
+      return n
+    end
+    n = n + 3
+  end
+end
+print early(1)
+x = 0
+if x and 1 / x
+  print 1
+else
+  print 2
+end
+def look(a)
+  b = a * 2
+
+  return b + x
+end
+print 5
+print look(3)
+print 6

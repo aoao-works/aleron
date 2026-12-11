@@ -1,0 +1,46 @@
+def main():
+    text = open("deps.txt").read()
+    needs = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        parts = line.split(":")
+        module = parts[0].strip()
+        needs[module] = parts[1].split()
+    built = {}
+    order = []
+    depth = {}
+    progress = True
+    while progress:
+        progress = False
+        for module in sorted(needs):
+            if module in built:
+                continue
+            ready = True
+            for dep in needs[module]:
+                if dep not in built:
+                    ready = False
+            if ready:
+                built[module] = True
+                order.append(module)
+                best = 0
+                for dep in needs[module]:
+                    if depth[dep] > best:
+                        best = depth[dep]
+                depth[module] = best + 1
+                progress = True
+                break
+    stuck = []
+    for module in sorted(needs):
+        if module not in built:
+            stuck.append(module)
+    longest = 0
+    for module in depth:
+        if depth[module] > longest:
+            longest = depth[module]
+    print("order: " + " ".join(order))
+    print("stuck: " + " ".join(stuck))
+    print("depth: " + str(longest))
+
+
+main()

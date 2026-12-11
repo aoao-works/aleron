@@ -31,7 +31,7 @@ torch = ["torch"]
 test = ["pytest"]
 
 [project.scripts]
-aleron = "aleron.cli:main"
+aleron = "aleron.__main__:main"
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -41,4 +41,4 @@ build-backend = "setuptools.build_meta"
 packages = ["aleron"]
 
 [tool.setuptools.package-data]
-aleron = ["GUIDE.md", "guide/*.md"]
+aleron = ["GUIDE.md", "guide/*.md", "rt.js", "pyrt.js"]

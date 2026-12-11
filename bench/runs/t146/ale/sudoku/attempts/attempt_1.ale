@@ -1,0 +1,143 @@
+ALL = 0b1111111110
+
+
+def clash(cells):
+    units = []
+    for i in range(9):
+        units.append([i * 9 + j for j in range(9)])
+        units.append([j * 9 + i for j in range(9)])
+    for br in range(3):
+        for bc in range(3):
+            units.append([(br * 3 + a) * 9 + (bc * 3 + b) for a in range(3) for b in range(3)])
+    for unit in units:
+        seen = set()
+        for idx in unit:
+            v = cells[idx]
+            if v:
+                if v in seen:
+                    return True
+                seen.add(v)
+    return False
+
+
+def solve(grid, limit):
+    rows = [0] * 9
+    cols = [0] * 9
+    boxes = [0] * 9
+    todo = []
+    for idx in range(81):
+        v = grid[idx]
+        r = idx // 9
+        c = idx % 9
+        b = (r // 3) * 3 + c // 3
+        if v:
+            rows[r] |= 1 << v
+            cols[c] |= 1 << v
+            boxes[b] |= 1 << v
+        else:
+            todo.append(idx)
+    found = [0, None]
+
+    def search(pending):
+        if found[0] >= limit:
+            return
+        if not pending:
+            found[0] += 1
+            if found[1] is None:
+                found[1] = list(grid)
+            return
+        best_k = -1
+        best_mask = 0
+        best_n = 10
+        for k in range(len(pending)):
+            idx = pending[k]
+            r = idx // 9
+            c = idx % 9
+            b = (r // 3) * 3 + c // 3
+            mask = ALL & ~(rows[r] | cols[c] | boxes[b])
+            n = bin(mask).count("1")
+            if n < best_n:
+                best_n = n
+                best_k = k
+                best_mask = mask
+                if n <= 1:
+                    break
+        if best_n == 0:
+            return
+        idx = pending[best_k]
+        rest = pending[:best_k] + pending[best_k + 1:]
+        r = idx // 9
+        c = idx % 9
+        b = (r // 3) * 3 + c // 3
+        for d in range(1, 10):
+            bit = 1 << d
+            if best_mask & bit:
+                rows[r] |= bit
+                cols[c] |= bit
+                boxes[b] |= bit
+                grid[idx] = d
+                search(rest)
+                grid[idx] = 0
+                rows[r] &= ~bit
+                cols[c] &= ~bit
+                boxes[b] &= ~bit
+                if found[0] >= limit:
+                    return
+
+    search(todo)
+    return found[0], found[1]
+
+
+with open("puzzles.txt") as f:
+    raw_lines = f.read().splitlines()
+
+groups = []
+current = []
+for line in raw_lines:
+    if line.strip() == "":
+        if current:
+            groups.append(current)
+        current = []
+    else:
+        current.append(line)
+if current:
+    groups.append(current)
+
+solved_total = 0
+for k, group in enumerate(groups, 1):
+    given = 0
+    for line in group:
+        for ch in line:
+            if ch in "123456789":
+                given += 1
+    well_formed = len(group) == 9
+    if well_formed:
+        for line in group:
+            if len(line) != 9:
+                well_formed = False
+            for ch in line:
+                if ch not in "123456789.":
+                    well_formed = False
+    if not well_formed:
+        print(f"puzzle {k}: {given} given, wrong lines")
+        continue
+    cells = []
+    for line in group:
+        for ch in line:
+            cells.append(0 if ch == "." else int(ch))
+    if clash(cells):
+        print(f"puzzle {k}: {given} given, wrong clash")
+        continue
+    count, first = solve(cells, 2)
+    if count == 0:
+        print(f"puzzle {k}: {given} given, no solution")
+    elif count > 1:
+        print(f"puzzle {k}: {given} given, several solutions")
+    else:
+        first_row = "".join(str(v) for v in first[0:9])
+        diag = (sum(first[i * 9 + i] for i in range(9))
+                + sum(first[i * 9 + 8 - i] for i in range(9)) - first[40])
+        print(f"puzzle {k}: {given} given, solved {first_row} {diag}")
+        solved_total += 1
+
+print(f"{solved_total} of {len(groups)} solved")

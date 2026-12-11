@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t129/t130, general tasks; Python with Aleron's line",
+ "note": "Two Python and two Aleron sessions at the same time (t145 and t146), the ten fresh tasks again. Python with the same words as in t143/t144. Aleron's line now said what the checker finds and that the model need not look for that itself: '...Aleron checks a program before it runs it: misspelt names, wrong types, wrong arguments and missing keys come back with their lines, so you need not look for those.', and one command checked and ran (a program that the check stopped was not a submission; none was stopped). It did not help: +36% tokens.",
+ "sessions": {
+  "py/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 116513,
+   "first_submissions_passed": 10
+  },
+  "ale/general": {
+   "tasks": "invoice weblog cache markdown sudoku routes interp schema diffcsv agenda",
+   "tokens": 152580,
+   "first_submissions_passed": 9
+  }
+ }
+}

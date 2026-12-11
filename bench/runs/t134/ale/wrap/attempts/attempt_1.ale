@@ -1,0 +1,60 @@
+text = open("text.txt").read()
+
+paras = []
+cur = []
+for raw in text.split("\n"):
+    line = raw.strip()
+    if line == "":
+        if len(cur) > 0:
+            paras.append(cur)
+            cur = []
+    else:
+        cur.append(line)
+if len(cur) > 0:
+    paras.append(cur)
+
+blocks = []
+counts = {}
+for p in paras:
+    words = []
+    for line in p:
+        for w in line.split():
+            words.append(w)
+    lines = []
+    cur_line = ""
+    for w in words:
+        if cur_line == "":
+            cur_line = w
+        elif len(cur_line) + 1 + len(w) <= 40:
+            cur_line = cur_line + " " + w
+        else:
+            lines.append(cur_line)
+            cur_line = w
+    if cur_line != "":
+        lines.append(cur_line)
+    blocks.append(lines)
+    for w in words:
+        k = w.replace(".", "").replace(",", "").replace(";", "").lower()
+        if k != "":
+            counts[k] = counts.get(k, 0) + 1
+
+n = 0
+first = True
+for lines in blocks:
+    if not first:
+        print("")
+    first = False
+    for line in lines:
+        n = n + 1
+        print(str(n).rjust(3) + "| " + line)
+
+print("")
+keys = sorted(counts.keys(), key=lambda k: (-counts[k], k))
+for k in keys[:5]:
+    print(k + " " + str(counts[k]))
+
+best = None
+for k in sorted(counts.keys()):
+    if best is None or len(k) > len(best):
+        best = k
+print("longest " + best)

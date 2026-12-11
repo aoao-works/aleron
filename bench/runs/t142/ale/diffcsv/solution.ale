@@ -1,0 +1,83 @@
+import csv
+
+
+def read_table(path):
+    rows = list(csv.reader(open(path).read().splitlines()))
+    header = [h.strip() for h in rows[0]]
+    recs = {}
+    order = []
+    for r in rows[1:]:
+        if len(r) == 0:
+            continue
+        rec = {}
+        for i in range(len(header)):
+            rec[header[i]] = r[i].strip() if i < len(r) else ""
+        key = int(rec["id"])
+        recs[key] = rec
+        order.append(key)
+    return header, recs, order
+
+
+def as_number(s):
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+old_header, old, old_order = read_table("old.csv")
+new_header, new, new_order = read_table("new.csv")
+
+added = [c for c in new_header if c not in old_header]
+removed = [c for c in old_header if c not in new_header]
+print("columns added: " + (", ".join(added) if len(added) > 0 else "none"))
+print("columns removed: " + (", ".join(removed) if len(removed) > 0 else "none"))
+
+common_cols = [c for c in old_header if c in new_header and c != "id"]
+
+only_old = sorted([k for k in old if k not in new])
+only_new = sorted([k for k in new if k not in old])
+for k in only_old:
+    print("- " + str(k))
+for k in only_new:
+    print("+ " + str(k))
+
+both = sorted([k for k in old if k in new])
+same = 0
+changed_n = {}
+changed_sum = {}
+changed_cnt = {}
+for c in common_cols:
+    changed_n[c] = 0
+    changed_sum[c] = 0.0
+    changed_cnt[c] = 0
+
+for k in both:
+    o = old[k]
+    w = new[k]
+    diffs = []
+    for c in common_cols:
+        a = o[c]
+        b = w[c]
+        if a == b:
+            continue
+        na = as_number(a)
+        nb = as_number(b)
+        if na is not None and nb is not None and na == nb:
+            continue
+        diffs.append(c + " " + (a if a != "" else "(empty)") + " -> " + (b if b != "" else "(empty)"))
+        changed_n[c] += 1
+        if na is not None and nb is not None:
+            changed_sum[c] += nb - na
+            changed_cnt[c] += 1
+    if len(diffs) == 0:
+        same += 1
+    else:
+        print("* " + str(k) + ": " + "; ".join(diffs))
+
+print("same " + str(same))
+for c in common_cols:
+    line = c + " changed " + str(changed_n[c])
+    if changed_cnt[c] > 0:
+        line = line + " mean " + ("%+.2f" % (changed_sum[c] / changed_cnt[c]))
+    print(line)

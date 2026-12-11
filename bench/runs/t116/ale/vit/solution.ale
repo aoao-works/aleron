@@ -1,0 +1,48 @@
+model Block:
+    q, k, v, o: Linear(32 -> 32)
+    ln1, ln2: LayerNorm(32)
+    fc1: Linear(32 -> 64)
+    fc2: Linear(64 -> 32)
+    def forward(self, h):
+        n = h.shape[0]
+        a = self.ln1(h)
+        qq = transpose(reshape(self.q(a), [n, 4, 2, 16]), 1, 2)
+        kk = transpose(reshape(self.k(a), [n, 4, 2, 16]), 1, 2)
+        vv = transpose(reshape(self.v(a), [n, 4, 2, 16]), 1, 2)
+        w = softmax(qq @ transpose(kk, 2, 3) / sqrt(16.0), dim=-1)
+        c = reshape(transpose(w @ vv, 1, 2), [n, 4, 32])
+        h = h + self.o(c)
+        return h + self.fc2(gelu(self.fc1(self.ln2(h))))
+
+model Net:
+    emb: Linear(16 -> 32)
+    b1, b2: Block
+    ln: LayerNorm(32)
+    head: Linear(128 -> 4)
+    def forward(self, t):
+        n = t.shape[0]
+        h = self.b2(self.b1(self.emb(t)))
+        return self.head(reshape(self.ln(h), [n, 128]))
+
+def load(path):
+    d = read_csv(path, cols=65, header=True)
+    return d[:, :64], cast(d[:, 64], i64)
+
+def patches(x):
+    n = x.shape[0]
+    img = reshape(x, [n, 8, 8])
+    ps = [reshape(img[:, :4, :4], [n, 16]), reshape(img[:, :4, 4:], [n, 16]),
+          reshape(img[:, 4:, :4], [n, 16]), reshape(img[:, 4:, 4:], [n, 16])]
+    return reshape(concat(ps, dim=1), [n, 4, 16])
+
+x, y = load("train.csv")
+xt, yt = load("test.csv")
+tr = patches(x)
+te = patches(xt)
+print(f"patch_check={item(sum(tr[:, 1, :])):.4f}")
+m = Net(seed=0)
+opt = adam(m, lr=0.003)
+for e in range(20):
+    for xb, yb in batches((tr, y), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(te), yt):.4f}")

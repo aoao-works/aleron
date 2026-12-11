@@ -1,0 +1,19 @@
+X = randn([64, 1, 16, 16], seed=0)
+Wt = randn([256, 4], seed=1)
+y = argmax(X.reshape(64, -1) @ Wt, dim=1)
+
+model Small:
+    c1: Conv2d(1 -> 8, k=3, pad=1)
+    c2: Conv2d(8 -> 16, k=3, pad=0)
+    p: MaxPool2d(2)
+    fc: Linear(144 -> 4)
+    def forward(self, x):
+        h = self.p(relu(self.c1(x)))
+        h = self.p(relu(self.c2(h)))
+        return self.fc(h.reshape(h.shape[0], -1))
+
+m = Small(seed=2)
+opt = adam(m, lr=0.01)
+for e in range(200):
+    loss = step(opt, cross_entropy(m(X), y))
+print(f"acc={accuracy(m(X), y):.4f}")

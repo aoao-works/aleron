@@ -1,0 +1,63 @@
+import json
+from decimal import Decimal, ROUND_HALF_UP
+
+
+def money(x):
+    return x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+orders = json.load(open("orders.json"))
+rates = json.load(open("rates.json"))
+
+out = []
+sum_by = {}
+count_by = {}
+vat_total = Decimal("0.00")
+
+for order in orders:
+    oid = order["id"]
+    items = order["lines"]
+    if len(items) == 0:
+        out.append(oid + " rejected: no lines")
+        continue
+    if any(Decimal(line["qty"]) < 1 for line in items):
+        out.append(oid + " rejected: quantity")
+        continue
+
+    subtotal = Decimal("0.00")
+    for line in items:
+        subtotal = subtotal + Decimal(line["qty"]) * Decimal(line["price"])
+    subtotal = money(subtotal)
+
+    discount = Decimal("0.00")
+    note = ""
+    coupon = order.get("coupon")
+    if coupon is not None:
+        rule = rates["coupons"].get(coupon)
+        if rule is None:
+            note = " (unknown coupon " + coupon + ")"
+        elif "percent" in rule:
+            discount = money(subtotal * Decimal(rule["percent"]) / Decimal(100))
+        else:
+            if subtotal >= Decimal(rule["min"]):
+                discount = money(Decimal(rule["amount"]))
+
+    pct = rates["vat"].get(order["country"], 0)
+    vat = money((subtotal - discount) * Decimal(pct) / Decimal(100))
+    total = money(subtotal - discount + vat)
+
+    customer = order["customer"]
+    out.append(oid + " " + customer + ": " + str(subtotal) + " - " + str(discount)
+               + " + " + str(vat) + " = " + str(total) + note)
+    sum_by[customer] = sum_by.get(customer, Decimal("0.00")) + total
+    count_by[customer] = count_by.get(customer, 0) + 1
+    vat_total = vat_total + vat
+
+for line in out:
+    print(line)
+
+print("")
+names = sorted(sum_by.keys(), key=lambda c: (-sum_by[c], c))
+for c in names:
+    print(c + " " + str(sum_by[c]) + " (" + str(count_by[c]) + ")")
+print("vat " + str(money(vat_total)))

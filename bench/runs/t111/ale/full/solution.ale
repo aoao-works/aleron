@@ -1,0 +1,37 @@
+model Net = Linear(6 -> 32) |> relu |> Linear(32 -> 32) |> relu |> Linear(32 -> 4)
+
+def load_set(path):
+    match read_csv(path, cols=7, header=True):
+        ok(d): ok((d[:, :6], cast(d[:, 6], i64)))
+        err(e): err(path)
+
+def load_all():
+    x, y = load_set("train.csv")?
+    xv, yv = load_set("val.csv")?
+    xt, yt = load_set("test.csv")?
+    ok((x, y, xv, yv, xt, yt))
+
+def train(x, y, xv, yv, xt, yt):
+    mu, sd = mean(x, dim=0), std(x, dim=0) + 1e-6
+    x = (x - mu) / sd
+    xv = (xv - mu) / sd
+    xt = (xt - mu) / sd
+    m = Net(seed=0)
+    opt = adam(m, lr=0.005)
+    best, best_e, best_m, stale = -1.0, -1, copy(m), 0
+    for e in range(40):
+        for xb, yb in batches((x, y), size=50, seed=e):
+            loss = step(opt, cross_entropy(m(xb), yb))
+        acc = accuracy(m(xv), yv)
+        if acc > best:
+            best, best_e, best_m, stale = acc, e, copy(m), 0
+        else:
+            stale += 1
+            if stale == 3: break
+    print(f"best_epoch={best_e}")
+    print(f"best_val_acc={best:.4f}")
+    print(f"test_acc={accuracy(best_m(xt), yt):.4f}")
+
+match load_all():
+    err(f): print(f"error: cannot read {f}")
+    ok((x, y, xv, yv, xt, yt)): train(x, y, xv, yv, xt, yt)

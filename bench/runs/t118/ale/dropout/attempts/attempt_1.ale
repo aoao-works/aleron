@@ -1,0 +1,25 @@
+model Net = Linear(20 -> 64) |> relu |> Dropout(0.5) |> Linear(64 -> 4)
+
+def load(path):
+    d = read_csv(path, cols=21, header=True)
+    return d[:, :20], cast(d[:, 20], i64)
+
+x, y = load("train.csv")
+xv, yv = load("val.csv")
+xt, yt = load("test.csv")
+mu, sd = mean(x, dim=0), std(x, dim=0) + 1e-6     # training statistics only
+x = (x - mu) / sd
+xv = (xv - mu) / sd
+xt = (xt - mu) / sd
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+best, best_e, best_m = -1.0, 0, copy(m)
+for e in range(60):
+    for xb, yb in batches((x, y), size=20, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+    acc = accuracy(m(xv), yv)
+    print(f"epoch={e} val_acc={acc:.4f}")
+    if acc > best:
+        best, best_e, best_m = acc, e, copy(m)
+print(f"best_epoch={best_e}")
+print(f"test_acc={accuracy(best_m(xt), yt):.4f}")

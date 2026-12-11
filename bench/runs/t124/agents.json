@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t119/t120",
+ "note": "the guide says that the checker does the working out",
+ "sessions": {
+  "py/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 64905,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 68368,
+   "first_submissions_passed": 10
+  }
+ }
+}

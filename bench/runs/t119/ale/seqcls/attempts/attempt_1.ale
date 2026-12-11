@@ -1,0 +1,20 @@
+model Net:
+    emb: Embedding(40 -> 16)
+    head: Linear(16 -> 3)
+    def forward(self, x):
+        return self.head(mean(self.emb(x), dim=1))
+
+def load(path):
+    d = read_csv(path, cols=17, header=True)
+    return cast(d[:, :16], i64), cast(d[:, 16], i64)
+
+x, y = load("train.csv")
+xt, yt = load("test.csv")
+
+m = Net(seed=0)
+opt = adam(m, lr=0.02)
+for e in range(20):
+    for xb, yb in batches((x, y), size=50, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+
+print(f"test_acc={accuracy(m(xt), yt):.4f}")

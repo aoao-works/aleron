@@ -1,0 +1,77 @@
+def main():
+    lines = open("grades.csv").read().splitlines()
+    scores = {}
+    everything = []
+    all_scores = []
+    for line in lines[1:]:
+        parts = line.split(",")
+        name = parts[0]
+        if name not in scores:
+            scores[name] = []
+            everything.append(name)
+        if parts[1] != "absent":
+            scores[name].append(float(parts[1]))
+            all_scores.append(float(parts[1]))
+    rows = []
+    absent_only = []
+    for name in sorted(everything):
+        values = scores[name]
+        if len(values) == 0:
+            absent_only.append(name)
+            continue
+        total = 0.0
+        best = values[0]
+        for value in values:
+            total += value
+            if value > best:
+                best = value
+        rows.append((-(total / len(values)), name, best, len(values)))
+    rows.sort()
+    table = []
+    previous_avg = 0.0
+    rank = 0
+    for position in range(len(rows)):
+        row = rows[position]
+        avg = -row[0]
+        if position == 0 or avg != previous_avg:
+            rank = position + 1
+            previous_avg = avg
+        table.append([str(rank), row[1], format(avg, ".2f"), format(row[2], ".1f"), str(row[3])])
+    headers = ["rank", "name", "avg", "best", "n"]
+    widths = []
+    for column in range(5):
+        width = len(headers[column])
+        for line_cells in table:
+            if len(line_cells[column]) > width:
+                width = len(line_cells[column])
+        widths.append(width)
+    out = []
+    cells = headers
+    text = []
+    for column in range(5):
+        if column == 1:
+            text.append(cells[column].ljust(widths[column]))
+        else:
+            text.append(cells[column].rjust(widths[column]))
+    out.append("  ".join(text).rstrip())
+    for line_cells in table:
+        text = []
+        for column in range(5):
+            if column == 1:
+                text.append(line_cells[column].ljust(widths[column]))
+            else:
+                text.append(line_cells[column].rjust(widths[column]))
+        out.append("  ".join(text).rstrip())
+    for line in out:
+        print(line)
+    all_scores.sort()
+    count = len(all_scores)
+    if count % 2 == 1:
+        median = all_scores[count // 2]
+    else:
+        median = (all_scores[count // 2 - 1] + all_scores[count // 2]) / 2
+    print("median=" + format(median, ".2f"))
+    print("absent only: " + ", ".join(absent_only))
+
+
+main()

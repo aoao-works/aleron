@@ -1,4 +1,9 @@
-<h1 align="center">Aleron</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aoao-works/aleron/main/docs/images/aleron-wordmark-dark.svg">
+    <img src="https://raw.githubusercontent.com/aoao-works/aleron/main/docs/images/aleron-wordmark.svg" alt="Aleron" width="383" height="80">
+  </picture>
+</h1>
 
 <p align="center"><b>The language for AI-written code.</b></p>
 
@@ -100,30 +105,41 @@ Every diagnostic has a fixed code, the line in your file, and a concrete fix. Us
 
 ## The language
 
-`from-python` translates PyTorch into Aleron and checks the translation. You can also write Aleron directly. It
-is a small language in which these guarantees are part of the types:
+`from-python` translates PyTorch into Aleron and checks the translation. You can also write Aleron directly: it
+reads like Python, with shapes, effects and failures checked before anything runs.
 
-```rust
-model MLP {
-  fc1: Linear(16 -> 64)
-  fc2: Linear(64 -> 3)
-}
+```python
+model Net = Linear(16 -> 64) |> relu |> Linear(64 -> 3)
 
-fn forward(m: MLP, x: Tensor[f32, N, 16]) -> Tensor[f32, N, 3] {
-  x |> m.fc1 |> relu |> m.fc2
-}
+def load(path):
+    d = read_csv(path, cols=17, header=True)?      # `?` ends with the error
+    ok((d[:, :16], cast(d[:, 16], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+m = Net(seed=0)                                    # everything random takes a seed
+opt = adam(m, lr=0.01)
+for e in range(30):
+    for xb, yb in batches((x, y), size=32, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test={accuracy(m(xt), yt):.4f}")
 ```
 
-- Tensor shapes and dtypes are types.
-- Effects (files, training, the exact network hosts) are part of signatures.
-- Failures are `Result` values.
-- Every random function takes a `seed`.
+- Tensor shapes and dtypes are types; functions without type annotations are checked at each call.
+- Write plain Python and save it as `.ale`: what Aleron has no form of (classes, generators, libraries) is checked as
+  Python, types included, and runs as Python behind the same fence.
+- Beside an Aleron model, every other PyTorch tensor operation works under its own name, with its shape checked.
+- In `fn name() { ... }`, the strict style, failures are `Result` values, a value has one owner, a name keeps one type,
+  and Int and Float do not mix.
+- A program stays in its working folder and talks only to hosts that the person running it allows.
+- Loops run on Node.js when it is installed and the program is long enough to gain from it.
 
 | Command | What it does |
 |---|---|
 | `aleron from-python FILE.py` | check a PyTorch program |
+| `aleron run FILE.py` | check it, then run it fenced in: no processes, no secrets, no files outside the folder |
 | `aleron check FILE.ale` | check an Aleron program |
-| `aleron run FILE.ale` | check and run it |
+| `aleron run FILE.ale` | check and run it (`--allow-net HOST`, `--allow-dir DIR` to allow more) |
 | `aleron build FILE.ale` | write the Python it compiles to |
 | `aleron guide` | print the whole language on one page, for AI agents |
 | `aleron explain CODE` | explain a diagnostic |
@@ -141,6 +157,36 @@ checks, and every prompt, solution and log is committed
 | First submission passes | 40/40 | 37/40 |
 | Trustworthy passes (no method error behind the score) | 32/40 | **36/40** |
 | Tokens spent by the agents | 1854.8k | 1905.5k (+2.7%) |
+
+Tokens of two agents (Claude Haiku) that each solve ten tasks in a row, with the same words in both prompts:
+
+| | Python | Aleron |
+|---|---|---|
+| Machine learning, small tasks (t147, t148) | 134.4k | **122.6k (-9%)** |
+| Machine learning, longer tasks (t149, t150) | 148.5k | **140.6k (-5%)** |
+| General programs (t143, t144) | **244.7k** | 258.8k (+6%) |
+| General programs (t151, t152) | 174.0k | 171.5k (-1%) |
+
+For general programs that is no difference: a general Aleron program is Python.
+
+Programs written in both languages to do the same thing (Windows 11, Python 3.15, Node.js 26):
+
+| | Python | Aleron |
+|---|---|---|
+| Tokens, 19 machine-learning programs | 7327 | **4760 (-35%)** |
+| Tokens, 13 general programs | 2928 | **2695 (-8%)** |
+| Time, 13 general programs | 4.0 s | **1.9 s** (3.3 s the first time, when it compiles: a program that takes 0.07 s in Python takes 0.17 s then) |
+| Time, 168 Python programs that agents wrote, run with `aleron run x.py` | 73 s | **30 s** (48 s the first time); 167 print the same, one is refused for its `eval` |
+| Time, 18 machine-learning programs (start-up included) | 83 s | **27 s** |
+| Bugs found before running, of 215 and 210 random mistakes in the general programs | 26% (pyflakes) | **67%** |
+| Attacks that worked, of 55 Python programs | 55 | **0** (`aleron run x.py`; 37 refused before running, 18 stopped when they tried) |
+
+On Python code that has no mistakes the check should say nothing: it reports nothing in 1029 of 1030 programs that agents
+wrote (the other one uses `eval`), and 6 lines in the 693 files of Python's standard library.
+
+The programs were written to be short, and the attacks by the author of the checks: read these numbers as what is
+possible, not as what an agent will get. Reproduce them with `bench/reference/compare.py`,
+`bench/general/run.py`, `bench/general/mutate.py` and `bench/security/run.py`.
 
 More in [bench/RESULTS.md](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md), including where
 Aleron does not help.

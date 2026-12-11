@@ -1,0 +1,54 @@
+model Block:
+    ln1: LayerNorm(32)
+    q, k, v, o: Linear(32 -> 32)
+    ln2: LayerNorm(32)
+    mlp1: Linear(32 -> 64)
+    mlp2: Linear(64 -> 32)
+    def forward(self, h):
+        hn = self.ln1(h)
+        q = self.q(hn)
+        k = self.k(hn)
+        v = self.v(hn)
+        heads = []
+        for i in range(2):
+            qi = q[:, :, 16 * i:16 * i + 16]
+            ki = k[:, :, 16 * i:16 * i + 16]
+            vi = v[:, :, 16 * i:16 * i + 16]
+            a = softmax(qi @ transpose(ki, 1, 2) / sqrt(16.0), dim=-1)
+            heads.append(a @ vi)
+        h = h + self.o(concat(heads, dim=2))
+        return h + self.mlp2(gelu(self.mlp1(self.ln2(h))))
+
+model Vit:
+    embed: Linear(16 -> 32)
+    b1: Block
+    b2: Block
+    ln: LayerNorm(32)
+    head: Linear(128 -> 4)
+    def forward(self, t):
+        n = t.shape[0]
+        h = self.ln(self.b2(self.b1(self.embed(t))))
+        return self.head(reshape(h, [n, 128]))
+
+def tokens(x):
+    n = x.shape[0]
+    img = reshape(x, [n, 8, 8])
+    a = reshape(img[:, :4, :4], [n, 1, 16])
+    b = reshape(img[:, :4, 4:], [n, 1, 16])
+    c = reshape(img[:, 4:, :4], [n, 1, 16])
+    d = reshape(img[:, 4:, 4:], [n, 1, 16])
+    return concat([a, b, c, d], dim=1)
+
+def load(path):
+    d = read_csv(path, cols=65, header=True)
+    return tokens(d[:, :64]), cast(d[:, 64], i64)
+
+tr, y = load("train.csv")
+te, yt = load("test.csv")
+print(f"patch_check={item(sum(tr[:, 1, :])):.4f}")
+m = Vit(seed=0)
+opt = adam(m, lr=0.003)
+for e in range(20):
+    for xb, yb in batches((tr, y), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(te), yt):.4f}")

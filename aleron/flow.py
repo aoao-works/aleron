@@ -30,12 +30,12 @@ It also finds evaluation-only calls: user-function and layer calls whose result 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from .record import dataclass, replace
 
 from . import ast as A
 from .ast import expr_key, src_of
 from .diagnostics import Diag, show_line
-from .types import ListT, TensorT
+from .types import ListT, StructT, TensorT
 
 TEST_NAME = re.compile(r"(?i)(^|[^a-z])(test|holdout)([^a-z]|$)")
 PROB_FNS = ("softmax", "sigmoid", "log_softmax")
@@ -105,6 +105,8 @@ class Flow:
         self.loops = 0
         self.stack: list[str] = []
         self.memo: dict = {}
+        self.memo_ends: dict = {}         # the same -> the parameters a fn changes, at its end
+        self.ends: dict = {}              # fn -> the same, for the call just analyzed
         self.ret: list = []
         self.calls: dict = {}    # id -> user/layer Call node analyzed
         self.trained: set = set()
@@ -139,6 +141,7 @@ class Flow:
             return out
         key = (name, tuple(args), self.mute > 0, self.loops > 0)
         if key in self.memo:
+            self.ends[name] = self.memo_ends[key]
             return self.memo[key]
         sig = self.chk.fns[name]
         if sig.node.body is None:       # extern (Python): the result depends on every argument
@@ -153,6 +156,7 @@ class Flow:
                 if not t.dims or t.dims[0].is_const() and not index:     # fixed sizes: not rows (a column mean)
                     return replace(out, order=None, src=frozenset())
                 return replace(out, order=(), src=frozenset({(("extern", name, strs, i),)}))
+            self.ends.pop(name, None)
             return tuple(part(t, i) for i, t in enumerate(items.items)) if hasattr(items, "items") else part(items, 0)
         env = {pname: a for (pname, _), a in zip(sig.params, args)}
         self.stack.append(name)
@@ -164,6 +168,15 @@ class Flow:
         for r in rets[1:]:
             out = join(out, r)
         self.memo[key] = out
+        self.ends[name] = self.memo_ends[key] = {p: env[p] for p in getattr(sig.node, "inout", ()) if p in env}
+        return out
+
+    def change(self, e: A.Call, out, env: dict):
+        """The variables that a call changes (`add(rows, line)`) now also depend on what the fn put in them."""
+        ends = self.ends.get(e.target, {})
+        for p, v in getattr(e, "changes", ()):
+            if p in ends and v in env:
+                env[v] = join(env[v], ends[p])
         return out
 
     # ---- statements
@@ -173,29 +186,72 @@ class Flow:
             val = PLAIN
             if isinstance(s, (A.Let, A.Assign)):
                 env[s.name] = self.expr(s.value, env)
+            elif isinstance(s, A.AssignAt):
+                self.assign_at(s, env)
+            elif isinstance(s, A.Declare):
+                env[s.name] = PLAIN
             elif isinstance(s, A.LetTuple):
                 v = self.expr(s.value, env)
                 for i, n in enumerate(s.names):
                     env[n] = v[i] if isinstance(v, tuple) and len(v) == len(s.names) else taint(v)
             elif isinstance(s, A.For) and s.end is None and not isinstance(s.start, A.ListLit):
-                self.loop(s, env, {s.var: self.expr(s.start, env)})      # for acc in history: an item
+                self.loop(s, env, self.item_vars(s, self.expr(s.start, env)))      # for acc in history: an item
             elif isinstance(s, A.For) and s.end is None:
                 v = PLAIN
                 for item in s.start.items:
                     v = join(v, self.expr(item, env))
-                self.loop(s, env, {s.var: v})
+                self.loop(s, env, self.item_vars(s, v))
             elif isinstance(s, A.For):
                 self.expr(s.start, env)
                 self.expr(s.end, env)
+                if s.step is not None:
+                    self.expr(s.step, env)
                 self.loop(s, env, {s.var: PLAIN})
             elif isinstance(s, A.ForBatch):
                 self.loop(s, env, self.batch_vars(s, env))
+            elif isinstance(s, A.While):
+                self.expr(s.cond, env)
+                self.loop(s, env, {})
+            elif isinstance(s, A.Attempt):
+                self.block(s.body, env)
+                if s.handlers:
+                    self.branches(env, [lambda e: PLAIN] + [lambda e, h=h: self.handler(h, e) for h in s.handlers])
+                for b in (s.els, s.final):
+                    if b is not None:
+                        self.block(b, env)
             elif isinstance(s, A.Return):
                 if s.value is not None:
                     self.ret[-1].append(self.expr(s.value, env))
             elif isinstance(s, A.ExprStmt):
                 val = self.expr(s.expr, env)
         return val
+
+    def handler(self, h: A.Handler, env: dict) -> V:
+        if h.bind:
+            env[h.bind] = PLAIN
+        return self.block(h.body, env)
+
+    def item_vars(self, s, v) -> dict:
+        """The loop variables of `for x in xs` / `for (a, b) in pairs`, given what the list holds."""
+        if not s.names:
+            return {s.var: v}
+        if isinstance(v, tuple) and len(v) == len(s.names):
+            return dict(zip(s.names, v))
+        return {n: taint(v) for n in s.names}
+
+    def assign_at(self, s: A.AssignAt, env: dict) -> None:
+        """xs[i] = e: the list now also holds e. p.x = e: that field is now e."""
+        for kind, at in s.path:
+            if kind == "at":
+                self.expr(at, env)
+        v, old = self.expr(s.value, env), env.get(s.name, PLAIN)
+        st = getattr(s.target.obj, "ty", None)
+        if len(s.path) == 1 and s.path[0][0] == "field" and isinstance(st, StructT) and isinstance(old, tuple):
+            names = list(self.chk.struct_fields.get(st.name, {}))
+            if s.path[0][1] in names and len(old) == len(names):
+                env[s.name] = tuple(v if n == s.path[0][1] else o for n, o in zip(names, old))
+                return
+        env[s.name] = join(old, taint(v) if isinstance(v, tuple) and not isinstance(old, tuple) and old != PLAIN else v)
 
     def batch_vars(self, s: A.ForBatch, env: dict) -> dict:
         """`batches` is randperm + take (one permutation for every tensor) + a row slice per batch."""
@@ -289,13 +345,30 @@ class Flow:
                     out = join(out, self.expr(i, env))
                 return out
             return taint(*(self.expr(i, env) for i in e.items))
+        if isinstance(e, A.ListComp):
+            inner = dict(env)
+            v = self.expr(e.start, env)
+            if e.end is not None:
+                self.expr(e.end, env)
+                v = PLAIN
+            inner.update(self.item_vars(e, v))
+            if e.cond is not None:
+                v = self.expr(e.cond, inner)
+            return self.expr(e.elt, inner)
         if isinstance(e, A.TupleLit):
             return tuple(self.expr(i, env) for i in e.items)
         if isinstance(e, A.Field):
-            return self.expr(e.obj, env)
+            v = self.expr(e.obj, env)
+            st = getattr(e.obj, "ty", None)
+            if isinstance(st, StructT) and isinstance(v, tuple):
+                # a struct is tracked field by field: reading s.train does not carry what s.test holds
+                names = list(self.chk.struct_fields.get(st.name, {}))
+                if e.name in names and len(v) == len(names):
+                    return v[names.index(e.name)]
+            return v
         if isinstance(e, A.Unary):
             v = self.expr(e.operand, env)
-            return replace(v, prob=None, perm=None)
+            return replace(taint(v) if isinstance(v, tuple) else v, prob=None, perm=None)
         if isinstance(e, A.Binary):
             return self.binary(e, env)
         if isinstance(e, (A.Index, A.Slice)) and isinstance(getattr(e.obj, "ty", None), ListT):
@@ -306,6 +379,10 @@ class Flow:
             return self.take(self.expr(e.obj, env), self.expr(e.parts[0][1], env))
         if isinstance(e, A.Index):
             v = self.expr(e.obj, env)
+            if isinstance(v, tuple):               # t[0] of a tuple
+                i = e.parts[0][1]
+                k = i.value if isinstance(i, A.Num) else None
+                return v[k] if k is not None and k < len(v) else taint(v)
             for part in e.parts:
                 for b in part[1:]:
                     self.expr(b, env)
@@ -326,7 +403,9 @@ class Flow:
             return v
         if isinstance(e, A.If):
             c = self.expr(e.cond, env)
-            if c.test and self.loops and decides(e):
+            if isinstance(c, tuple):
+                c = taint(c)
+            if c.test and (c.models or c.mon) and self.loops and decides(e):      # (not: reading the test file)
                 self.error("E0603", "a decision inside a loop depends on test data "
                            f"({where(c.test)}): this selects the model on the test set, so the reported "
                            "test score is optimistic", e.cond,
@@ -347,6 +426,8 @@ class Flow:
                 def run(env2):
                     if arm.bind is not None:
                         env2[arm.bind] = s if arm.kind == "ok" else taint(s)
+                    for b in arm.binds or []:
+                        env2[b] = taint(s)
                     return self.body(arm.body)(env2)
                 return run
             return self.branches(env, [arm_body(a) for a in e.arms])
@@ -356,6 +437,8 @@ class Flow:
 
     def binary(self, e: A.Binary, env: dict) -> V:
         l, r = self.expr(e.left, env), self.expr(e.right, env)
+        if isinstance(l, tuple) or isinstance(r, tuple):      # `p == q` of two structs: a Bool from both
+            return taint(l, r)
         for stat_side, data_side, data_e in ((l, r, e.right), (r, l, e.left)):
             if stat_side.stat and rank(data_e) >= 2 and not data_side.stat:
                 self.error("E0602", f"`{e.op}` transforms data with a statistic of the test set "
@@ -380,7 +463,7 @@ class Flow:
         k = getattr(e, "kind", None)
         if k == "user":
             self.calls[id(e)] = e
-            return site_of(self.call_fn(e.target, [self.expr(a, env) for a in e.ordered]), e)
+            return site_of(self.change(e, self.call_fn(e.target, [self.expr(a, env) for a in e.ordered]), env), e)
         if k == "layer":
             self.calls[id(e)] = e
             x = self.expr(e.args[0], env)
@@ -389,6 +472,9 @@ class Flow:
         if k == "model":
             self.model_at[id(e)] = (e.line, src_of(e))
             return V(models=frozenset({("new", id(e))}))
+        if k == "struct":
+            given = {n: self.expr(v, env) for n, v in e.kwargs}
+            return tuple(given.get(n, PLAIN) for n in self.chk.struct_fields.get(e.target, {}))
         if k != "builtin":
             vs = [self.expr(a, env) for a in e.args] + [self.expr(v, env) for _, v in e.kwargs]
             return taint(*vs)
@@ -397,12 +483,29 @@ class Flow:
             for a in e.args:
                 self.expr(a, env)
             return PLAIN
-        a = {n: self.expr(x, env) for n, x in e.bound.items()}
+        a = {n: self.expr(x, env) for n, x in e.bound.items() if n != "key"}
         x = a.get("x")
+        if name in ("sorted", "max", "min") and "key" in e.bound:
+            lam = e.bound["key"]
+            xs = a["xs"] if name == "sorted" else x
+            inner = dict(env)
+            inner[lam.var] = xs
+            self.expr(lam.body, inner)
+            return xs if name == "sorted" else taint(xs)
         if name == "push":
             return join(a["xs"], a["x"])
+        if name in ("sorted", "reversed"):
+            return a["xs"]
+        if name == "enumerate":
+            return (PLAIN, a["xs"])
+        if name == "zip":
+            return (a["a"], a["b"])
+        if name == "items":
+            return (taint(a["d"]), a["d"])
         if name == "len":
             return taint(a["xs"])
+        if name in ("max", "min") and "a" in a:
+            return taint(*a.values())
         if name in ("sum", "mean", "max", "min") and isinstance(getattr(e.bound["x"], "ty", None), ListT):
             return taint(x)            # max(history): a number from the list's metrics
         if name in PROB_FNS:
@@ -557,7 +660,7 @@ def describe(order: tuple) -> str:
 def decides(e: A.If) -> bool:
     """Does this `if` change state or control flow (assign a var, break, return), not just print?"""
     def walk(n) -> bool:
-        if isinstance(n, (A.Assign, A.Break, A.Return)):
+        if isinstance(n, (A.Assign, A.AssignAt, A.Break, A.Return)):
             return True
         if isinstance(n, A.Block):
             return any(walk(s) for s in n.stmts)
@@ -565,7 +668,7 @@ def decides(e: A.If) -> bool:
             return walk(n.then) or walk(n.els)
         if isinstance(n, A.ExprStmt):
             return walk(n.expr)
-        if isinstance(n, (A.For, A.ForBatch)):
+        if isinstance(n, (A.For, A.ForBatch, A.While)):
             return walk(n.body)
         return False
     return walk(e.then) or walk(e.els)

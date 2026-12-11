@@ -1,0 +1,45 @@
+text = read_file("jobs.txt")?
+jobs = []
+for line in text.splitlines():
+    if line.strip() != "":
+        parts = line.split()
+        arrival = int(parts[0])?
+        dur = int(parts[1])?
+        jobs.append((arrival, parts[2], dur))
+jobs = sorted(jobs)
+
+free = [0, 0, 0]
+busy = [0, 0, 0]
+done = [0, 0, 0]
+total_wait = 0
+count = 0
+longest = -1
+longest_name = ""
+
+for job in jobs:
+    arrival, name, dur = job
+    w = 0
+    for i in range(1, 3):
+        if free[i] < free[w]:
+            w = i
+    start = max(arrival, free[w])
+    wait = start - arrival
+    if wait > 10:
+        print(f"{name} dropped after {wait}")
+    else:
+        end = start + dur
+        free[w] = end
+        busy[w] += dur
+        done[w] += 1
+        total_wait += wait
+        count += 1
+        if wait > longest:
+            longest = wait
+            longest_name = name
+        print(f"{name} worker {w + 1} {start}-{end}")
+
+for w in range(3):
+    print(f"worker {w + 1}: {done[w]} jobs, busy {busy[w]}")
+avg = total_wait / count
+print(f"average wait {avg:.2f}")
+print(f"longest wait {longest} ({longest_name})")

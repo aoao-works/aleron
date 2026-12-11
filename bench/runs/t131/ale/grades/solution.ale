@@ -1,0 +1,84 @@
+def pad_left(s, w):
+    return " " * (w - len(s)) + s
+
+
+def pad_right(s, w):
+    return s + " " * (w - len(s))
+
+
+def main():
+    text = open("grades.csv").read()
+    lines = text.split("\n")
+    while len(lines) > 0 and lines[len(lines) - 1] == "":
+        lines.pop()
+
+    seen = {}
+    scores = {}
+    all_scores = []
+    for i in range(1, len(lines)):
+        parts = lines[i].split(",")
+        if len(parts) != 2:
+            continue
+        name = parts[0].strip()
+        val = parts[1].strip()
+        seen[name] = True
+        if val == "absent":
+            continue
+        x = float(val)
+        all_scores.append(x)
+        if name in scores:
+            scores[name].append(x)
+        else:
+            scores[name] = [x]
+
+    rows = []
+    for name in scores.keys():
+        vals = scores[name]
+        total = 0.0
+        for x in vals:
+            total += x
+        avg = total / len(vals)
+        rows.append((avg, name, max(vals), len(vals)))
+    rows = sorted(rows, key=lambda r: (-r[0], r[1]))
+
+    table = [["rank", "name", "avg", "best", "n"]]
+    rank = 0
+    prev = None
+    for i in range(len(rows)):
+        r = rows[i]
+        if prev is None or r[0] != prev:
+            rank = i + 1
+            prev = r[0]
+        table.append([str(rank), r[1], "%.2f" % r[0], "%.1f" % r[2], str(r[3])])
+
+    widths = [0, 0, 0, 0, 0]
+    for row in table:
+        for j in range(5):
+            if len(row[j]) > widths[j]:
+                widths[j] = len(row[j])
+
+    for row in table:
+        cells = []
+        for j in range(5):
+            if j == 1:
+                cells.append(pad_right(row[j], widths[j]))
+            else:
+                cells.append(pad_left(row[j], widths[j]))
+        print("  ".join(cells))
+
+    vals = sorted(all_scores)
+    m = len(vals)
+    if m % 2 == 1:
+        median = vals[m // 2]
+    else:
+        median = (vals[m // 2 - 1] + vals[m // 2]) / 2
+    print("median=%.2f" % median)
+
+    absent = []
+    for name in sorted(seen.keys()):
+        if name not in scores:
+            absent.append(name)
+    print("absent only: " + ", ".join(absent))
+
+
+main()

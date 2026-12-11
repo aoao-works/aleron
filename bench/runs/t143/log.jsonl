@@ -1,0 +1,20 @@
+{"ts": 1796928151.755509, "trial": "t143", "lang": "ale", "task": "invoice", "n": 1, "chars": 1932, "lines": 77, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928187.0177426, "trial": "t143", "lang": "ale", "task": "weblog", "n": 1, "chars": 4037, "lines": 133, "codes": [], "seconds": 0.21, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928200.0201454, "trial": "t143", "lang": "ale", "task": "cache", "n": 1, "chars": 2321, "lines": 79, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928250.5515394, "trial": "t143", "lang": "ale", "task": "markdown", "n": 1, "chars": 3388, "lines": 131, "codes": [], "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928273.2274604, "trial": "t143", "lang": "ale", "task": "sudoku", "n": 1, "chars": 3254, "lines": 127, "codes": [], "seconds": 0.81, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928300.548247, "trial": "t143", "lang": "ale", "task": "routes", "n": 1, "chars": 2610, "lines": 105, "codes": [], "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928367.343753, "trial": "t143", "lang": "py", "task": "invoice", "n": 1, "chars": 1994, "lines": 70, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928367.968672, "trial": "t143", "lang": "py", "task": "weblog", "n": 1, "chars": 2973, "lines": 91, "seconds": 0.16, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928368.5801134, "trial": "t143", "lang": "py", "task": "cache", "n": 1, "chars": 2783, "lines": 96, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928369.1213348, "trial": "t143", "lang": "py", "task": "markdown", "n": 1, "chars": 2900, "lines": 106, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928369.7202053, "trial": "t143", "lang": "py", "task": "sudoku", "n": 1, "chars": 3717, "lines": 136, "seconds": 4.48, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928375.8900163, "trial": "t143", "lang": "py", "task": "routes", "n": 1, "chars": 2855, "lines": 107, "seconds": 0.25, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928376.5610101, "trial": "t143", "lang": "py", "task": "interp", "n": 1, "chars": 8372, "lines": 305, "seconds": 1.23, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928379.0199254, "trial": "t143", "lang": "py", "task": "schema", "n": 1, "chars": 2634, "lines": 80, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928379.5281947, "trial": "t143", "lang": "py", "task": "diffcsv", "n": 1, "chars": 2309, "lines": 79, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928380.0109184, "trial": "t143", "lang": "py", "task": "agenda", "n": 1, "chars": 3492, "lines": 107, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928385.8155546, "trial": "t143", "lang": "ale", "task": "interp", "n": 1, "chars": 9872, "lines": 376, "codes": [], "seconds": 0.41, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928417.9911277, "trial": "t143", "lang": "ale", "task": "schema", "n": 1, "chars": 3070, "lines": 81, "codes": [], "seconds": 0.1, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928443.741624, "trial": "t143", "lang": "ale", "task": "diffcsv", "n": 1, "chars": 3355, "lines": 137, "codes": [], "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796928482.733714, "trial": "t143", "lang": "ale", "task": "agenda", "n": 1, "chars": 4699, "lines": 165, "codes": [], "seconds": 0.17, "grade": "the output is exactly right", "outcome": "pass"}

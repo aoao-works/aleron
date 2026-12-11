@@ -1,0 +1,110 @@
+def split_csv(line):
+    fields = []
+    cur = ""
+    inq = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if inq:
+            if ch == '"':
+                if i + 1 < n and line[i + 1] == '"':
+                    cur += '"'
+                    i += 2
+                    continue
+                inq = False
+            else:
+                cur += ch
+        else:
+            if ch == '"':
+                inq = True
+            elif ch == ",":
+                fields.append(cur)
+                cur = ""
+            else:
+                cur += ch
+        i += 1
+    fields.append(cur)
+    return [f.strip() for f in fields]
+
+
+def read_table(path):
+    with open(path) as f:
+        lines = [ln for ln in f.read().splitlines() if ln.strip() != ""]
+    header = split_csv(lines[0])
+    rows = {}
+    for ln in lines[1:]:
+        values = split_csv(ln)
+        row = {}
+        for j, col in enumerate(header):
+            row[col] = values[j] if j < len(values) else ""
+        rows[int(row["id"])] = row
+    return header, rows
+
+
+def as_number(text):
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def same(a, b):
+    if a == b:
+        return True
+    x = as_number(a)
+    y = as_number(b)
+    return x is not None and y is not None and x == y
+
+
+def show(text):
+    return text if text != "" else "(empty)"
+
+
+old_cols, old_rows = read_table("old.csv")
+new_cols, new_rows = read_table("new.csv")
+
+added = [c for c in new_cols if c not in old_cols]
+removed = [c for c in old_cols if c not in new_cols]
+common = [c for c in old_cols if c in new_cols and c != "id"]
+
+print("columns added: " + (", ".join(added) if added else "none"))
+print("columns removed: " + (", ".join(removed) if removed else "none"))
+
+old_ids = sorted(old_rows.keys())
+new_ids = sorted(new_rows.keys())
+for i in old_ids:
+    if i not in new_rows:
+        print("- " + str(i))
+for i in new_ids:
+    if i not in old_rows:
+        print("+ " + str(i))
+
+both = [i for i in old_ids if i in new_rows]
+same_count = 0
+changed = {c: 0 for c in common}
+numeric_changes = {c: [] for c in common}
+for i in both:
+    a = old_rows[i]
+    b = new_rows[i]
+    parts = []
+    for c in common:
+        if not same(a[c], b[c]):
+            parts.append(c + " " + show(a[c]) + " -> " + show(b[c]))
+            changed[c] += 1
+            x = as_number(a[c])
+            y = as_number(b[c])
+            if x is not None and y is not None:
+                numeric_changes[c].append(y - x)
+    if len(parts) == 0:
+        same_count += 1
+    else:
+        print("* " + str(i) + ": " + "; ".join(parts))
+
+print("same " + str(same_count))
+for c in common:
+    line = c + " changed " + str(changed[c])
+    if len(numeric_changes[c]) > 0:
+        mean = sum(numeric_changes[c]) / len(numeric_changes[c])
+        line += " mean " + ("%+.2f" % mean)
+    print(line)

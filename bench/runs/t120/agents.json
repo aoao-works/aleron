@@ -1,0 +1,17 @@
+{
+ "model": "haiku",
+ "prompt": "as t117/t118, ten tasks in one session",
+ "note": "trial programs for ae, reviews and semi were written by hand before the run, and Aleron fixed where it refused them",
+ "sessions": {
+  "py/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 62519,
+   "first_submissions_passed": 10
+  },
+  "ale/ml": {
+   "tasks": "mlp regression cnn textcls ae seqcls reviews semi tabular digits",
+   "tokens": 65852,
+   "first_submissions_passed": 10
+  }
+ }
+}

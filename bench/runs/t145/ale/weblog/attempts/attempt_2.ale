@@ -1,0 +1,156 @@
+MONTHS = {'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6,
+          'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12}
+
+
+def days_from(y, m, d):
+    a = (14 - m) // 12
+    yy = y + 4800 - a
+    mm = m + 12 * a - 3
+    return d + (153 * mm + 2) // 5 + 365 * yy + yy // 4 - yy // 100 + yy // 400 - 32045
+
+
+def seconds(y, mo, d, hh, mi, ss):
+    return days_from(y, mo, d) * 86400 + hh * 3600 + mi * 60 + ss
+
+
+def parse_line(raw):
+    # returns (address, path, status, bytes, seconds, hour key), or None when malformed
+    sep = raw.find(' - - [')
+    if sep <= 0:
+        return None
+    address = raw[:sep]
+    if ' ' in address:
+        return None
+    rest = raw[sep + 6:]
+    close = rest.find('] "')
+    if close < 0:
+        return None
+    stamp = rest[:close]
+    if not stamp.endswith(' +0000'):
+        return None
+    stamp = stamp[:-6]
+    dparts = stamp.split('/')
+    if len(dparts) != 3:
+        return None
+    tparts = dparts[2].split(':')
+    if len(tparts) != 4:
+        return None
+    day_text = dparts[0]
+    mon_text = dparts[1]
+    if len(day_text) != 2 or not day_text.isdigit() or mon_text not in MONTHS:
+        return None
+    if len(tparts[0]) != 4 or not tparts[0].isdigit():
+        return None
+    for piece in tparts[1:]:
+        if len(piece) != 2 or not piece.isdigit():
+            return None
+    req_part = rest[close + 3:]
+    q = req_part.rfind('"')
+    if q < 0:
+        return None
+    inside = req_part[:q].split(' ')
+    if len(inside) != 3 or inside[2] != 'HTTP/1.1':
+        return None
+    method = inside[0]
+    if method == '' or not method.isalpha() or method != method.upper():
+        return None
+    path = inside[1]
+    tail = req_part[q + 1:].split(' ')
+    if len(tail) != 3 or tail[0] != '':
+        return None
+    status_text = tail[1]
+    bytes_text = tail[2]
+    if len(status_text) != 3 or not status_text.isdigit():
+        return None
+    if bytes_text != '-' and (bytes_text == '' or not bytes_text.isdigit()):
+        return None
+    mo = MONTHS[mon_text]
+    day = int(day_text)
+    year = int(tparts[0])
+    hh = int(tparts[1])
+    mi = int(tparts[2])
+    ss = int(tparts[3])
+    nbytes = 0 if bytes_text == '-' else int(bytes_text)
+    ts = seconds(year, mo, day, hh, mi, ss)
+    hour_key = tparts[0] + '-' + str(mo).zfill(2) + '-' + day_text + ' ' + tparts[1]
+    return (address, path.split('?')[0], int(status_text), nbytes, ts, hour_key)
+
+
+requests = []
+malformed = 0
+for raw in open('access.log').read().splitlines():
+    parsed = parse_line(raw)
+    if parsed is None:
+        malformed += 1
+        continue
+    requests.append(parsed)
+
+status_counts = [0, 0, 0, 0]
+sent = 0
+path_count = {}
+path_bytes = {}
+errors = {}
+hours = {}
+times = {}
+for address, path, status, nbytes, ts, hour_key in requests:
+    cls = status // 100
+    if cls == 2:
+        status_counts[0] += 1
+    elif cls == 3:
+        status_counts[1] += 1
+    elif cls == 4:
+        status_counts[2] += 1
+    elif cls == 5:
+        status_counts[3] += 1
+    if address not in errors:
+        errors[address] = 0
+    if status >= 400:
+        errors[address] += 1
+    sent += nbytes
+    path_count[path] = path_count.get(path, 0) + 1
+    path_bytes[path] = path_bytes.get(path, 0) + nbytes
+    hours[hour_key] = hours.get(hour_key, 0) + 1
+    if address not in times:
+        times[address] = []
+    times[address].append(ts)
+
+print('requests ' + str(len(requests)) + ' malformed ' + str(malformed))
+print('status 2xx ' + str(status_counts[0]) + ' 3xx ' + str(status_counts[1])
+      + ' 4xx ' + str(status_counts[2]) + ' 5xx ' + str(status_counts[3]))
+print('sent ' + str(sent) + ' bytes')
+
+ranked = sorted(path_count, key=lambda p: (-path_count[p], p))
+for p in ranked[:5]:
+    mean = path_bytes[p] / path_count[p]
+    print(p + ' ' + str(path_count[p]) + ' ' + format(mean, '.1f'))
+
+best_addr = None
+best_errors = -1
+for a in errors:
+    if errors[a] > best_errors:
+        best_errors = errors[a]
+        best_addr = a
+print('most errors ' + best_addr + ' ' + str(best_errors))
+
+best_hour = None
+best_hour_count = -1
+for h in sorted(hours):
+    if hours[h] > best_hour_count:
+        best_hour_count = hours[h]
+        best_hour = h
+print('busiest hour ' + best_hour + ':00 ' + str(best_hour_count))
+
+all_sessions = []
+for a in times:
+    tl = sorted(times[a])
+    start = tl[0]
+    last = tl[0]
+    for t in tl[1:]:
+        if t - last > 1800:
+            all_sessions.append((last - start, start, a))
+            start = t
+        last = t
+    all_sessions.append((last - start, start, a))
+
+best = max(all_sessions, key=lambda s: (s[0], -s[1]))
+print('sessions ' + str(len(all_sessions)) + ' longest ' + str(best[0]) + ' s by ' + best[2])

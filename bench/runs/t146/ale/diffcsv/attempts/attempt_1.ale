@@ -1,0 +1,105 @@
+NUM = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)")
+
+
+def is_number(t):
+    return NUM.fullmatch(t) is not None
+
+
+def same(a, b):
+    if a == b:
+        return True
+    if is_number(a) and is_number(b):
+        return float(a) == float(b)
+    return False
+
+
+def show(t):
+    return t if t != "" else "(empty)"
+
+
+def split_csv(line):
+    fields = []
+    cur = []
+    quoted = False
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quoted:
+            if ch == '"':
+                if i + 1 < len(line) and line[i + 1] == '"':
+                    cur.append('"')
+                    i += 1
+                else:
+                    quoted = False
+            else:
+                cur.append(ch)
+        elif ch == '"':
+            quoted = True
+        elif ch == ",":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    fields.append("".join(cur))
+    return fields
+
+
+def read_table(path):
+    with open(path) as f:
+        lines = [line for line in f.read().splitlines() if line.strip() != ""]
+    header = [h.strip() for h in split_csv(lines[0])]
+    rows = {}
+    for line in lines[1:]:
+        values = [v.strip() for v in split_csv(line)]
+        row = dict(zip(header, values))
+        rows[int(row["id"])] = row
+    return header, rows
+
+
+old_header, old = read_table("old.csv")
+new_header, new = read_table("new.csv")
+
+added = [c for c in new_header if c not in old_header]
+removed = [c for c in old_header if c not in new_header]
+print("columns added: " + (", ".join(added) if added else "none"))
+print("columns removed: " + (", ".join(removed) if removed else "none"))
+
+old_ids = set(old)
+new_ids = set(new)
+for i in sorted(old_ids - new_ids):
+    print(f"- {i}")
+for i in sorted(new_ids - old_ids):
+    print(f"+ {i}")
+
+both = sorted(old_ids & new_ids)
+others = [c for c in old_header if c in new_header and c != "id"]
+
+stars = []
+same_count = 0
+changed = {c: 0 for c in others}
+numeric = {c: [] for c in others}
+for i in both:
+    o = old[i]
+    nw = new[i]
+    diffs = []
+    for c in others:
+        if not same(o[c], nw[c]):
+            diffs.append(f"{c} {show(o[c])} -> {show(nw[c])}")
+            changed[c] += 1
+            if is_number(o[c]) and is_number(nw[c]):
+                numeric[c].append(float(nw[c]) - float(o[c]))
+    if diffs:
+        stars.append(f"* {i}: " + "; ".join(diffs))
+    else:
+        same_count += 1
+
+for s in stars:
+    print(s)
+print(f"same {same_count}")
+for c in others:
+    line = f"{c} changed {changed[c]}"
+    if numeric[c]:
+        mean = sum(numeric[c]) / len(numeric[c])
+        line += f" mean {mean:+.2f}"
+    print(line)

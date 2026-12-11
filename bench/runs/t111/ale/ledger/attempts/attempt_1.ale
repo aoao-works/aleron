@@ -1,0 +1,70 @@
+def amount_of(text):
+    match int(text):
+        ok(n):
+            if n > 0:
+                return ok(n)
+            return err(f"bad amount {text}")
+        err(e):
+            return err(f"bad amount {text}")
+
+def step(balances, line):
+    words = line.split()
+    new_balances = balances
+    if len(words) == 0:
+        return err("unknown command")
+    cmd = words[0]
+    if cmd == "deposit":
+        n = amount_of(words[2])?
+        new_balances[words[1]] = new_balances.get(words[1], 0) + n
+        return ok(new_balances)
+    if cmd == "withdraw":
+        n = amount_of(words[2])?
+        name = words[1]
+        if name not in new_balances:
+            return err(f"no account {name}")
+        if n > new_balances[name]:
+            return err(f"{name} has only {new_balances[name]}")
+        new_balances[name] -= n
+        return ok(new_balances)
+    if cmd == "transfer":
+        n = amount_of(words[3])?
+        src = words[1]
+        dst = words[2]
+        if src not in new_balances:
+            return err(f"no account {src}")
+        if n > new_balances[src]:
+            return err(f"{src} has only {new_balances[src]}")
+        new_balances[src] -= n
+        new_balances[dst] = new_balances.get(dst, 0) + n
+        return ok(new_balances)
+    if cmd == "close":
+        name = words[1]
+        if name not in new_balances:
+            return err(f"no account {name}")
+        if new_balances[name] != 0:
+            return err(f"{name} is not empty")
+        del new_balances[name]
+        return ok(new_balances)
+    return err(f"unknown command {cmd}")
+
+def run(text):
+    balances = {}
+    failed = 0
+    n = 0
+    for line in text.splitlines():
+        n += 1
+        match step(balances, line):
+            ok(b):
+                balances = b
+            err(e):
+                failed += 1
+                print(f"line {n}: {e}")
+    for name in sorted(balances.keys()):
+        print(f"{name} {balances[name]}")
+    print(f"total {sum(balances.values())} failed {failed}")
+
+match read_file("commands.txt"):
+    ok(text):
+        run(text)
+    err(e):
+        print(f"error: {e}")

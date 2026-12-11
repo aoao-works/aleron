@@ -1,0 +1,55 @@
+def tokenize(s):
+    toks, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c == " ":
+            i += 1
+        elif c.isdigit():
+            j = i
+            while j < len(s) and (s[j].isdigit() or s[j] == "."):
+                j += 1
+            toks.append(s[i:j])
+            i = j
+        elif c in "+-*/()":
+            toks.append(c)
+            i += 1
+        else:
+            return err("unexpected {c}")
+    ok(toks)
+
+def expr(toks, i):
+    left, i = term(toks, i)?
+    while i < len(toks) and toks[i] in "+-":
+        right, j = term(toks, i + 1)?
+        left = left + right if toks[i] == "+" else left - right
+        i = j
+    ok((left, i))
+
+def term(toks, i):
+    left, i = atom(toks, i)?
+    while i < len(toks) and toks[i] in "*/":
+        right, j = atom(toks, i + 1)?
+        if toks[i] == "/" and right == 0.0: return err("division by zero")
+        left = left * right if toks[i] == "*" else left / right
+        i = j
+    ok((left, i))
+
+def atom(toks, i):
+    if i >= len(toks): return err("unexpected end")
+    if toks[i] == "(":
+        v, i = expr(toks, i + 1)?
+        if i >= len(toks) or toks[i] != ")": return err("expected )")
+        return ok((v, i + 1))
+    if toks[i][0].isdigit(): return ok((float(toks[i])?, i + 1))
+    err("unexpected {toks[i]}")
+
+def evaluate(s):
+    toks = tokenize(s)?
+    v, i = expr(toks, 0)?
+    if i < len(toks): return err("unexpected {toks[i]}")
+    ok(v)
+
+for s in ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) * 5", "1 / 0", "1 + $", "(1 + 2", "7 7"]:
+    match evaluate(s):
+        ok(v): print("{s} = {v:g}")
+        err(e): print("{s} : error: {e}")

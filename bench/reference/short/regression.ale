@@ -1,0 +1,7 @@
+model Net = Linear(8 -> 1)
+x = randn([256, 8], seed=1)
+y = x @ randn([8, 1], seed=2) + randn([256, 1], seed=3) * 0.1
+m = Net(seed=0)
+opt = sgd(m, lr=0.05)
+for _ in range(300): step(opt, mse(m(x), y))
+print("mse={mse(m(x), y)}")

@@ -1,0 +1,68 @@
+COMMANDS = ["deposit", "withdraw", "transfer", "close"]
+
+
+def main():
+    try:
+        lines = open("commands.txt").read().splitlines()
+    except OSError:
+        print("error: cannot read commands.txt")
+        return
+
+    balances = {}
+    failed = 0
+    number = 0
+    for line in lines:
+        number += 1
+        words = line.split()
+        command = words[0] if words else ""
+        reason = None
+        if command not in COMMANDS:
+            reason = "unknown command " + command
+        elif command == "close":
+            name = words[1]
+            if name not in balances:
+                reason = "no account " + name
+            elif balances[name] != 0:
+                reason = name + " is not empty"
+            else:
+                del balances[name]
+        else:
+            amount_text = words[-1]
+            if not (amount_text.isdigit() and int(amount_text) > 0):
+                reason = "bad amount " + amount_text
+            elif command == "deposit":
+                name = words[1]
+                amount = int(amount_text)
+                balances[name] = balances.get(name, 0) + amount
+            elif command == "withdraw":
+                name = words[1]
+                amount = int(amount_text)
+                if name not in balances:
+                    reason = "no account " + name
+                elif amount > balances[name]:
+                    reason = name + " has only " + str(balances[name])
+                else:
+                    balances[name] = balances[name] - amount
+            else:
+                source = words[1]
+                target = words[2]
+                amount = int(amount_text)
+                if source not in balances:
+                    reason = "no account " + source
+                elif amount > balances[source]:
+                    reason = source + " has only " + str(balances[source])
+                else:
+                    balances[source] = balances[source] - amount
+                    balances[target] = balances.get(target, 0) + amount
+        if reason is not None:
+            failed += 1
+            print("line " + str(number) + ": " + reason)
+
+    total = 0
+    for name in sorted(balances.keys()):
+        print(name + " " + str(balances[name]))
+        total += balances[name]
+    print("total " + str(total) + " failed " + str(failed))
+
+
+main()

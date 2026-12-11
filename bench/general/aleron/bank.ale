@@ -1,0 +1,22 @@
+def deposit(bank, name, amount):
+    if amount <= 0: return err("amount must be positive")
+    bank2 = bank
+    bank2[name] = bank.get(name, 0) + amount
+    ok(bank2)
+
+def withdraw(bank, name, amount):
+    if name not in bank: return err("no account {name}")
+    if bank[name] < amount: return err("{name} has only {bank[name]}")
+    bank2 = bank
+    bank2[name] -= amount
+    ok(bank2)
+
+bank = deposit(deposit({}, "ann", 100)?, "bob", 50)?
+for a, b, amount in [("ann", "bob", 30), ("bob", "cy", 200), ("dan", "ann", 5), ("ann", "bob", 70)]:
+    match withdraw(bank, a, amount):
+        ok(new):
+            bank = deposit(new, b, amount)?
+            print("{a}->{b} {amount} ok")
+        err(e): print("{a}->{b} {amount} failed: {e}")
+for name, amount in sorted(bank.items()):
+    print("{name}={amount}")

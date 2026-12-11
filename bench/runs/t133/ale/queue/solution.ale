@@ -1,0 +1,59 @@
+def read_lines(name):
+    f = open(name)
+    text = f.read()
+    f.close()
+    lines = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if s != "":
+            lines.append(s)
+    return lines
+
+
+def main():
+    jobs = []
+    for line in read_lines("jobs.txt"):
+        parts = line.split()
+        jobs.append((int(parts[0]), parts[2], int(parts[1])))
+    jobs.sort()
+
+    free = [0, 0, 0]
+    busy = [0, 0, 0]
+    done = [0, 0, 0]
+    total_wait = 0
+    count = 0
+    longest = -1
+    longest_name = ""
+    for job in jobs:
+        arrival = job[0]
+        name = job[1]
+        dur = job[2]
+        w = 0
+        for i in [1, 2]:
+            if free[i] < free[w]:
+                w = i
+        start = arrival
+        if free[w] > start:
+            start = free[w]
+        wait = start - arrival
+        if wait > 10:
+            print(name + " dropped after " + str(wait))
+        else:
+            end = start + dur
+            free[w] = end
+            busy[w] = busy[w] + dur
+            done[w] = done[w] + 1
+            total_wait = total_wait + wait
+            count = count + 1
+            if wait > longest:
+                longest = wait
+                longest_name = name
+            print(name + " worker " + str(w + 1) + " " + str(start) + "-" + str(end))
+
+    for w in [0, 1, 2]:
+        print("worker " + str(w + 1) + ": " + str(done[w]) + " jobs, busy " + str(busy[w]))
+    print("average wait %.2f" % (total_wait / count))
+    print("longest wait " + str(longest) + " (" + longest_name + ")")
+
+
+main()

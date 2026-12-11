@@ -1,0 +1,93 @@
+INF = 10 ** 9
+
+
+def to_min(s):
+    parts = s.split(":")
+    return int(parts[0]) * 60 + int(parts[1])
+
+
+def hhmm(t):
+    h = t // 60
+    m = t % 60
+    hs = str(h)
+    ms = str(m)
+    if h < 10:
+        hs = "0" + hs
+    if m < 10:
+        ms = "0" + ms
+    return hs + ":" + ms
+
+
+trains = []
+dep_count = {}
+for line in open("trains.txt"):
+    p = line.split()
+    if len(p) == 0:
+        continue
+    trains.append((p[0], p[1], to_min(p[2]), to_min(p[3])))
+    dep_count[p[0]] = dep_count.get(p[0], 0) + 1
+
+
+def earliest(frm, to, start):
+    # prev maps station -> earliest arrival using exactly k trains
+    prev = {}
+    for tr in trains:
+        if tr[0] == frm and tr[2] >= start:
+            if tr[1] not in prev or tr[3] < prev[tr[1]]:
+                prev[tr[1]] = tr[3]
+    best = INF
+    best_k = 0
+    k = 1
+    while len(prev) > 0 and k <= len(trains) + 1:
+        if to in prev and prev[to] < best:
+            best = prev[to]
+            best_k = k
+        cur = {}
+        for tr in trains:
+            if tr[0] in prev and tr[2] >= prev[tr[0]] + 4:
+                if tr[1] not in cur or tr[3] < cur[tr[1]]:
+                    cur[tr[1]] = tr[3]
+        prev = cur
+        k = k + 1
+    if best == INF:
+        return None
+    return (best, best_k)
+
+
+total = 0
+ways = 0
+for line in open("trips.txt"):
+    p = line.split()
+    if len(p) == 0:
+        continue
+    frm = p[0]
+    to = p[1]
+    start = to_min(p[2])
+    if frm == to:
+        res = (start, 0)
+    else:
+        res = earliest(frm, to, start)
+    if res is None:
+        print(frm + " -> " + to + ": no way")
+    else:
+        arr = res[0]
+        n = res[1]
+        mins = arr - start
+        word = "train"
+        if n != 1:
+            word = "trains"
+        print(frm + " -> " + to + ": " + hhmm(arr) + " (" + str(n) + " " + word + ", " + str(mins) + " min)")
+        total = total + mins
+        ways = ways + 1
+
+if ways > 0:
+    tenths = int(total * 10 / ways + 0.5)
+    print("mean " + str(tenths // 10) + "." + str(tenths % 10))
+
+best_st = ""
+best_c = 0
+for st in sorted(dep_count.keys()):
+    if dep_count[st] > best_c:
+        best_st = st
+        best_c = dep_count[st]
+print("busiest " + best_st + " (" + str(best_c) + ")")

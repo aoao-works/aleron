@@ -1,0 +1,71 @@
+{
+ "type": "object",
+ "fields": {
+  "id": {
+   "type": "string",
+   "pattern": "[A-Z]{2}-\\d{3}"
+  },
+  "age": {
+   "type": "integer",
+   "min": 18,
+   "max": 99
+  },
+  "score": {
+   "type": "number",
+   "min": 0,
+   "max": 1.5,
+   "optional": true
+  },
+  "state": {
+   "type": "string",
+   "pattern": "[a-z]+",
+   "enum": [
+    "new",
+    "open",
+    "done"
+   ]
+  },
+  "tags": {
+   "type": "list",
+   "items": {
+    "type": "string",
+    "pattern": "\\w{2,8}"
+   },
+   "maxItems": 3
+  },
+  "home": {
+   "type": "object",
+   "optional": true,
+   "fields": {
+    "street": {
+     "type": "string"
+    },
+    "no": {
+     "type": "integer",
+     "min": 1
+    },
+    "old": {
+     "type": "boolean",
+     "optional": true
+    }
+   }
+  },
+  "parts": {
+   "type": "list",
+   "optional": true,
+   "items": {
+    "type": "object",
+    "fields": {
+     "name": {
+      "type": "string"
+     },
+     "weight": {
+      "type": "number",
+      "min": 0.5,
+      "max": 20
+     }
+    }
+   }
+  }
+ }
+}

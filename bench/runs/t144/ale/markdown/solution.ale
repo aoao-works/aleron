@@ -1,0 +1,158 @@
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def wrap_pairs(s, delim, open_tag, close_tag):
+    parts = s.split(delim)
+    last = len(parts) - 1
+    out = ""
+    for j in range(len(parts)):
+        seg = parts[j]
+        if j % 2 == 1 and j < last:
+            out += open_tag + seg + close_tag
+        elif j % 2 == 1:
+            out += delim + seg
+        else:
+            out += seg
+    return out
+
+
+def render_links(s):
+    out = ""
+    i = 0
+    while True:
+        start = s.find("[", i)
+        if start == -1:
+            out += s[i:]
+            break
+        mid = s.find("](", start)
+        if mid == -1:
+            out += s[i:]
+            break
+        end = s.find(")", mid + 2)
+        if end == -1:
+            out += s[i:]
+            break
+        text = s[start + 1:mid]
+        address = s[mid + 2:end]
+        out += s[i:start] + '<a href="' + address + '">' + text + "</a>"
+        i = end + 1
+    return out
+
+
+def render_text(t):
+    t = wrap_pairs(t, "**", "<b>", "</b>")
+    t = wrap_pairs(t, "*", "<i>", "</i>")
+    t = render_links(t)
+    return t
+
+
+def render_inline(raw):
+    parts = raw.split("`")
+    last = len(parts) - 1
+    out = ""
+    for j in range(len(parts)):
+        seg = parts[j]
+        if j % 2 == 1 and j < last:
+            out += "<code>" + esc(seg) + "</code>"
+        elif j % 2 == 1:
+            out += "`" + render_text(esc(seg))
+        else:
+            out += render_text(esc(seg))
+    return out
+
+
+def heading_level(line):
+    level = 0
+    while level < len(line) and line[level] == "#":
+        level += 1
+    if 1 <= level <= 3 and len(line) > level and line[level] == " ":
+        return level
+    return 0
+
+
+def is_hr(line):
+    return len(line) >= 3 and line.strip("-") == ""
+
+
+def is_ol(line):
+    k = line.find(". ")
+    return k > 0 and line[:k].isdigit()
+
+
+def is_fence(line):
+    return line.rstrip() == "```"
+
+
+def starts_block(line):
+    return (is_fence(line) or heading_level(line) > 0 or is_hr(line)
+            or line.startswith("> ") or line.startswith("- ") or is_ol(line))
+
+
+lines = open("doc.md").read().split("\n")
+if lines[-1] == "":
+    lines.pop()
+lines = [l.rstrip("\r") for l in lines]
+
+out = []
+i = 0
+n = len(lines)
+while i < n:
+    line = lines[i]
+    if line.strip() == "":
+        i += 1
+        continue
+    if is_fence(line):
+        out.append("<pre>")
+        i += 1
+        while i < n and not is_fence(lines[i]):
+            out.append(esc(lines[i]))
+            i += 1
+        out.append("</pre>")
+        i += 1
+        continue
+    level = heading_level(line)
+    if level > 0:
+        tag = str(level)
+        out.append("<h" + tag + ">" + render_inline(line[level + 1:].strip()) + "</h" + tag + ">")
+        i += 1
+        continue
+    if is_hr(line):
+        out.append("<hr>")
+        i += 1
+        continue
+    if line.startswith("> "):
+        texts = []
+        while i < n and lines[i].startswith("> "):
+            texts.append(lines[i][2:].strip())
+            i += 1
+        out.append("<blockquote>" + render_inline(" ".join(texts)) + "</blockquote>")
+        continue
+    if line.startswith("- ") or is_ol(line):
+        ordered = is_ol(line)
+        tag = "ol" if ordered else "ul"
+        items = []
+        while i < n:
+            l = lines[i]
+            if ordered and is_ol(l):
+                items.append(l[l.find(". ") + 2:].strip())
+            elif (not ordered) and l.startswith("- "):
+                items.append(l[2:].strip())
+            elif l.startswith("  ") and l.strip() != "" and len(items) > 0:
+                items[-1] = items[-1] + " " + l.strip()
+            else:
+                break
+            i += 1
+        out.append("<" + tag + ">")
+        for item in items:
+            out.append("<li>" + render_inline(item) + "</li>")
+        out.append("</" + tag + ">")
+        continue
+    texts = []
+    while i < n and lines[i].strip() != "" and (len(texts) == 0 or not starts_block(lines[i])):
+        texts.append(lines[i].strip())
+        i += 1
+    out.append("<p>" + render_inline(" ".join(texts)) + "</p>")
+
+for o in out:
+    print(o)

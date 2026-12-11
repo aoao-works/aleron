@@ -169,8 +169,11 @@ The goal is not "as short as possible". Symbol-heavy languages split into more t
 | `Tensor[dtype, d1, d2, ...]` | tensors; dtype is `f32` `f64` `i64` `i32` `bool`; `Tensor[f32]` is rank 0 |
 | `Result[T, E]` | success (`ok(v)`) or failure (`err(e)`) |
 | `List[T]` | values of one type. In `var h = []` the item type comes from the first `push`; `h = push(h, x)` returns a new list; `h[i]`, `h[a..b]`, `h[a:]`, `len(h)`, `max/min/sum/mean(h)`, `for x in h` |
+| `Dict[K, V]` | keys `Int`, `Str` or `Bool`, values of one type. `var d = dict_new()` takes its types from the first `dict_put`; `d = dict_put(d, k, v)` returns a new dict; `dict_get(d, k)` is a `Result`; `dict_has`, `dict_remove`, `dict_keys`, `dict_values`, `len(d)` |
 | `Optim[M]` | an optimizer of model `M` |
 | model names | defined with `model` |
+| struct names | records: `struct Point { x: Float, y: Float }`, created with `Point(x=1.0, y=2.0)` (every field, by name), read with `p.x` |
+| enum names | sum types: `enum Shape { Circle(Float), Rect(Float, Float), Empty }`, created with `Shape.Circle(1.0)` or `Shape.Empty`, read with an exhaustive `match` (`Circle(r) => ...`) |
 
 A dimension is an integer, a symbol (`B`, `N`), a constant (`SIDE` from `const SIDE = 12`), or an expression of
 them (`T*D`, `H+2`, `SIDE / 2`, where `/` must divide exactly). Symbols in a signature are **bound to concrete
@@ -218,9 +221,15 @@ fn fit(m: MLP, x: Tensor[f32, N, 16], y: Tensor[i64, N], epochs: Int) -> Float u
   last
 }
 ```
-- `let` is immutable, `var` is mutable.
+- `let` is immutable, `var` is mutable. This is the strict style, `fn`: a value has one owner, and a list or dict
+  given to another name is a copy. In a `def` and in top-level statements, the Python style, names are assigned
+  without `let`, and lists and dicts are shared and changed in place.
 - A block's last expression is its value; `if` and `match` are expressions.
 - `x |> f(a)` means `f(x, a)`. A line starting with `|>` continues the previous line.
+- `while cond { ... }` repeats while `cond` (a `Bool`) is true; `break` leaves it.
+- Text: `str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `str_contains`, `str_starts_with`,
+  `str_ends_with`, `str_replace`, `str_find`, `str_slice`, `str_lines`, `len(s)`; `parse_int` and `parse_float`
+  return a `Result`. Every function is listed by `aleron builtins`.
 
 ### 4.4 External APIs
 ```aleron
@@ -230,6 +239,63 @@ api Meteo at "https://api.open-meteo.com" {
 ```
 - A declared API is called as a typed function: `Meteo.forecast(latitude=35.68, ...)`.
 - Calling it adds the effect `net("api.open-meteo.com")`.
+
+### 4.5 Python's spelling
+Models have read far more Python than Aleron, so the language accepts Python's spelling wherever it means the same:
+`def f(x):` with indented blocks, statements at top level as the program, variables without `let`, `#` comments,
+comprehensions, conditional expressions, f-strings, method calls, `xs.append(x)`, `d[k] += 1`. In this spelling the
+words mean what they mean in Python: `/` of two Ints is a Float, lists are shared, a name may be given a new value.
+
+**Python that Aleron has no form of.** A `.ale` file that is valid Python and uses a class, a generator, a library or
+anything else Aleron does not know is not refused: it is checked as Python (`plain.py`: safety, undefined names,
+attributes and arguments of the standard library, types) and run as Python behind the fence of 4.6. A program with
+Aleron's own forms (`model Net = ...`, `?`, `|>`) is not valid Python and is checked as Aleron only. The other way
+round, a type error that only Aleron's own types see in a Python program, and the checks of Python do not, is not
+reported: the program runs as Python.
+
+**Python programs as JavaScript.** Such a program is also translated to JavaScript (`pyjs.py`, `pyjslib.py`; the
+runtime is `pyrt.js`) when it is likely to run long or took more than 0.4 s the last time. The translator follows which
+kinds of values reach each variable, attribute and container until nothing changes, and writes the plain JavaScript
+operation where the kinds allow it: an int is a number, or a BigInt past 2^53. A program with anything it has no
+translation for stays with Python. A translated program gives up, with an exit code that says how many bytes it has
+printed, when an error is not caught or a value is not of a kind that was foreseen; then Python runs the program from the
+start without printing those bytes again. 200 of the 280 Python programs in this repository and in a collection of
+everyday programs are translated; all print what Python prints.
+
+**Types of Python programs.** `pytypes.py` reads a Python program by abstract interpretation and reports only what
+must fail when the line is reached: `"a" + 1`, a missing attribute, a wrong number of arguments, a value that
+can only be `None` used as something else. What it cannot decide it says nothing about. Over 448 Python files of
+this repository it reports nothing; over 612 files of the standard library, 3. Programs Aleron reads natively in the
+Python spelling get it as a second opinion.
+
+**PyTorch's spelling.** A `.ale` file may be PyTorch as it is written every day, with nothing imported (`given.py`
+supplies what it uses: `torch`, `nn`, `F`, `math`, `Counter`, ...). `nnstyle.py` reads `nn.Sequential`, `nn.Module`
+classes, `optim`, the zero_grad / backward / step lines and `no_grad` as Aleron's models and training, so that shapes are
+checked as types and a small program runs without loading PyTorch. What it cannot read makes the file a Python program,
+for which `torchlib.py` has the same short forms (`read_csv`, `batches`, `step`, `accuracy`, ...).
+
+**A name that some branches give a value.** Python has no rule for it and programs rely on that (`if cmd == "pay": who =
+...`, and later `if cmd == "pay":` again). Native Aleron asks for a value in every branch; where it would refuse a Python
+program for that alone, `unset.py` looks again, and reports the use only where no test stands between it and the branches.
+
+**PyTorch beside an Aleron model.** Any tensor function or method Aleron has no rule of its own for is PyTorch's, under
+its own name (`torchops.py`). Its result type comes from PyTorch itself, run on tensors without data (the `meta`
+device) while checking. Such a program runs on the PyTorch backend.
+
+### 4.6 What a running program may reach
+`aleron/guard.py` (and the same rules in `rt.js`): files in the working folder only, no files that hold secrets,
+no writing of hidden files, executables or over source code; only the hosts the **person running it** allows
+(`--allow-net`), because the hosts a program declares are its author's wish. Extern Python is checked by
+`pysafe.py` before it runs and runs behind an audit hook; `aleron run x.py` does the same for a Python program. The
+audit hook works on its own copies of `os`, `os.path` and the built-in functions, so a program that replaces one of them
+does not change it, and it keeps no state between threads. What has no audit event is covered by hand: SQLite's
+`attach`, connections of Windows' asyncio, Tcl (`tkinter` is refused). It is a fence against careless or injected code,
+not a sandbox: native code can step over it.
+
+### 4.7 Two engines
+A program without tensors can run as Python or as JavaScript (`jsgen.py`, `rt.js`; Node.js with its permission model
+on and no environment variables). `engine.py` estimates the loop turns: long programs go to Node.js, short ones stay
+in Python, which starts faster. Both print the same; `tests/test_engines.py` compares them.
 
 ## 5. Checks (error codes)
 
@@ -252,7 +318,13 @@ api Meteo at "https://api.open-meteo.com" {
 | W0403 | an effect declared but not used |
 | E0404 | an `extern` function without `uses {...}` |
 | E0501 | non-exhaustive `match` |
-| E0502 | assignment to an immutable binding |
+| E0502 | in a `fn`: assignment to an immutable binding, or a change to a parameter |
+| W0108 | a value, or a loop's items, never used |
+| W0109 | a `while` loop that can never end |
+| W0110 | code that can never run |
+| W0111 | an index past the end of a list at the last turn of a `for i in range(...)` loop |
+| W0112 | a range that is always empty |
+| W0113 | two arguments in each other's place |
 | W0503 | a `Result` thrown away as a statement |
 | E0601 | training on test data (the loss passed to `step` depends on test data) |
 | E0602 | test data transformed with its own statistics |
@@ -261,6 +333,9 @@ api Meteo at "https://api.open-meteo.com" {
 | W0606 | the test score uses the model as trained last, after a loop that selected a best epoch |
 | W0607 | (`from-python`) Dropout or BatchNorm, but `.eval()` is never called |
 | W0608 | (`from-python`) `.eval()` inside the training loop and `.train()` never called |
+| W0609 | The label column of a table is also one of the input columns |
+| W0610 | A layer that adds nothing: Linear after Linear, or a ReLU on the scores cross_entropy gets |
+| W0611 | Standardizing that adds the mean: `(x + mean) / std` |
 | E0604 | predictions and targets in different row orders (only one side shuffled) |
 | E0605 | `step(opt, loss)` where the loss does not use the model `opt` was created from |
 | E0701 | (`from-python`) runs code from text or files: `eval`, `exec`, `__import__`, `importlib`, pickle-family loads, `torch.load(weights_only=False)`, `np.load(allow_pickle=True)`, unsafe `yaml.load`, `trust_remote_code=True` |
@@ -295,7 +370,7 @@ shapes are right, the program runs, and only the result is wrong.
 | `aleron check FILE [--json]` | check an Aleron program (not run) |
 | `aleron sig FILE [--json]` | print the interface: models, functions, APIs, parameter counts |
 | `aleron build FILE [-o OUT]` | generate Python (PyTorch) |
-| `aleron run FILE` | check, generate, and run `main` |
+| `aleron run FILE [--allow-net HOST] [--allow-dir DIR]` | check and run a program: `.ale`, or a `.py` behind the safety checks |
 | `aleron explain CODE` | explain a diagnostic code |
 | `aleron builtins` | list builtin functions and layers |
 | `aleron guide [TOPIC]` | the one-page language reference for AI agents (shipped in the package) |
@@ -319,9 +394,17 @@ aleron/
   dims.py          symbolic dimensions (equality by polynomial normal form)
   types.py         types
   checker.py       types, shapes, dtypes, effects, exhaustiveness
+  scopes.py        variables without `let` / `var`
+  own.py           which lists, dicts and structs may be changed in place
+  lint.py          certain mistakes in programs that type-check (W0111-W0113)
   flow.py          data-flow checks (test leakage, row order, softmax twice, early stopping on training data)
   builtins.py      builtin functions and layers (the source of `aleron builtins`)
   codegen.py       compilation to Python
+  jsgen.py, rt.js  compilation to JavaScript, and its runtime
+  launch.py        `aleron run`: the cache of compiled programs, the choice of engine
+  pyjs.py, pyjslib.py, pyrt.js   Python programs as JavaScript, and the runtime of these
+  engine.py        is a program long enough for Node.js?
+  guard.py         what a running program may reach
   runtime.py       the runtime of generated code (backend choice, Result, capability checks, printing)
   backend_torch.py PyTorch backend
   backend_numpy.py numpy backend (its own autograd)
@@ -331,6 +414,10 @@ aleron/
   pyprep.py        data preparation that stays Python (`extern`), and the probe that learns its shapes
   pycheck.py       checks of the Python program itself (train/eval modes)
   pysafe.py        safety checks of Python programs (E07xx)
+  plain.py         programs that are Python: checked and run as Python
+  pylib.py         Python's standard names for Aleron programs
+  pytypes.py       mistakes of type in Python programs
+  torchops.py      PyTorch's tensor operations for Aleron programs
   diagnostics.py   diagnostics and codes
   cli.py           command line
 ```
@@ -339,11 +426,11 @@ aleron/
 
 | Left out | Why |
 |---|---|
-| exceptions, null | the possibility of failure disappears from signatures |
+| exceptions, null (in the strict style) | the possibility of failure disappears from signatures |
 | implicit conversion, dtype promotion | precision and meaning change silently |
 | operator overloading, macros, decorators | meaning cannot be read off the code |
 | global mutable state | breaks locality |
-| shadowing | one name with two meanings is easy for an agent to confuse |
+| shadowing (in the strict style) | one name with two meanings is easy for an agent to confuse |
 | hidden randomness | runs stop being reproducible |
 
 ## 9. Roadmap

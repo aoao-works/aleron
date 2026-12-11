@@ -4,14 +4,25 @@ Backend: ALERON_BACKEND=torch|numpy|auto (default auto: torch if it loads, else 
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
-import urllib.parse
-import urllib.request
+import time
+
+
+class _NoBackend:
+    """For a program without tensors: numpy and torch take longer to load than it takes to run."""
+    NAME = "none"
+
+    @staticmethod
+    def is_tensor(x) -> bool:
+        return False
 
 
 def _load_backend():
     choice = os.environ.get("ALERON_BACKEND", "auto")
+    if choice == "none":
+        return _NoBackend
     if choice in ("auto", "torch"):
         try:
             from . import backend_torch
@@ -48,8 +59,51 @@ def index_key(shape, parts):
     return tuple(key)
 
 
+def b_index_py(x, parts):
+    """As Python counts: from the end where a number is negative, and a slice ends where the rows do."""
+    shape, key = tuple(x.shape), []
+    for k, p in enumerate(parts):
+        if p is None:
+            key.append(slice(None))
+        elif isinstance(p, tuple):
+            key.append(slice(*slice(*p).indices(shape[k])))
+        else:
+            if not -shape[k] <= p < shape[k]:
+                raise IndexError(f"index {p} is out of range for dim {k} of size {shape[k]}")
+            key.append(p)
+    return _b.index(x, tuple(key))
+
+
 def b_index(x, parts):
     return _b.index(x, index_key(tuple(x.shape), parts))
+
+
+def replace(xs, new):
+    """The list or dict `xs` now holds what `new` holds."""
+    if isinstance(xs, dict):
+        new = list(new.items())
+        xs.clear()
+        xs.update(new)
+    else:
+        xs[:] = new
+
+
+def index_any(x, parts):
+    """x[i] where the checker could not tell what x is."""
+    if _b.is_tensor(x):
+        return b_index(x, parts)
+    k = parts[0]
+    return x[k[0]:k[1]] if isinstance(k, tuple) else x[:] if k is None else x[k]
+
+
+def auto_seed() -> int:
+    """Another number every time, the same ones in every run."""
+    global _seeds
+    _seeds += 1
+    return _seeds
+
+
+_seeds = 1000
 
 
 def b_copy(model):
@@ -111,14 +165,146 @@ def try_(r):
     return r.value
 
 
+class Failed(Exception):
+    """A Result that is an error where the program needs the value."""
+
+
+class ValueFailed(Failed, ValueError):
+    pass
+
+
+class FileFailed(Failed, FileNotFoundError):
+    pass
+
+
+class NetFailed(Failed, OSError):
+    pass
+
+
+_KINDS = {"value": ValueFailed, "file": FileFailed, "net": NetFailed}
+
+
+def need(r, kind):
+    if isinstance(r, Err):
+        raise _KINDS[kind](_fmt(r.error))
+    return r.value
+
+
+def b_print_text(text) -> None:
+    global _flushed
+    sys.stdout.write(text)
+    now = time.monotonic()
+    if now - _flushed > 0.1:
+        sys.stdout.flush()
+        _flushed = now
+
+
+def b_print_error(text) -> None:
+    sys.stderr.write(text)
+
+
+def b_default_dict(kind):
+    from collections import defaultdict
+    kind, _, inner = kind.partition(":")
+    make = {"int": int, "float": float, "str": str, "bool": bool, "list": list}.get(kind)
+    if make is None:
+        make = dict if not inner else lambda: b_default_dict(inner)
+    return defaultdict(make)
+
+
+def b_counter(xs):
+    from collections import Counter
+    return Counter(xs)
+
+
+def b_re_findall(pattern, s):
+    import re
+    return re.findall(pattern, s)
+
+
+class _Match(list):
+    """A match: the list of its groups, the whole one first."""
+
+
+def _groups(m):
+    if m is None:
+        return None
+    out = _Match([m.group(0), *m.groups()])
+    out.at = m.span()
+    return out
+
+
+def b_re_finditer(pattern, s):
+    import re
+    return [_groups(m) for m in re.finditer(pattern, s)]
+
+
+def b_re_start(m):
+    return m.at[0]
+
+
+def b_re_end(m):
+    return m.at[1]
+
+
+def b_re_span(m):
+    return m.at
+
+
+def b_re_match(pattern, s, pos=0):
+    import re
+    return _groups(re.compile(pattern).match(s, pos))
+
+
+def b_re_fullmatch(pattern, s):
+    import re
+    return _groups(re.fullmatch(pattern, s))
+
+
+def b_re_search(pattern, s):
+    import re
+    return _groups(re.search(pattern, s))
+
+
+def b_repr(x):
+    return _fmt_item(x)
+
+
+def b_zip_star(xs):
+    return list(zip(*xs))
+
+
+def b_tuple_of(xs):
+    return tuple(xs)
+
+
+def b_re_sub(pattern, to, s):
+    import re
+    return re.sub(pattern, to, s)
+
+
+def b_re_split(pattern, s):
+    import re
+    return re.split(pattern, s)
+
+
 # ---------------------------------------------------------------- printing
+_python = False
+
+
+def python_style() -> None:
+    """The program is written in Python's spelling (`def`, top-level statements): its values print as in Python."""
+    global _python
+    _python = True
+
+
 def _fmt(x) -> str:
     if x is None:
-        return "()"
+        return "None" if _python else "()"
     if isinstance(x, bool):
-        return "true" if x else "false"
+        return str(x) if _python else "true" if x else "false"
     if isinstance(x, float):
-        return f"{x:.6g}"
+        return repr(float(x)) if _python else f"{x:.6g}"
     if isinstance(x, str):
         return x
     if _b.is_tensor(x):
@@ -128,11 +314,44 @@ def _fmt(x) -> str:
         import numpy as np
         body = np.array2string(arr, precision=4, threshold=20, edgeitems=3)
         return f"Tensor[{dtype}, {', '.join(map(str, shape))}] {body}"
+    if isinstance(x, list):
+        return "[" + ", ".join(_fmt_item(v) for v in x) + "]"
+    if isinstance(x, tuple):
+        return "(" + ", ".join(_fmt_item(v) for v in x) + ")"
+    if isinstance(x, dict):
+        return "{" + ", ".join(f"{_fmt_item(k)}: {_fmt_item(v)}" for k, v in x.items()) + "}"
     return repr(x) if isinstance(x, (Ok, Err)) else str(x)
 
 
+def _fmt_item(x) -> str:
+    """An item inside a list, tuple or dict: strings are quoted so that `["a, b"]` and `["a", "b"]` differ."""
+    if isinstance(x, str):
+        return repr(x) if _python else '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return _fmt(x)
+
+
+_flushed = 0.0
+
+
+def out(line: str) -> None:
+    """Print a line. Lines written close together are sent together; a slow program's appear as they are made."""
+    global _flushed
+    sys.stdout.write(line + "\n")
+    now = time.monotonic()
+    if now - _flushed > 0.1:
+        sys.stdout.flush()
+        _flushed = now
+
+
+def unpack(xs, n: int):
+    """a, b = line.split(",")"""
+    if len(xs) != n:
+        raise ValueError(f"{n} names for a list of {len(xs)} items")
+    return xs
+
+
 def b_print(*args) -> None:
-    print(*(_fmt(a) for a in args), flush=True)
+    out(" ".join([_fmt(a) for a in args]))
 
 
 def b_str(x) -> str:
@@ -152,38 +371,71 @@ def b_shape(x) -> str:
 
 
 # ---------------------------------------------------------------- capabilities: network and files
+MAX_BODY = 64_000_000
+
+
+def _no(path: str, write: bool = False) -> str | None:
+    from .guard import check_path
+    return check_path(path, write)
+
+
 def b_http_get(url: str, _allowed: frozenset):
-    host = urllib.parse.urlparse(url).hostname
-    if host not in _allowed:
-        return Err(f'capability denied: host "{host}" is not declared with net("...") in this fn\'s uses clause')
+    from . import guard
+    no = guard.check_url(url, _allowed)
+    if no:
+        return Err(no)
+    import urllib.request
+
+    class Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            no = guard.check_url(newurl, _allowed)       # a server may not send the program to another host
+            if no:
+                raise PermissionError(no)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
     try:
-        with urllib.request.urlopen(url, timeout=15) as r:
-            return Ok(r.read().decode("utf-8", "replace"))
+        with urllib.request.build_opener(Redirect).open(url, timeout=15) as r:
+            data = r.read(MAX_BODY + 1)
+        return Err(f"the answer is longer than {MAX_BODY} bytes") if len(data) > MAX_BODY else Ok(data.decode("utf-8", "replace"))
+    except PermissionError as ex:
+        return Err(str(ex))
     except Exception as ex:  # noqa: BLE001 - every failure becomes a value
         return Err(f"{type(ex).__name__}: {ex}")
 
 
 def api_get(base: str, path: str, params: dict, _allowed: frozenset):
+    import urllib.parse
     q = urllib.parse.urlencode({k: (str(v).lower() if isinstance(v, bool) else v) for k, v in params.items()})
     return b_http_get(base.rstrip("/") + path + ("?" + q if q else ""), _allowed)
 
 
 def b_read_file(path: str):
+    no = _no(path)
+    if no:
+        return Err(no)
     try:
         with open(path, encoding="utf-8") as f:
             return Ok(f.read())
+    except UnicodeDecodeError:
+        return Err(f"UnicodeDecodeError: {path} is not UTF-8 text")
     except OSError as ex:
         return Err(f"{type(ex).__name__}: {ex}")
 
 
-def b_read_csv(path: str, cols: int | None = None, header: bool = False):
+def b_read_csv(path: str, cols: int | None = None, header: bool | None = None):
     """Numeric CSV -> Ok(Tensor[f32, rows, cols]). Every row must have exactly `cols` numbers."""
     import numpy as np
+    no = _no(path)
+    if no:
+        return Err(no)
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
+    except UnicodeDecodeError:
+        return Err(f"cannot read {path}: not UTF-8 text")
     except OSError as ex:
         return Err(f"cannot read {path}: {ex.strerror or ex}")
+    if header is None:               # not said: a first line without any number is one
+        header = bool(lines) and bool(lines[0].strip()) and not any(_number(p) for p in lines[0].split(","))
     data, first = [], 2 if header else 1
     for n, line in enumerate(lines[1:] if header else lines, start=first):
         if not line.strip():
@@ -202,9 +454,32 @@ def b_read_csv(path: str, cols: int | None = None, header: bool = False):
     return Ok(from_numpy(np.asarray(data, dtype=np.float32)))  # noqa: F821 - re-exported from the backend
 
 
+def _number(text: str) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+
+def b_tensor(x, dtype=None):
+    """A list of numbers, or of rows of numbers: whole numbers become i64, others f32."""
+    import numpy as np
+    if not _b.is_tensor(x):
+        try:
+            a = np.asarray(x)
+        except ValueError:
+            raise ValueError("tensor: the rows of the list have different lengths") from None
+        x = _b.from_numpy(a.astype(bool if a.dtype.kind == "b" else np.int64 if a.dtype.kind == "i" else np.float32))
+    return x if dtype is None else _b.b_cast(x, dtype)
+
+
 def b_save_model(model, path: str):
     """Weights to an .npz file in PyTorch state_dict naming and layout (torch.load_state_dict can read it)."""
     import numpy as np
+    no = _no(path, True)
+    if no:
+        return Err(no)
     try:
         with open(path, "wb") as f:
             np.savez(f, **_b.state(model))
@@ -221,6 +496,9 @@ def b_load_model(model, path: str, **sizes):
     """A new model of class `model` with the weights in `path`; every name and shape must match."""
     import zipfile
     import numpy as np
+    no = _no(path)
+    if no:
+        return Err(no)
     try:
         with np.load(path, allow_pickle=False) as z:
             got = {k: z[k] for k in z.files}
@@ -228,9 +506,9 @@ def b_load_model(model, path: str, **sizes):
         return Err(f"cannot read {path}: {ex.strerror or ex}")
     except (ValueError, zipfile.BadZipFile):
         return Err(f"{path}: not a weights file written by save_model")
-    m = _b.new_model(model, 0, **sizes)
+    m = _b.new_model(model, 0, **sizes) if isinstance(model, type) else model
     want = _b.state(m)
-    name = model.__name__
+    name = type(m).__name__
     missing, extra = [k for k in want if k not in got], [k for k in got if k not in want]
     if missing or extra:
         parts = ([f"missing {', '.join(missing)}"] if missing else []) + ([f"unexpected {', '.join(extra)}"] if extra else [])
@@ -243,6 +521,9 @@ def b_load_model(model, path: str, **sizes):
 
 
 def b_write_file(path: str, text: str):
+    no = _no(path, True)
+    if no:
+        return Err(no)
     try:
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
@@ -267,7 +548,7 @@ class Extern:
             import importlib.util
             folder = os.path.dirname(self.path)
             if folder not in sys.path:
-                sys.path.insert(0, folder)
+                sys.path.append(folder)      # last: a `random.py` there does not replace Python's own
             spec = importlib.util.spec_from_file_location(
                 "aleron_extern_" + os.path.splitext(os.path.basename(self.path))[0], self.path)
             mod = importlib.util.module_from_spec(spec)
@@ -359,7 +640,276 @@ def call_extern(ext: Extern, name: str, args: list, spec, declared: str):
 
 
 def run_main(main) -> None:
-    r = main()
+    try:
+        r = main()
+    except Failed as e:
+        r = Err(str(e))
     if isinstance(r, Err):
         print(f"error: {_fmt(r.error)}", flush=True)    # the program's own report (stdout); crashes go to stderr
         sys.exit(1)
+
+
+# ---------------------------------------------------------------- structs, enums, dicts, text
+class Record:
+    """A value of a `struct`. Subclasses set __ale_fields__ = ((python name, Aleron name), ...); the dunder
+    names cannot clash with a field, since codegen renames Aleron names that start with `__`."""
+    __slots__ = ()
+    __ale_name__ = ""
+    __ale_fields__: tuple = ()
+
+    def __init__(self, **kw):
+        for k, v in kw.items():
+            setattr(self, k, v)
+
+    def __eq__(self, other):
+        return type(self) is type(other) and all(getattr(self, p) == getattr(other, p) for p, _ in self.__ale_fields__)
+
+    def __hash__(self):
+        return hash(tuple(getattr(self, p) for p, _ in self.__ale_fields__))
+
+    def __repr__(self):
+        return f"{self.__ale_name__}(" + ", ".join(f"{n}={(_fmt_item if _python else _fmt)(getattr(self, p))}" for p, n in self.__ale_fields__) + ")"
+
+
+class Variant:
+    """A value of an `enum`: the variant's name and its payload."""
+    __slots__ = ("tag", "vals")
+
+    def __init__(self, tag: str, vals: tuple):
+        self.tag, self.vals = tag, vals
+
+    def __eq__(self, other):
+        return isinstance(other, Variant) and self.tag == other.tag and self.vals == other.vals
+
+    def __hash__(self):
+        return hash((self.tag, self.vals))
+
+    def __repr__(self):
+        return self.tag + ("(" + ", ".join(_fmt(v) for v in self.vals) + ")" if self.vals else "")
+
+
+def variant(tag: str):
+    return lambda *vals: Variant(tag, vals)
+
+
+def cp(x):
+    """A copy that can be updated in place (the values inside are shared)."""
+    if isinstance(x, (list, dict)):
+        return x.copy()
+    if isinstance(x, Record):
+        return type(x)(*(getattr(x, p) for p, _ in x.__ale_fields__))
+    return x
+
+
+def dcp(x):
+    """A copy that shares no list, dict or struct with `x`."""
+    if isinstance(x, list):
+        return [dcp(v) for v in x] if x and not isinstance(x[0], (int, float, str)) else x.copy()
+    if isinstance(x, dict):
+        return {k: dcp(v) for k, v in x.items()}
+    if isinstance(x, tuple):
+        return tuple(dcp(v) for v in x)
+    if isinstance(x, Record):
+        return type(x)(*(dcp(getattr(x, p)) for p, _ in x.__ale_fields__))
+    if isinstance(x, Variant):
+        return Variant(x.tag, tuple(dcp(v) for v in x.vals))
+    if isinstance(x, Ok):
+        return Ok(dcp(x.value))
+    return x
+
+
+def repeat(xs, n):
+    """xs * n, with separate copies of the lists and dicts inside."""
+    return [dcp(x) for _ in range(n) for x in xs]
+
+
+def dict_or(d, k, v):
+    return d[k] if k in d else v
+
+
+# ---------------------------------------------------------------- numbers
+def m_sqrt(x):
+    return math.sqrt(x)
+
+
+def m_exp(x):
+    return math.exp(x)
+
+
+def m_log(x):
+    return math.log(x)
+
+
+def m_sin(x):
+    return math.sin(x)
+
+
+def m_cos(x):
+    return math.cos(x)
+
+
+def m_mean(xs):
+    return sum(xs) / len(xs)
+
+
+def m_floor(x):
+    return math.floor(x)
+
+
+def m_ceil(x):
+    return math.ceil(x)
+
+
+def m_round(x):
+    return float(round(x))
+
+
+def m_pow(a, b):
+    if isinstance(a, int) and b < 0:
+        raise ValueError(f"{a} ** {b}: an Int power needs an exponent >= 0")
+    return a ** b
+
+
+def b_pow(x, n):
+    out = x
+    for _ in range(n - 1):
+        out = out * x
+    return out
+
+
+class AssertionFailed(Exception):
+    pass
+
+
+def b_assert(cond, msg="assertion failed"):
+    if not cond:
+        raise AssertionFailed(msg)
+
+
+def b_format(x, spec):
+    return format(x, spec)
+
+
+def b_round_to(x, n):
+    return round(x, n)
+
+
+def b_sorted(xs, reverse=False):
+    return sorted(xs, reverse=reverse)
+
+
+def b_str_is_digit(s):
+    return s.isascii() and s.isdigit()
+
+
+def b_str_is_alpha(s):
+    return s.isalpha()
+
+
+def b_ord(s):
+    if len(s) != 1:
+        raise ValueError(f"ord needs one character, got {s!r}")
+    return ord(s)
+
+
+def b_chr(n):
+    return chr(n)
+
+
+def b_dict_new():
+    return {}
+
+
+def b_dict_put(d, k, v):
+    out = dict(d)
+    out[k] = v
+    return out
+
+
+def b_dict_get(d, k):
+    if k in d:
+        return Ok(d[k])
+    return Err(f"key {_fmt(k)} not found")
+
+
+def b_dict_has(d, k):
+    return k in d
+
+
+def b_dict_remove(d, k):
+    return {a: b for a, b in d.items() if a != k}
+
+
+def b_dict_keys(d):
+    return list(d.keys())
+
+
+def b_dict_values(d):
+    return list(d.values())
+
+
+def b_str_split(s, sep):
+    if sep == "":
+        return s.split()
+    return s.split(sep)
+
+
+def b_str_join(xs, sep):
+    return sep.join(xs)
+
+
+def b_str_trim(s):
+    return s.strip()
+
+
+def b_str_lower(s):
+    return s.lower()
+
+
+def b_str_upper(s):
+    return s.upper()
+
+
+def b_str_contains(s, sub):
+    return sub in s
+
+
+def b_str_starts_with(s, prefix):
+    return s.startswith(prefix)
+
+
+def b_str_ends_with(s, suffix):
+    return s.endswith(suffix)
+
+
+def b_str_replace(s, old, new):
+    return s.replace(old, new) if old else s
+
+
+def b_str_find(s, sub):
+    return s.find(sub)
+
+
+def b_str_slice(s, start, end):
+    n = len(s)
+    start, end = max(0, min(start, n)), max(0, min(end, n))
+    return s[start:end] if start < end else ""
+
+
+def b_str_lines(s):
+    return s.splitlines()
+
+
+def b_parse_int(s):
+    try:
+        return Ok(int(s.strip()))
+    except ValueError:
+        return Err(f"not an integer: {s!r}")
+
+
+def b_parse_float(s):
+    try:
+        v = float(s.strip())
+    except ValueError:
+        return Err(f"not a number: {s!r}")
+    return Ok(v)

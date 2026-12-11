@@ -1,0 +1,127 @@
+DIGITS = "123456789"
+
+
+def candidates(grid, pos):
+    row = pos // 9
+    col = pos % 9
+    used = [False] * 10
+    for k in range(9):
+        used[grid[row * 9 + k]] = True
+        used[grid[k * 9 + col]] = True
+    top = row // 3 * 3
+    left = col // 3 * 3
+    for r in range(top, top + 3):
+        for c in range(left, left + 3):
+            used[grid[r * 9 + c]] = True
+    return [d for d in range(1, 10) if not used[d]]
+
+
+def solve(grid, found):
+    best = -1
+    best_cands = []
+    for pos in range(81):
+        if grid[pos] == 0:
+            cands = candidates(grid, pos)
+            if best < 0 or len(cands) < len(best_cands):
+                best = pos
+                best_cands = cands
+                if len(cands) <= 1:
+                    break
+    if best < 0:
+        found.append(list(grid))
+        return
+    for d in best_cands:
+        grid[best] = d
+        solve(grid, found)
+        if len(found) >= 2:
+            return
+    grid[best] = 0
+
+
+def has_clash(grid):
+    for pos in range(81):
+        d = grid[pos]
+        if d == 0:
+            continue
+        row = pos // 9
+        col = pos % 9
+        for other in range(81):
+            if other == pos or grid[other] != d:
+                continue
+            orow = other // 9
+            ocol = other % 9
+            if orow == row or ocol == col:
+                return True
+            if orow // 3 == row // 3 and ocol // 3 == col // 3:
+                return True
+    return False
+
+
+# split the file into puzzles: groups of lines separated by empty lines
+groups = []
+current = []
+for raw in open("puzzles.txt").read().split("\n"):
+    line = raw.rstrip("\r")
+    if line == "":
+        if len(current) > 0:
+            groups.append(current)
+        current = []
+    else:
+        current.append(line)
+if len(current) > 0:
+    groups.append(current)
+
+total = 0
+solved = 0
+for index in range(len(groups)):
+    total += 1
+    lines = groups[index]
+    number = index + 1
+    given = 0
+    for line in lines:
+        for ch in line:
+            if ch in DIGITS:
+                given += 1
+    head = "puzzle " + str(number) + ": " + str(given) + " given, "
+
+    valid = len(lines) == 9
+    if valid:
+        for line in lines:
+            if len(line) != 9:
+                valid = False
+            for ch in line:
+                if ch not in DIGITS and ch != ".":
+                    valid = False
+    if not valid:
+        print(head + "wrong lines")
+        continue
+
+    grid = []
+    for line in lines:
+        for ch in line:
+            if ch == ".":
+                grid.append(0)
+            else:
+                grid.append(int(ch))
+
+    if has_clash(grid):
+        print(head + "wrong clash")
+        continue
+
+    found = []
+    solve(grid, found)
+    if len(found) == 0:
+        print(head + "no solution")
+    elif len(found) > 1:
+        print(head + "several solutions")
+    else:
+        answer = found[0]
+        first = "".join([str(answer[k]) for k in range(9)])
+        diagonal = 0
+        for i in range(9):
+            diagonal += answer[i * 9 + i] + answer[i * 9 + (8 - i)]
+        diagonal -= answer[40]
+        solved += 1
+        print(head + "solved " + first + " " + str(diagonal))
+
+print(str(solved) + " of " + str(total) + " solved")

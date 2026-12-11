@@ -1,0 +1,25 @@
+class SeqNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.emb = nn.Embedding(40, 16)
+        self.head = nn.Linear(16, 3)
+
+    def forward(self, x):
+        return self.head(self.emb(x).mean(dim=1))
+
+
+train = read_csv("train.csv")
+test = read_csv("test.csv")
+Xtr = train[:, :16].long()
+ytr = train[:, 16].long()
+Xte = test[:, :16].long()
+yte = test[:, 16].long()
+
+model = SeqNet()
+opt = adam(model, lr=0.02)
+for epoch in range(20):
+    for xb, yb in batches(Xtr, ytr, size=50):
+        loss = step(opt, F.cross_entropy(model(xb), yb))
+
+test_acc = accuracy(model(Xte), yte)
+print(f"test_acc={test_acc}")

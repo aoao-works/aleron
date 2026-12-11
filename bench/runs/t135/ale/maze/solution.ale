@@ -1,0 +1,63 @@
+MOVES = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+
+
+def cost_of(ch):
+    if ch == "E" or ch == "S":
+        return 0
+    return int(ch)
+
+
+def main():
+    grid = open("maze.txt").read().splitlines()
+    rows = len(grid)
+    cols = len(grid[0])
+
+    start = None
+    end = None
+    for r in range(rows):
+        for c in range(cols):
+            if grid[r][c] == "S":
+                start = (r, c)
+            if grid[r][c] == "E":
+                end = (r, c)
+
+    # cheapest cost to reach each cell, found by relaxing until nothing changes
+    dist = {}
+    dist[start] = 0
+    changed = True
+    while changed:
+        changed = False
+        for cell in list(dist.keys()):
+            r = cell[0]
+            c = cell[1]
+            for move in MOVES:
+                nr = r + move[0]
+                nc = c + move[1]
+                if nr < 0 or nr >= rows or nc < 0 or nc >= cols:
+                    continue
+                ch = grid[nr][nc]
+                if ch == "#":
+                    continue
+                candidate = dist[cell] + cost_of(ch)
+                if (nr, nc) not in dist or candidate < dist[(nr, nc)]:
+                    dist[(nr, nc)] = candidate
+                    changed = True
+
+    print("size: " + str(rows) + "x" + str(cols))
+    if end in dist:
+        print("cost: " + str(dist[end]))
+    else:
+        print("cost: none")
+    print("reachable: " + str(len(dist)))
+
+    best_row = 0
+    best_walls = -1
+    for r in range(rows):
+        walls = grid[r].count("#")
+        if walls > best_walls:
+            best_walls = walls
+            best_row = r
+    print("walls: " + str(best_walls) + " in row " + str(best_row))
+
+
+main()

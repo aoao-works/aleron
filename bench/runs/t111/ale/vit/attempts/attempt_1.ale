@@ -1,0 +1,45 @@
+model Block:
+    q, k, v, o: Linear(32 -> 32)
+    ln1, ln2: LayerNorm(32)
+    up: Linear(32 -> 64)
+    down: Linear(64 -> 32)
+    def forward(self, h):
+        z = self.ln1(h)
+        qh = transpose(reshape(self.q(z), [-1, 4, 2, 16]), 1, 2)
+        kt = transpose(transpose(reshape(self.k(z), [-1, 4, 2, 16]), 1, 2), 2, 3)
+        vh = transpose(reshape(self.v(z), [-1, 4, 2, 16]), 1, 2)
+        a = softmax(qh @ kt / sqrt(16.0), dim=-1)
+        mixed = reshape(transpose(a @ vh, 1, 2), [-1, 4, 32])
+        h = h + self.o(mixed)
+        h + self.down(gelu(self.up(self.ln2(h))))
+
+model Vit:
+    embed: Linear(16 -> 32)
+    b1, b2: Block
+    norm: LayerNorm(32)
+    head: Linear(128 -> 4)
+    def forward(self, t):
+        h = self.b2(self.b1(self.embed(t)))
+        self.head(reshape(self.norm(h), [-1, 128]))
+
+def patch(img, r, c):
+    reshape(img[:, r:r+4, c:c+4], [-1, 1, 16])
+
+def tokens(x):
+    img = reshape(x, [-1, 8, 8])
+    concat([patch(img, 0, 0), patch(img, 0, 4), patch(img, 4, 0), patch(img, 4, 4)], dim=1)
+
+def load(path):
+    d = read_csv(path, cols=65, header=True)?
+    ok((tokens(d[:, :64]), cast(d[:, 64], i64)))
+
+x, y = load("train.csv")?
+xt, yt = load("test.csv")?
+print(f"patch_check={item(sum(x[:, 1, :])):.4f}")
+
+m = Vit(seed=0)
+opt = adam(m, lr=0.003)
+for e in range(20):
+    for xb, yb in batches((x, y), size=50, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(xt), yt):.4f}")

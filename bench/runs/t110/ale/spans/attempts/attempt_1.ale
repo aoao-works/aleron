@@ -1,0 +1,67 @@
+D = "0123456789"
+
+def minutes(t):
+    if len(t) != 5: return err("bad time")
+    if t[2] != ":": return err("bad time")
+    if t[0] not in D or t[1] not in D or t[3] not in D or t[4] not in D: return err("bad time")
+    h = int(t[0:2])?
+    m = int(t[3:5])?
+    if h > 23 or m > 59: return err("bad time")
+    ok(h * 60 + m)
+
+def parse_row(line):
+    f = line.split(",")
+    if len(f) != 3: return err("fields")
+    s = minutes(f[1])?
+    e = minutes(f[2])?
+    if e <= s: return err("order")
+    ok((f[0], s, e))
+
+def hhmm(n):
+    h = n // 60
+    m = n % 60
+    hs = str(h)
+    ms = str(m)
+    if h < 10: hs = "0" + hs
+    if m < 10: ms = "0" + ms
+    f"{hs}:{ms}"
+
+text = read_file("bookings.csv")?
+lines = [l for l in text.split("\n") if l != ""]
+rooms = {}
+bad = 0
+for line in lines[1:]:
+    match parse_row(line):
+        ok(r):
+            rooms[r[0]] = rooms.get(r[0], []) + [(r[1], r[2])]
+        err(why):
+            bad = bad + 1
+
+for room in sorted(rooms.keys()):
+    merged = []
+    for s, e in sorted(rooms[room], key=lambda t: t[0]):
+        if len(merged) == 0:
+            merged.append((s, e))
+        elif s <= merged[len(merged) - 1][1]:
+            top = merged[len(merged) - 1][1]
+            merged[len(merged) - 1] = (merged[len(merged) - 1][0], max(top, e))
+        else:
+            merged.append((s, e))
+    busy = sum(e - s for s, e in merged)
+    best_len = 0
+    best_s = 0
+    best_e = 0
+    cursor = 540
+    for s, e in merged:
+        if s - cursor > best_len:
+            best_len, best_s, best_e = s - cursor, cursor, s
+        cursor = e
+    if 1080 - cursor > best_len:
+        best_len, best_s, best_e = 1080 - cursor, cursor, 1080
+    gap = "none"
+    if best_len > 0:
+        gap = f"{hhmm(best_s)}-{hhmm(best_e)}"
+    spans = " ".join([f"{hhmm(s)}-{hhmm(e)}" for s, e in merged])
+    print(f"{room}: {spans} busy={busy} gap={gap}")
+
+print(f"invalid={bad}")

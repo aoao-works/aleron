@@ -1,0 +1,123 @@
+import re
+import datetime
+
+
+LINE = re.compile(r'^(\S+) - - \[(\d{2})/([A-Za-z]{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2}) \+0000\] "(\S+) (\S+) HTTP/1\.1" (\d{3}) (\d+|-)$')
+MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+          "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+
+
+def stamp(y, mo, d, h, mi, s):
+    days = datetime.date(y, mo, d).toordinal()
+    return days * 86400 + h * 3600 + mi * 60 + s
+
+
+malformed = 0
+reqs = []
+for raw in open("access.log").read().splitlines():
+    if raw == "":
+        malformed += 1
+        continue
+    m = LINE.match(raw)
+    if m is None:
+        malformed += 1
+        continue
+    addr = m.group(1)
+    day = int(m.group(2))
+    mon = MONTHS[m.group(3)]
+    year = int(m.group(4))
+    hh = int(m.group(5))
+    mm = int(m.group(6))
+    ss = int(m.group(7))
+    path = m.group(9).split("?")[0]
+    status = int(m.group(10))
+    size = 0 if m.group(11) == "-" else int(m.group(11))
+    reqs.append({"addr": addr, "path": path, "status": status, "bytes": size,
+                 "t": stamp(year, mon, day, hh, mm, ss),
+                 "hour": "%04d-%02d-%02d %02d" % (year, mon, day, hh)})
+
+print("requests " + str(len(reqs)) + " malformed " + str(malformed))
+
+c2 = 0
+c3 = 0
+c4 = 0
+c5 = 0
+sent = 0
+for r in reqs:
+    s = r["status"]
+    if 200 <= s < 300:
+        c2 += 1
+    elif 300 <= s < 400:
+        c3 += 1
+    elif 400 <= s < 500:
+        c4 += 1
+    elif 500 <= s < 600:
+        c5 += 1
+    sent += r["bytes"]
+print("status 2xx " + str(c2) + " 3xx " + str(c3) + " 4xx " + str(c4) + " 5xx " + str(c5))
+print("sent " + str(sent) + " bytes")
+
+path_n = {}
+path_b = {}
+for r in reqs:
+    p = r["path"]
+    path_n[p] = path_n.get(p, 0) + 1
+    path_b[p] = path_b.get(p, 0) + r["bytes"]
+top = sorted(path_n.keys(), key=lambda p: (-path_n[p], p))[:5]
+for p in top:
+    mean = path_b[p] / path_n[p]
+    print(p + " " + str(path_n[p]) + " " + ("%.1f" % mean))
+
+err_n = {}
+first_seen = {}
+for i, r in enumerate(reqs):
+    a = r["addr"]
+    if a not in first_seen:
+        first_seen[a] = i
+    if r["status"] >= 400:
+        err_n[a] = err_n.get(a, 0) + 1
+best_addr = None
+best_err = -1
+for a in first_seen:
+    n = err_n.get(a, 0)
+    if n > best_err or (n == best_err and first_seen[a] < first_seen[best_addr]):
+        best_addr = a
+        best_err = n
+print("most errors " + best_addr + " " + str(best_err))
+
+hour_n = {}
+for r in reqs:
+    hour_n[r["hour"]] = hour_n.get(r["hour"], 0) + 1
+hour = sorted(hour_n.keys(), key=lambda h: (-hour_n[h], h))[0]
+print("busiest hour " + hour + ":00 " + str(hour_n[hour]))
+
+by_addr = {}
+for r in reqs:
+    by_addr.setdefault(r["addr"], []).append(r)
+
+sessions = 0
+longest = -1
+longest_start = 0
+longest_addr = ""
+for a in by_addr:
+    seq = by_addr[a]
+    start = seq[0]["t"]
+    last = seq[0]["t"]
+    for r in seq[1:]:
+        if r["t"] - last > 1800:
+            sessions += 1
+            length = last - start
+            if length > longest or (length == longest and start < longest_start):
+                longest = length
+                longest_start = start
+                longest_addr = a
+            start = r["t"]
+        last = r["t"]
+    sessions += 1
+    length = last - start
+    if length > longest or (length == longest and start < longest_start):
+        longest = length
+        longest_start = start
+        longest_addr = a
+
+print("sessions " + str(sessions) + " longest " + str(longest) + " s by " + longest_addr)

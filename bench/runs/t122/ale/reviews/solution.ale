@@ -1,0 +1,53 @@
+def load(path):
+    rows = []
+    for line in read_file(path).splitlines():
+        if line.strip() == "":
+            continue
+        label, text = line.split("\t", 1)
+        t = text.lower().strip()
+        if t.endswith("!"):
+            t = t[:-1]
+        rows.append((int(label), t.split()))
+    return rows
+
+train = load("train.tsv")
+test = load("test.tsv")
+
+counts = {}
+for _, words in train:
+    for w in words:
+        counts[w] = counts.get(w, 0) + 1
+vocab = {}
+for _, words in train:
+    for w in words:
+        if counts[w] >= 2 and w not in vocab:
+            vocab[w] = len(vocab) + 2
+V = len(vocab) + 2
+
+def encode(rows):
+    ids = []
+    for _, words in rows:
+        row = [vocab.get(w, 1) for w in words[:16]]
+        ids.append(row + [0] * (16 - len(row)))
+    return tensor(ids).long(), tensor([label for label, _ in rows]).long()
+
+xtr, ytr = encode(train)
+xte, yte = encode(test)
+
+model Sent:
+    emb: Embedding(V -> 32)
+    out: Linear(32 -> 2)
+    def forward(self, ids):
+        return self.out(self.emb(ids).mean(dim=1))
+
+m = Sent(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(20):
+    for xb, yb in batches((xtr, ytr), size=32, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+
+save_model(m, "model.pt")
+m2 = load_model(Sent, "model.pt")
+diff = float((m(xte) - m2(xte)).abs().max())
+print(f"reload_diff={diff}")
+print(f"test_acc={accuracy(m2(xte), yte):.4f}")

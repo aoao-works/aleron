@@ -1,0 +1,12 @@
+X = torch.randn(64, 1, 16, 16)
+Wt = torch.randn(256, 4)
+y = (X.reshape(64, -1) @ Wt).argmax(dim=1)
+model = nn.Sequential(
+    nn.Conv2d(1, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, 3, padding=0), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Flatten(), nn.Linear(144, 4))
+opt = torch.optim.Adam(model.parameters(), lr=0.01)
+for i in range(200):
+    step(opt, F.cross_entropy(model(X), y))
+acc = accuracy(model(X), y)
+print(f"acc={acc}")

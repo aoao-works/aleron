@@ -1,0 +1,71 @@
+rows = read_file("grades.csv")?.splitlines()
+
+names = []
+scores = {}
+all_scores = []
+for line in rows[1:]:
+    if line.strip() != "":
+        name, s = line.split(",")
+        name = name.strip()
+        s = s.strip()
+        if name not in scores:
+            scores[name] = []
+            names.append(name)
+        if s != "absent":
+            v = float(s)?
+            scores[name].append(v)
+            all_scores.append(v)
+
+table = []
+absent = []
+for name in names:
+    vals = scores[name]
+    if len(vals) == 0:
+        absent.append(name)
+    else:
+        total = 0.0
+        best = vals[0]
+        for v in vals:
+            total += v
+            if v > best:
+                best = v
+        avg = total / len(vals)
+        table.append((-avg, name, best, len(vals)))
+
+table = sorted(table)
+
+body = []
+rank = 0
+prev = 0.0
+for i in range(len(table)):
+    neg, name, best, n = table[i]
+    avg = -neg
+    if i == 0 or avg != prev:
+        rank = i + 1
+    prev = avg
+    body.append([f"{rank}", name, f"{avg:.2f}", f"{best:.1f}", f"{n}"])
+
+all_rows = [["rank", "name", "avg", "best", "n"]] + body
+widths = [0, 0, 0, 0, 0]
+for r in all_rows:
+    for j in range(5):
+        if len(r[j]) > widths[j]:
+            widths[j] = len(r[j])
+
+for r in all_rows:
+    cells = []
+    for j in range(5):
+        if j == 1:
+            cells.append(r[j].ljust(widths[j]))
+        else:
+            cells.append(r[j].rjust(widths[j]))
+    print("  ".join(cells))
+
+s = sorted(all_scores)
+m = len(s)
+if m % 2 == 1:
+    median = s[m // 2]
+else:
+    median = (s[m // 2 - 1] + s[m // 2]) / 2
+print(f"median={median:.2f}")
+print("absent only: " + ", ".join(sorted(absent)))

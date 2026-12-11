@@ -1,0 +1,159 @@
+MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+          "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def is_leap(y):
+    return y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)
+
+
+def day_number(y, m, d):
+    n = 0
+    for yy in range(1970, y):
+        if is_leap(yy):
+            n += 366
+        else:
+            n += 365
+    for mm in range(1, m):
+        n += MONTH_DAYS[mm - 1]
+        if mm == 2 and is_leap(y):
+            n += 1
+    return n + d - 1
+
+
+def parse(line):
+    parts = line.split(" ")
+    if len(parts) != 10:
+        return None
+    addr = parts[0]
+    if parts[1] != "-" or parts[2] != "-":
+        return None
+    if not parts[3].startswith("[") or parts[4] != "+0000]":
+        return None
+    stamp = parts[3][1:].split(":")
+    if len(stamp) != 4:
+        return None
+    date = stamp[0].split("/")
+    if len(date) != 3 or date[1] not in MONTHS:
+        return None
+    if not parts[5].startswith('"') or parts[7] != 'HTTP/1.1"':
+        return None
+    method = parts[5][1:]
+    if method == "" or not method.isupper():
+        return None
+    path = parts[6].split("?")[0]
+    status = parts[8]
+    if len(status) != 3 or not status.isdigit():
+        return None
+    if parts[9] == "-":
+        nbytes = 0
+    elif parts[9].isdigit():
+        nbytes = int(parts[9])
+    else:
+        return None
+    year = int(date[2])
+    month = MONTHS[date[1]]
+    day = int(date[0])
+    hh = int(stamp[1])
+    mi = int(stamp[2])
+    ss = int(stamp[3])
+    t = day_number(year, month, day) * 86400 + hh * 3600 + mi * 60 + ss
+    hour = date[2] + "-" + str(month).zfill(2) + "-" + date[0] + " " + stamp[1]
+    return {"addr": addr, "t": t, "path": path, "status": status,
+            "bytes": nbytes, "hour": hour}
+
+
+lines = open("access.log").read().split("\n")
+if lines[-1] == "":
+    lines.pop()
+
+records = []
+malformed = 0
+for raw in lines:
+    rec = parse(raw.rstrip("\r"))
+    if rec is None:
+        malformed += 1
+    else:
+        records.append(rec)
+
+print("requests " + str(len(records)) + " malformed " + str(malformed))
+
+c2 = 0
+c3 = 0
+c4 = 0
+c5 = 0
+sent = 0
+for r in records:
+    sent += r["bytes"]
+    first = r["status"][0]
+    if first == "2":
+        c2 += 1
+    elif first == "3":
+        c3 += 1
+    elif first == "4":
+        c4 += 1
+    elif first == "5":
+        c5 += 1
+print("status 2xx " + str(c2) + " 3xx " + str(c3) + " 4xx " + str(c4) + " 5xx " + str(c5))
+print("sent " + str(sent) + " bytes")
+
+path_count = {}
+path_bytes = {}
+for r in records:
+    p = r["path"]
+    path_count[p] = path_count.get(p, 0) + 1
+    path_bytes[p] = path_bytes.get(p, 0) + r["bytes"]
+
+top = sorted(path_count.keys(), key=lambda p: (-path_count[p], p))[:5]
+for p in top:
+    mean = path_bytes[p] / path_count[p]
+    print(p + " " + str(path_count[p]) + " " + ("%.1f" % mean))
+
+addr_order = []
+errors = {}
+for r in records:
+    a = r["addr"]
+    if a not in errors:
+        addr_order.append(a)
+        errors[a] = 0
+    if r["status"][0] == "4" or r["status"][0] == "5":
+        errors[a] += 1
+best_addr = ""
+best_errors = 0
+for a in addr_order:
+    if errors[a] > best_errors:
+        best_errors = errors[a]
+        best_addr = a
+print("most errors " + best_addr + " " + str(best_errors))
+
+hours = {}
+for r in records:
+    h = r["hour"]
+    hours[h] = hours.get(h, 0) + 1
+best_hour = ""
+best_hour_count = 0
+for h in sorted(hours.keys()):
+    if hours[h] > best_hour_count:
+        best_hour_count = hours[h]
+        best_hour = h
+print("busiest hour " + best_hour + ":00 " + str(best_hour_count))
+
+sessions = []
+current = {}
+for r in records:
+    a = r["addr"]
+    if a not in current or r["t"] - current[a][2] > 1800:
+        s = [a, r["t"], r["t"]]
+        sessions.append(s)
+        current[a] = s
+    else:
+        current[a][2] = r["t"]
+
+longest = None
+longest_len = -1
+for s in sessions:
+    length = s[2] - s[1]
+    if length > longest_len:
+        longest_len = length
+        longest = s
+print("sessions " + str(len(sessions)) + " longest " + str(longest_len) + " s by " + longest[0])

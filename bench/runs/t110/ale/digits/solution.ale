@@ -1,0 +1,15 @@
+model Net = Conv2d(1 -> 8, k=3, pad=1) |> relu |> MaxPool2d(2) |> Conv2d(8 -> 16, k=3, pad=1) |> relu |> MaxPool2d(2) |> flatten |> Linear(64 -> 4)
+
+tr = read_csv("train.csv", cols=65, header=True)?
+te = read_csv("test.csv", cols=65, header=True)?
+x = reshape(tr[:, :64], [-1, 1, 8, 8])
+y = cast(tr[:, 64], i64)
+xt = reshape(te[:, :64], [-1, 1, 8, 8])
+yt = cast(te[:, 64], i64)
+
+m = Net(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(15):
+    for xb, yb in batches((x, y), size=64, seed=e):
+        loss = step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(xt), yt):.4f}")

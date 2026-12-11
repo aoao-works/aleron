@@ -1,0 +1,65 @@
+ACTIONS = ("deposit", "withdraw", "transfer", "close")
+
+
+def run():
+    try:
+        text = open("commands.txt").read()
+    except OSError:
+        print("error: cannot read commands.txt")
+        return
+    balances = {}
+    failed = 0
+    number = 0
+    for line in text.splitlines():
+        number += 1
+        words = line.split()
+        cmd = words[0] if words else ""
+        raw = words[-1] if words else ""
+        reason = None
+        if cmd not in ACTIONS:
+            reason = "unknown command " + cmd
+        elif cmd != "close" and not (raw.isdigit() and int(raw) > 0):
+            reason = "bad amount " + raw
+        elif cmd == "deposit":
+            name = words[1]
+            balances[name] = balances.get(name, 0) + int(raw)
+        elif cmd == "withdraw":
+            name = words[1]
+            amount = int(raw)
+            if name not in balances:
+                reason = "no account " + name
+            elif amount > balances[name]:
+                reason = f"{name} has only {balances[name]}"
+            else:
+                balances[name] -= amount
+        elif cmd == "transfer":
+            src = words[1]
+            dst = words[2]
+            amount = int(raw)
+            if src not in balances:
+                reason = "no account " + src
+            elif amount > balances[src]:
+                reason = f"{src} has only {balances[src]}"
+            else:
+                balances[src] -= amount
+                balances[dst] = balances.get(dst, 0) + amount
+        else:
+            name = words[1]
+            if name not in balances:
+                reason = "no account " + name
+            elif balances[name] != 0:
+                reason = f"{name} is not empty"
+            else:
+                del balances[name]
+        if reason is not None:
+            print(f"line {number}: {reason}")
+            failed += 1
+
+    total = 0
+    for name in sorted(balances):
+        print(f"{name} {balances[name]}")
+        total += balances[name]
+    print(f"total {total} failed {failed}")
+
+
+run()

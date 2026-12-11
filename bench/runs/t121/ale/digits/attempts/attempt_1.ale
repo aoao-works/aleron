@@ -1,0 +1,24 @@
+def load(path):
+    d = read_csv(path, cols=65, header=True)
+    return d[:, :64].reshape(-1, 1, 8, 8), d[:, 64].long()
+
+Xtr, ytr = load("train.csv")
+Xte, yte = load("test.csv")
+
+model Dig:
+    c1: Conv2d(1 -> 8, k=3, pad=1)
+    p1: MaxPool2d(2)
+    c2: Conv2d(8 -> 16, k=3, pad=1)
+    p2: MaxPool2d(2)
+    out: Linear(64 -> 4)
+    def forward(self, x):
+        x = self.p1(relu(self.c1(x)))
+        x = self.p2(relu(self.c2(x)))
+        return self.out(x.flatten(1))
+
+m = Dig(seed=0)
+opt = adam(m, lr=0.01)
+for e in range(15):
+    for xb, yb in batches((Xtr, ytr), size=64, seed=e):
+        step(opt, cross_entropy(m(xb), yb))
+print(f"test_acc={accuracy(m(Xte), yte):.4f}")

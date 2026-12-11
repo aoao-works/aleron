@@ -1,0 +1,13 @@
+model Net:
+    emb: Embedding(50 -> 16)
+    ln: LayerNorm(16)
+    fc: Linear(16 -> 3)
+    def forward(self, x): self.fc(mean(self.ln(self.emb(x)), dim=1))
+
+x = randint([256, 12], 0, 50, seed=1)
+teacher = Net(seed=1)
+y = argmax(teacher(x), dim=1)
+m = Net(seed=2)
+opt = adam(m, lr=0.02)
+for _ in range(300): step(opt, cross_entropy(m(x), y))
+print("acc={accuracy(m(x), y)}")

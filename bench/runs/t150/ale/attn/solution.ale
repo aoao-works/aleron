@@ -1,0 +1,40 @@
+class AttnNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.emb = nn.Embedding(30, 32)
+        self.q = nn.Linear(32, 32)
+        self.k = nn.Linear(32, 32)
+        self.v = nn.Linear(32, 32)
+        self.o = nn.Linear(32, 32)
+        self.norm = nn.LayerNorm(32)
+        self.head = nn.Linear(32, 3)
+        self.weights = None
+
+    def forward(self, ids):
+        h = self.emb(ids)
+        B, T, D = h.shape
+        q = self.q(h).reshape(B, T, 4, 8).transpose(1, 2)
+        k = self.k(h).reshape(B, T, 4, 8).transpose(1, 2)
+        v = self.v(h).reshape(B, T, 4, 8).transpose(1, 2)
+        w = torch.softmax(q @ k.transpose(-2, -1) / math.sqrt(8), dim=-1)
+        self.weights = w
+        c = (w @ v).transpose(1, 2).reshape(B, T, 32)
+        out = self.norm(self.o(c) + h)
+        return self.head(out.mean(1))
+
+
+torch.manual_seed(0)
+teacher = AttnNet()
+X = torch.randint(0, 30, (256, 10))
+with torch.no_grad():
+    y = teacher(X).argmax(-1)
+
+torch.manual_seed(1)
+student = AttnNet()
+opt = adam(student, lr=0.01)
+for _ in range(300):
+    step(opt, F.cross_entropy(student(X), y))
+
+acc = accuracy(student(X), y)
+print("attn_shape=" + str(list(student.weights.shape)))
+print(f"acc={acc}")

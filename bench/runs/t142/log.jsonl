@@ -1,0 +1,21 @@
+{"ts": 1796926100.9808936, "trial": "t142", "lang": "ale", "task": "invoice", "n": 1, "chars": 1911, "lines": 63, "codes": [], "seconds": 0.11, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926104.4355426, "trial": "t142", "lang": "ale", "task": "weblog", "n": 1, "chars": 3453, "lines": 123, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926107.7981741, "trial": "t142", "lang": "ale", "task": "cache", "n": 1, "chars": 2338, "lines": 82, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926111.0107713, "trial": "t142", "lang": "ale", "task": "markdown", "n": 1, "chars": 3344, "lines": 131, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926114.424786, "trial": "t142", "lang": "ale", "task": "sudoku", "n": 1, "chars": 3432, "lines": 135, "codes": [], "seconds": 6.25, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926125.511307, "trial": "t142", "lang": "ale", "task": "routes", "n": 1, "chars": 2920, "lines": 105, "codes": [], "seconds": 0.31, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926129.33412, "trial": "t142", "lang": "ale", "task": "interp", "n": 1, "chars": 7276, "lines": 311, "codes": [], "seconds": 0.81, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926136.8754804, "trial": "t142", "lang": "ale", "task": "schema", "n": 1, "chars": 2882, "lines": 95, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926140.2328339, "trial": "t142", "lang": "ale", "task": "diffcsv", "n": 1, "chars": 2256, "lines": 83, "codes": [], "seconds": 0.1, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926143.6196609, "trial": "t142", "lang": "ale", "task": "agenda", "n": 1, "chars": 3939, "lines": 136, "codes": [], "seconds": 0.09, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926162.8031647, "trial": "t142", "lang": "py", "task": "invoice", "n": 1, "chars": 2227, "lines": 78, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926164.0353982, "trial": "t142", "lang": "py", "task": "weblog", "n": 1, "chars": 3257, "lines": 98, "seconds": 0.13, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926165.4572327, "trial": "t142", "lang": "py", "task": "cache", "n": 1, "chars": 2546, "lines": 101, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926166.7321482, "trial": "t142", "lang": "py", "task": "markdown", "n": 1, "chars": 2804, "lines": 103, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926168.0124621, "trial": "t142", "lang": "py", "task": "sudoku", "n": 1, "chars": 3662, "lines": 137, "seconds": 8.92, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926184.0450947, "trial": "t142", "lang": "py", "task": "routes", "n": 1, "chars": 2770, "lines": 96, "seconds": 0.2, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926186.088383, "trial": "t142", "lang": "py", "task": "interp", "n": 1, "chars": 8214, "lines": 293, "seconds": 0.16, "error": "    threading.stack_size(256 * 1024 * 1024)\n    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^\nValueError: size not valid: 268435456 bytes", "outcome": "runtime_error"}
+{"ts": 1796926187.0471299, "trial": "t142", "lang": "py", "task": "schema", "n": 1, "chars": 2975, "lines": 89, "seconds": 0.12, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926189.1838303, "trial": "t142", "lang": "py", "task": "diffcsv", "n": 1, "chars": 2318, "lines": 87, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926191.048666, "trial": "t142", "lang": "py", "task": "agenda", "n": 1, "chars": 4049, "lines": 126, "seconds": 0.14, "grade": "the output is exactly right", "outcome": "pass"}
+{"ts": 1796926198.5265718, "trial": "t142", "lang": "py", "task": "interp", "n": 2, "chars": 8265, "lines": 296, "seconds": 1.06, "grade": "the output is exactly right", "outcome": "pass"}
