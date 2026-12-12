@@ -162,7 +162,7 @@ def static_py(src, path):
 def static_ale(src, path):
     r = subprocess.run([sys.executable, "-m", "aleron", "check", path], capture_output=True, text=True, encoding="utf-8",
                        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8"})
-    return "" if r.returncode == 0 and "warning" not in r.stdout else r.stdout + r.stderr
+    return "" if r.returncode == 0 and r.stdout.strip() == "ok" else r.stdout + r.stderr
 
 
 def run(lang, path):

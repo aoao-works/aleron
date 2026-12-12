@@ -28,6 +28,228 @@ def python(src, cwd):
 
 
 PROGRAMS = {
+    "match": """
+from dataclasses import dataclass
+from enum import Enum
+class Color(Enum):
+    RED = 1
+    GREEN = 2
+@dataclass
+class Num:
+    v: int
+@dataclass
+class Add:
+    l: object
+    r: object
+@dataclass
+class Mul:
+    l: object
+    r: object
+@dataclass
+class Neg:
+    x: object
+def ev(e):
+    match e:
+        case Num(v):
+            return v
+        case Add(l, r):
+            return ev(l) + ev(r)
+        case Mul(l=Num(v=0)) | Mul(r=Num(v=0)):
+            return 0
+        case Mul(l, r):
+            return ev(l) * ev(r)
+        case Neg(x):
+            return -ev(x)
+        case _:
+            raise ValueError("what")
+def vm(code):
+    st = []; pc = 0; n = 0; regs = {"a": 0}
+    while pc < len(code):
+        n += 1
+        op, arg = code[pc]
+        match op:
+            case "push": st.append(arg)
+            case "add":
+                b = st.pop(); a = st.pop(); st.append((a + b) % 1000007)
+            case "load" | "get": st.append(regs["a"])
+            case "store": regs["a"] = st.pop()
+            case "jlt":
+                b = st.pop(); a = st.pop()
+                if a < b:
+                    pc = arg
+                    continue
+            case _: raise ValueError(op)
+        pc += 1
+    return regs["a"], n
+def fb(i):
+    match (i % 3, i % 5):
+        case (0, 0): return "FizzBuzz"
+        case (0, _): return "Fizz"
+        case (_, 0): return "Buzz"
+        case _: return str(i)
+def cmd(s):
+    match s.split():
+        case []: return "none"
+        case ["go", ("north" | "south") as d]: return f"going {d}"
+        case ["go", d]: return f"cannot go {d}"
+        case ["take", *things] if len(things) > 2: return f"too many {things}"
+        case ["take", *things]: return f"took {things}"
+        case [a, *mid, z]: return f"{a}..{mid}..{z}"
+        case [x]: return f"only {x}"
+def http(c):
+    match c:
+        case 200 | 201: return "ok"
+        case n if 400 <= n < 500: return f"client {n}"
+        case 500: return "server"
+        case _: return "?"
+def col(c):
+    match c:
+        case Color.RED: return "r"
+        case Color.GREEN: return "g"
+def js(d):
+    match d:
+        case {"type": "circle", "r": r}: return 3 * r * r
+        case {"type": "rect", "w": w, "h": h}: return w * h
+        case {}: return -1
+def shape(p):
+    match p:
+        case (0, 0): return "o"
+        case (x, 0): return f"x{x}"
+        case (0, y): return f"y{y}"
+        case (x, y) if x == y: return f"d{x}"
+        case (x, y): return f"p{x},{y}"
+t = 0
+for i in range(300):
+    t += ev(Add(Num(i), Mul(Num(i % 7), Neg(Add(Num(2), Num(i % 5))))))
+print(t)
+print(vm([("push", 0), ("store", None), ("load", None), ("push", 7), ("add", None), ("store", None), ("load", None), ("push", 7000), ("jlt", 2)]))
+print([fb(i) for i in range(16)], sum(len(fb(i)) for i in range(1000)))
+for s in ("", "go north", "go up", "take a b c", "take a", "q r s t", "hm"): print(cmd(s))
+print([http(c) for c in (200, 201, 404, 500, 7)], [col(c) for c in Color])
+print([js(d) for d in ({"type": "circle", "r": 2}, {"type": "rect", "w": 2, "h": 5}, {"k": 1})])
+print([shape(p) for p in ((0, 0), (1, 0), (0, 2), (3, 3), (4, 5))])
+""",
+    "order": """
+import math
+def I(n): print("i", n); return n
+def S(s): print("s", s); return s
+def L(*x): print("l", len(x)); return list(x)
+def shared(a, l=[]):
+    l.append(a)
+    return l
+lst = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+x = 1
+def setx(v):
+    global x
+    x = v
+    return v
+print(I(1) in L(1, 2), I(1) not in L(1), I(2) * L(3), {"a": 1}.get(S("a"), I(5)), S(",").join(["a", S("b")]), shared(1), shared(2))
+lst[lst.pop() - 7] = lst.pop()
+L(1, 2)[I(0)] = I(5)
+print(lst, lst.pop(), lst, x in [setx(8), x], lst.pop() * [lst.pop()])
+print((I(5) ^ I(300)).bit_length(), S("abc").removeprefix(S("a")), -(-2.5), 0 / -5, -(-x), math.hypot(1.2, 3.4), math.hypot(0.3, 95.1, 7.7))
+def f(k):
+    return [(w, k) for k, w in enumerate([str(q) for q in sorted([k, 3, k], key=str)], 1)]
+print(f(7))
+for _ in range(2):
+    for a, b in [([], 1), ([], 2)]:
+        a.append(b)
+        print(a)
+""",
+    "once": """
+import heapq, itertools
+def v(x):
+    print("v", x)
+    return x
+def s(x):
+    print("s", x)
+    return x
+def a():
+    print("a")
+    return [1, 2, 3]
+d = dict.fromkeys(["p", "q"], a())
+d["p"].append(4)
+print(d, dict.fromkeys(s("xy"), v(1)))
+print(heapq.nlargest(v(2), a()), heapq.nsmallest(v(2), a()), heapq.nlargest(v(1), a(), key=lambda q: -q))
+print(list(itertools.zip_longest(a(), [1], fillvalue=v(0))))
+""",
+    "shared": """
+x = y = [1, 2, 3]
+x *= 2
+print(y)
+x *= 0
+y.append(5)
+print(x)
+z = [[1], [2]]
+z[0] *= 3
+print(z)
+w = [1, 2, 3]
+r = reversed(w)
+w[0] = 4
+print(list(r), list(r))
+for q in reversed(w):
+    w.pop()
+    print(q)
+for q in reversed(w):
+    w.append(q)
+print(w)
+""",
+    "dicts": """
+a = {"x": 1}
+b = a | {"y": 2}
+a |= {(1, 2): 3}
+print(a, b, a | b, "1".isalpha(), "日本".isalpha(), "日本1".isalnum(), ["日本ー。、１"], "é".isalpha())
+try:
+    int("x" * 300)
+except ValueError as e:
+    print(e)
+""",
+    "iterators": """
+def gen(n):
+    for i in range(n): yield i
+h = gen(6)
+for x in h:
+    if x == 2: break
+print(list(h))
+h = (q for q in range(9))
+print(any(x > 1 for x in h), 4 in h, next(h), list(h))
+h = reversed([1, 2, 3])
+print(list(h), list(h))
+h = map(str, range(4))
+for x in h: break
+print(list(h))
+h = reversed("abc")
+for x in h:
+    for y in h: print(x, y)
+print(1e18 == 10 ** 18, [1e18] == [10 ** 18], 10 ** 18 != 1e18)
+""",
+    "names": """
+class M:
+    tag = "m"
+    n = 0
+    def get(self): self.n += 1; return self.n
+c = M()
+print(c.get() in [c.n, c.get()], [c.get(), c.n, c.get()])
+def f(u, w=0): return [u, w]
+G = 1
+def bump(k):
+    global G
+    G += k
+    return G
+print(f(w=G, u=bump(2)), f(w=c.n, u=c.get()), f(w=bump(1), u=bump(1)), f(w=1, u=bump(3)))
+from dataclasses import dataclass
+@dataclass
+class P:
+    x: int
+    y: int = 0
+print(P(y=c.n, x=c.get()))
+xs = [0] * 30
+xs[bump(1)] = G
+xs[c.get()] = c.n
+d = {}
+d[c.get()] = e = c.n
+print(xs, d, e)
+""",
     "numbers": """
 a, b = 7, -3
 print(a // b, a % b, -a // b, divmod(a, b), a / b, 2 ** 70, (2 ** 70) // 3, 2 ** 70 % 1000007, 1e16, 1e-7, 0.1 + 0.2, 5.0, -0.0)
@@ -59,6 +281,7 @@ print(c.most_common(2), c["s"], c["zz"], sum(c.values()))
 g = defaultdict(list)
 for k, v in [("a", 1), ("b", 2), ("a", 3)]: g[k].append(v)
 print(dict(g), g["nope"], len(g))
+print(g, c, Counter(), Counter([1, 2, 2, 5, 5, 1.5]), defaultdict(int, {"a": 1}), [defaultdict(set)], f"{c}", str(g), g.copy())
 q = deque([1, 2, 3], maxlen=3)
 q.append(4); q.appendleft(0)
 print(q, q[0], q.popleft(), list(q))
@@ -209,6 +432,19 @@ def test_same_as_python(name, tmp_path):
     assert (got.stdout, got.returncode) == (want.stdout, 0), got.stderr
 
 
+@pytest.mark.parametrize("src, out", [
+    ("d = {1: 2}\nk = d.keys()\nd[3] = 4\nprint(list(k))", "[1, 3]"),
+    ("xs = [1]\ng = (x for x in xs)\nxs = []\nprint(list(g))", "[1]"),
+    ("def g():\n    try: yield 1\n    finally: print('end')\nfor x in g(): break", "end"),
+    ("from abc import ABC, abstractmethod\nclass A(ABC):\n    @abstractmethod\n    def f(self): ...\ntry: A()\nexcept TypeError: print('no')", "no"),
+    ("class M:\n    @classmethod\n    def n(cls): return cls.__name__\nclass N(M): pass\nprint(M.n(), N.n())", "M N"),
+    ("import time\nprint(time.time() > 1e9)", "True")])
+def test_left_to_python(src, out, tmp_path):
+    (tmp_path / "p.py").write_text(src, encoding="utf-8")
+    p = ale("p.py", tmp_path)
+    assert p.stdout.strip() == out, p.stdout + p.stderr
+
+
 def test_gives_up(tmp_path):
     """An error that nobody catches: Python runs the program again, and shows the traceback; nothing is printed twice."""
     src = "import functools\n@functools.lru_cache\ndef f(n):\n    return 10 // n\nfor i in (2, 1, 0):\n    print(f(i))\n"
@@ -216,7 +452,7 @@ def test_gives_up(tmp_path):
     (tmp_path / "x.ale").write_text(src, encoding="utf-8")
     for _ in range(2):
         got = ale(tmp_path / "x.ale", tmp_path)
-        assert got.stdout == "5\n10\n" and got.returncode == 1 and "ZeroDivisionError" in got.stderr and "line 4" in got.stderr
+        assert got.stdout == "5\n10\n" and got.returncode == 1 and "ZeroDivisionError" in got.stderr and got.stderr.startswith("x.ale:4 ")
 
 
 def test_gives_up_late(tmp_path):
@@ -333,7 +569,7 @@ def test_a_py_file(tmp_path):
     assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "4"]
     (tmp_path / "helper.py").write_text("def twice(x):\n    return x * 30\n", encoding="utf-8")
     assert ale(f, tmp_path, "auto").stdout.split() == ["8999994", "60"]
-    (tmp_path / "helper.py").write_text("import subprocess\ndef twice(x):\n    return x * 3\n", encoding="utf-8")
+    (tmp_path / "helper.py").write_text("import subprocess\ndef twice(x):\n    subprocess.run(['x'])\n    return x * 3\n", encoding="utf-8")
     r = ale(f, tmp_path, "auto")
     assert r.returncode == 1 and "E0702" in r.stdout
     f.write_text(src.replace("from helper import twice\n", "").replace(", twice(2)", ""), encoding="utf-8")
@@ -346,7 +582,7 @@ def test_a_crash_shows_the_program_only(tmp_path):
     f = tmp_path / "x.py"
     f.write_text("import json\ndef f(x):\n    return 1 // x\nprint(json.dumps(f(len(''))))\n", encoding="utf-8")
     r = ale(f, tmp_path, "auto")
-    assert r.returncode == 1 and "ZeroDivisionError" in r.stderr and "line 3" in r.stderr and "launch.py" not in r.stderr
+    assert r.returncode == 1 and r.stderr == "x.py:3 ZeroDivisionError: division by zero\n  return 1 // x  # x=0\n  called at 4\n"
 
 
 def test_a_program_that_is_quick_after_all(tmp_path, monkeypatch, capfd):
@@ -367,3 +603,16 @@ def test_a_program_that_is_quick_after_all(tmp_path, monkeypatch, capfd):
     monkeypatch.setattr(launch, "run_fenced", lambda *a: ran.append("py") or 0)
     assert [launch.run(str(f)) for _ in range(3)] == [0, 0, 0]
     assert ran == [launch.QUICK, "py", "py"]
+
+
+@pytest.mark.parametrize("src, said", [
+    ("x = 1\nyield x\n", "x.{}:2 E0001 'yield' outside function\n"),
+    ("def f():\n    print(1\nf()\n", "x.{}:2 E0001 '(' was never closed\n"),
+    ('import re\nprint(re.findall("\\d", "a1"))\n', "['1']\n")])
+@pytest.mark.parametrize("kind", ["py", "ale"])
+def test_syntax_errors_are_one_line(src, said, kind, tmp_path):
+    f = tmp_path / f"x.{kind}"
+    f.write_text(src, encoding="utf-8")
+    for _ in range(2):
+        r = ale(f, tmp_path, "auto")
+        assert (r.stdout + r.stderr) == said.format(kind)

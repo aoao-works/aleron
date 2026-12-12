@@ -20,6 +20,7 @@ TYPES = set("""int str float bool list tuple dict set frozenset len abs sum min 
 filter reversed print type divmod pow hex bin oct""".split())
 NONE = frozenset("n")
 NUMS = frozenset("ifeb")
+PRIMS = frozenset("ifebsn")
 
 
 def exception(n):
@@ -268,7 +269,7 @@ class Library:
             for n, d, fac in c.fields:
                 if n not in got and d is None and fac is None:
                     self.nojs("arguments")
-            return self.trim([got[n].code if n in got else "undefined" for n in names])
+            return self.trim(self.as_written([got[n].code if n in got else "undefined" for n in names], names, kws))
         if c.exc:
             return [a.code for a in args]
         if args or kws:
@@ -324,10 +325,20 @@ class Library:
             if f.types[f.rest]:
                 self.add(next(iter(f.types[f.rest])).elem, a.ty)
             out.append(a.code)
-        order = [n for n in names + f.kwonly if n in kws]
-        if order != [k for k in kws] and sum(not re.fullmatch(r'-?[\w$."]+', a.code) for a in kws.values()) > 1:
+        if rest and not all(re.fullmatch(r'-?[\w$."]+', a.code) for a in kws.values()):
             self.nojs("the order of arguments")
-        return self.trim(out)
+        return self.trim(self.as_written(out, names + f.kwonly, kws))
+
+    def as_written(self, out, names, kws) -> list:
+        """Keyword arguments, computed in the order they are written in, then passed in the one they are declared in."""
+        order = [n for n in names if n in kws]
+        if order != list(kws) and not all(re.fullmatch(r'-?[\w$."]+', a.code) for a in kws.values()) and sum(
+                not re.fullmatch(r'-?[\d.]+|"[^"]*"|true|false|null', a.code) for a in kws.values()) > 1:
+            ts = {k: self.tmp() for k in kws}
+            for k in kws:
+                out[names.index(k)] = ts[k]
+            out[names.index(order[0])] = "(" + ", ".join(f"{ts[k]} = {a.code}" for k, a in kws.items()) + f", {ts[order[0]]})"
+        return out
 
     def inst_call(self, o, oty, name, args, kws, node):
         codes, rets, plain = set(), set(), True
@@ -422,7 +433,7 @@ class Library:
             self.add(st.key, self.elems(args[0].ty))
             self.add(st.val, args[1].ty if len(args) > 1 else NONE)
             v = args[1].code if len(args) > 1 else "null"
-            return f"new {self.mapcls(st)}(Array.from(it({args[0].code}), (k) => [k, {v}]))", {st}
+            return f"((ks, v) => new {self.mapcls(st)}(Array.from(it(ks), (k) => [k, v])))({args[0].code}, {v})", {st}
         if ty == "str" and name == "maketrans":
             st = self.site(e, "dict")
             self.add(st.key, {"i"})
@@ -464,6 +475,8 @@ class Library:
 
     def b_print(self, args, kws, node):
         self.kw(kws, "sep", "end", "file", "flush")
+        if any(k in kws and self.loud(kws[k]) for k in ("sep", "end")):      # (they come last)
+            self.nojs("print")
         sep = self.expr(kws["sep"]) if "sep" in kws else ('" "', frozenset("s"))
         end = self.expr(kws["end"]) if "end" in kws else ('"\\n"', frozenset("s"))
         sep = '" "' if sep[1] == {"n"} else sep[0]
@@ -482,8 +495,20 @@ class Library:
                 else:
                     parts.append(self.text(*self.expr(a)))
             return f"{fn}([{', '.join(parts)}].join({sep}) + {end})", NONE
-        parts = [self.text(*self.expr(a)) for a in args]
+        got = [self.expr(a) for a in args]
+        last = max((i for i, a in enumerate(args) if self.loud(a)), default=-1)
+        before = []
+        if any(not ty <= PRIMS for _, ty in got[:max(last, 0)]):       # a list is shown as it is after all of them
+            for i, (code, ty) in enumerate(got[:last + 1]):
+                if code[:1] == '"':
+                    continue
+                t = self.tmp()
+                before.append(f"{t} = {code}")
+                got[i] = t, ty
+        parts = [self.text(*x) for x in got]
         text = f" + {sep} + ".join(parts)
+        if before:
+            return f"({', '.join(before)}, {fn}(\"\" + {text} + {end}))", NONE
         whole = f"{text} + {end}" if text else end
         if text.startswith('"') or not text or text.startswith("("):
             return f"{fn}({whole})", NONE
@@ -690,6 +715,8 @@ class Library:
     def most(self, args, kws, node, sign):
         from .pyjs import num
         self.kw(kws, "key", "default")
+        if "key" in kws and "default" in kws and self.loud(kws["key"]) and self.loud(kws["default"]):
+            self.nojs("max")
         if len(args) > 1 and not any(isinstance(a, ast.Starred) for a in args):
             got = [self.expr(a) for a in args]
             ty = frozenset().union(*(t for _, t in got))
@@ -858,6 +885,8 @@ class Library:
 
     def b_reversed(self, args, kws, node):
         code, ty = self.seq(args[0])
+        if id(node) in self.held:
+            return f"revIter({code})", {self.new_list(node, self.elems(ty), "iter")}
         return f"reversed({code})", {self.new_list(node, self.elems(ty), "view")}
 
     def b_iter(self, args, kws, node):
@@ -900,10 +929,14 @@ class Library:
                 elif n == "dict":
                     tests.append(f"{x} instanceof Map")
                 elif n == "set":
+                    if any(isinstance(t, Site) and t.frozen for t in ty):
+                        self.nojs("isinstance()")
                     tests.append(f"{x} instanceof Set")
                 else:
                     has = {t.kind for t in ty if isinstance(t, Site)}
-                    if "view" in has or {"list", "tuple"} <= has:
+                    both = {"list", "tuple"} <= {k.id for k in kinds if isinstance(k, ast.Name)}
+                    if "view" in has or {"list", "tuple"} <= has and not both or getattr(node, "sequence", False) and (
+                            has & {"deque", "iter"}) or n == "tuple" and any(getattr(getattr(t, "cls", None), "tup", False) for t in ty):
                         self.nojs("isinstance()")
                     tests.append(f"Array.isArray({x})" if n in has else "false")
                 continue
@@ -1001,7 +1034,8 @@ class Library:
             from .pyjs import only
             each = self.elems(ty)
             if only(ty, "list", "tuple", "view") and each == {"s"}:
-                return f"{code}.join({o})", "s"
+                before, o = self.first(o, node.func) if isinstance(node, ast.Call) else ("", o)
+                return f"({before}{code}.join({o}))" if before else f"{code}.join({o})", "s"
             return f"join({o}, {code})", "s"
         if name in ("strip", "lstrip", "rstrip"):
             side = {"strip": 0, "lstrip": -1, "rstrip": 1}[name]
@@ -1032,14 +1066,15 @@ class Library:
         if name == "splitlines" and not a:
             return f"strLines({o})", {self.new_list(node, {"s"})}
         if name == "removeprefix":
-            return f"(({o}).startsWith({a[0]}) ? {o}.slice(({a[0]}).length) : {o})", "s"
+            return f"cutPre({o}, {a[0]})", "s"
         if name == "removesuffix":
-            return f"(({o}).endsWith({a[0]}) ? {o}.slice(0, {o}.length - ({a[0]}).length) : {o})", "s"
+            return f"cutSuf({o}, {a[0]})", "s"
         if name == "translate":
             return f"translate({o}, {a[0]})", "s"
         self.nojs(f"str.{name}")
 
     def m_list(self, o, oty, name, args, kws, node):
+        from .pyjs import simple
         a = [x.code for x in args]
         each = self.elems(oty)
 
@@ -1053,7 +1088,7 @@ class Library:
             return self.none(f"{o}.push({a[0]})", node)
         if name == "pop":
             if not a or a[0] == "-1":
-                return (f"pop({o})" if "n" in each else f"({o}.pop() ?? pop({o}))"), each
+                return (f"pop({o})" if "n" in each or not simple(o) else f"({o}.pop() ?? pop({o}))"), each
             return f"lpop({o}, {a[0]})", each
         if name == "extend" and len(a) == 1:
             x = args[0]
@@ -1100,9 +1135,11 @@ class Library:
             return st
         if name == "get" and a and not kws:
             ty = val | (args[1].ty if len(args) > 1 else NONE)
-            if "n" in val:
+            if "n" in val or len(args) > 1 and any(isinstance(x, (ast.Call, ast.Subscript)) for x in trees.walk(args[1].node)):
                 return f"dget({o}, {a[0]}, {a[1] if len(a) > 1 else 'null'})", ty
             return f"({o}.get({a[0]}) ?? {a[1] if len(a) > 1 else 'null'})", ty
+        if name in ("keys", "values", "items") and not a and id(node) in self.held:
+            self.nojs("a view of a dict that is kept")
         if name in ("keys", "values") and not a:
             st = new("view")
             self.add(st.elem, key if name == "keys" else val)
@@ -1323,6 +1360,8 @@ class Library:
             return f"{o}.{name}({', '.join(a)})", {"n", st}
         if name in ("findall", "finditer") and not kws and len(a) == 1:
             if name == "finditer":
+                if id(node) in self.held:
+                    return f"{o}.all({a[0]})[Symbol.iterator]()", {self.new_list(node, {st}, "iter")}
                 return f"{o}.all({a[0]})", {self.new_list(node, {st}, "view")}
             if p.n < 2:
                 return f"{o}.findall({a[0]})", {self.new_list(node, {"s"})}
@@ -1402,6 +1441,9 @@ class Library:
         if name in ("start", "end") and len(a) < 2:
             return f"{o}.{name}({', '.join(a)})", "i"
         if name == "span" and len(a) < 2:
+            from .pyjs import simple
+            if not simple(o):
+                self.nojs("span")
             tup = self.site(node, "tuple", "span")
             self.set_items(tup, [frozenset("i")] * 2)
             return f"[{o}.start({', '.join(a)}), {o}.end({', '.join(a)})]", {tup}
@@ -1409,7 +1451,7 @@ class Library:
 
     def m_int(self, o, oty, name, args, kws, node):
         if name == "bit_length" and not args:
-            return f"iabs2({o}).toString(2).length * ({o} !== 0)", "i"
+            return f"bitLen({o})", "i"
         if name == "bit_count" and not args:
             return f"bitCount({o})", "i"
         self.nojs(f"int.{name}")
@@ -1470,7 +1512,7 @@ class Library:
 
     MATH = {"sqrt": ("fsqrt", "f"), "floor": ("ifl", "i"), "ceil": ("icl", "i"), "gcd": ("gcd", "i"), "lcm": ("lcm", "i"), "isqrt": ("isqrt", "i"),
             "factorial": ("factorial", "i"), "comb": ("comb", "i"), "perm": ("perm", "i"), "exp": ("fexp", "f"), "log": ("flog", "f"), "log2": ("flog2", "f"),
-            "log10": ("flog10", "f"), "hypot": ("Math.hypot", "f"), "atan2": ("Math.atan2", "f"), "isclose": ("isclose", "b"), "isnan": ("Number.isNaN", "b"),
+            "log10": ("flog10", "f"), "hypot": ("hypot", "f"), "atan2": ("Math.atan2", "f"), "isclose": ("isclose", "b"), "isnan": ("Number.isNaN", "b"),
             "isfinite": ("Number.isFinite", "b")}
     TRIG = {"sin", "cos", "tan", "atan", "sinh", "cosh", "tanh"}
 
@@ -1500,7 +1542,7 @@ class Library:
             if fn == "prod" and args[0].ty and self.elems(args[0].ty) <= {"i"}:
                 return f"prod(it({a[0]}))", "i"
             if fn == "dist" and len(a) == 2:
-                return f"Math.hypot(...{a[0]}.map((x, i) => x - {a[1]}[i]))", "f"
+                return f"hypot(...{a[0]}.map((x, i) => x - {a[1]}[i]))", "f"
             if fn == "isinf":
                 return f"(Math.abs({a[0]}) === Infinity)", "b"
             self.nojs(name)
@@ -1510,7 +1552,9 @@ class Library:
                     self.nojs("a seed")
                 return f"new Random({', '.join(a)})", {"rng"}
             return self.m_rng("rnd()", frozenset({"rng"}), fn, args, kws, node)
-        if mod == "time" and fn in ("time", "perf_counter", "monotonic", "process_time"):
+        if mod == "time" and fn == "time":
+            return "(Date.now() / 1000)", "f"
+        if mod == "time" and fn in ("perf_counter", "monotonic", "process_time"):
             return "(performance.now() / 1000)", "f"
         if mod == "sys":
             if fn == "exit":
@@ -1584,8 +1628,9 @@ class Library:
             if fn == "defaultdict":
                 if kws:
                     self.nojs("defaultdict()")
-                f = "null"
-                if args and a[0] != "null":
+                if not args or a[0] == "null":
+                    self.nojs("defaultdict()")
+                else:
                     self.default = (id(node), "default")
                     x = args[0]
                     if getattr(x, "make", None):
@@ -1599,7 +1644,8 @@ class Library:
                 if len(args) > 1:
                     self.pairs(st, args[1].ty)
                     base = f"dupdate({base}, {a[1]})"
-                return f"dd({f}, {base})", {st}
+                named = f', "{x.node.id}"' if isinstance(x.node, ast.Name) and self.find(x.node.id) is None else ""
+                return f"dd({f}, {base}{named})", {st}
             if fn == "Counter":
                 self.add(st.val, {"i"})
                 if kws:
@@ -1631,7 +1677,7 @@ class Library:
             s = self.sort_code(f"list({a[1]})", each, key.node if key else (args[2].node if len(args) > 2 else None), None)
             if fn == "nlargest":
                 s = s[:-len("false)")] + "true)"
-            return f"{s}.slice(0, Math.max(0, {a[0]}))", {st}
+            return f"((n, xs) => xs.slice(0, Math.max(0, n)))({a[0]}, {s})", {st}
         if kws:
             self.nojs("heapq")
         if fn in ("heappush", "heappushpop", "heapreplace"):
@@ -1719,7 +1765,7 @@ class Library:
         if fn == "zip_longest":
             fill = kws.get("fillvalue")
             ft = fill.ty if fill else NONE
-            return f"zipLong({', '.join([fill.code if fill else 'null', *a])})", out(tup(*(t | ft for t in ty)))
+            return f"((...xs) => zipLong(xs.pop(), ...xs))({', '.join([*a, fill.code if fill else 'null'])})", out(tup(*(t | ft for t in ty)))
         self.nojs(f"itertools.{fn}")
 
 

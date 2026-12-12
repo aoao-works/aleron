@@ -153,6 +153,29 @@ the logs, the run folders and the arm label `kata` use that name.
     `attach` and `file:` URLs wrote outside the folder; asyncio on Windows connected to an address given as a number;
     Tcl (`tkinter`) started programs. All are stopped, and windows (`tkinter`, `turtle`) are refused with them.
 
+14. **Default deny, and the system behind it (December 2026).** The fence listed what it refuses; now it refuses what it does not
+    know, and on Linux Landlock and seccomp, on Windows a rule of the process, stand behind it. About 150 more attempts were
+    made. What worked before: leaving code or instructions for the next program, or the next AI session (`CLAUDE.md`,
+    `pyproject.toml`, `.pyc`, a module of the working folder); native code of libraries (`h5py`); frames and code objects reached by way
+    of exceptions; and the cache of Aleron itself, in a program that runs in the home folder; and the fence's own
+    functions, whose closures a program could rewrite once it had `getattr` under another name (`g = getattr`); a short name of Windows (`ENV~1` for `.env`) on the
+    JavaScript engine; a thread that changes the folder between the look at `../x` and its opening; and any proxy that listens
+    on this machine. And an AI that starts a program could
+    have allowed it a host with an option: `~/.aleron/allow` takes that from it. [security/run.py](security/run.py) has 75 attacks in
+    Python now; over 988 past solutions nothing was refused wrongly. Native code of libraries is refused by default as well, but for
+    a list of those that do nothing unseen; 33 typical programs with pandas, scikit-learn, Matplotlib, XGBoost, FastAPI and the like run as
+    they do in Python, but for Polars, which is not on it.
+
+15. **JavaScript against Python, at random.** Programs put together at random ran in both ways. Of the first 600, 3 printed something
+    else in JavaScript; the causes, and others found beside them, are repaired: the order in which parts of a statement are computed
+    (`x in f()`, `a[f()] = g()`, `d.get(k, f())`), a value computed twice, the variable of a comprehension that has the name of an
+    outer one, the last digit of `math.hypot`, `0 / -5`. Of 12,000 after that, none differs. Two harder generators (side effects,
+    closures, inheritance and shared iterators; every function of text, numbers and lists) found about 30 more causes: 0 of the last
+    10,000 programs that ran as JavaScript differ.
+
+16. **What an AI reads.** Diagnostics are one line each, an uncaught error three lines, a syntax error one line. Over the past checks that found
+    something, 30% fewer tokens.
+
 ## Limits
 
 - The benchmark is small: one or two trials per task, mostly with one model.

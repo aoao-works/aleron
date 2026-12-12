@@ -80,7 +80,7 @@ def test_errors_are_reported_in_the_used_file(tmp_path):
     r = check(project(tmp_path, model=MODEL.replace("Linear(64 -> 3)", "Linear(32 -> 3)")))
     (d,) = r.diags
     assert d.code == "E0301" and d.file.endswith(os.path.join("lib", "model.ale")) and d.line == 8
-    assert "lib" + os.sep + "model.ale:8:" in d.to_text("main.ale")
+    assert "lib" + os.sep + "model.ale:8 " in d.to_text("main.ale")
 
 
 def test_missing_file_and_syntax_error_in_a_used_file(tmp_path):

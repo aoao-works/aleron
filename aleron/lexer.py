@@ -99,6 +99,11 @@ def lex(src: str, braces: bool | None = None) -> list[Tok]:
     def fail(msg: str) -> None:
         raise AleronError(Diag("E0001", msg, line, col))
 
+    if not src.isascii():
+        from .veil import unseen
+        if bad := unseen(src):
+            raise AleronError(Diag("E0706", "a character that nobody sees hides what is written here", src.count("\n", 0, bad.start()) + 1,
+                                   bad.start() - src.rfind("\n", 0, bad.start()), fix="take it out"))
     while i < n:
         c = src[i]
         if c == "\n":
@@ -125,14 +130,14 @@ def lex(src: str, braces: bool | None = None) -> list[Tok]:
             if depth == 0:
                 indent = col - 1
                 dedent(indent)
-        if c.isdigit():
+        if c.isdigit() and c.isascii():
             text = _NUM.match(src, i).group(0)
             kind = "float" if ("." in text or "e" in text.lower()) else "int"
             toks.append(Tok(kind, text, line, col))
             i += len(text)
             col += len(text)
             continue
-        if c.isalpha() or c == "_":
+        if c.isalpha() and c.isascii() or c == "_":
             text = _IDENT.match(src, i).group(0)
             if text.lower() in ("f", "r", "fr", "rf") and src[i + len(text):i + len(text) + 1] in ('"', "'"):
                 prefix = text.lower()
