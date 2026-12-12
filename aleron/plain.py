@@ -24,8 +24,9 @@ from .diagnostics import Diag
 _OWN = {"__name__", "__file__", "__doc__", "__builtins__", "__spec__", "__package__", "__annotations__"}
 
 
-def check(src: str, path: str | None, imports_all=False) -> list | None:
-    """What is wrong with this Python program; None if it is not Python at all. imports_all: it must import what it uses."""
+def check(src: str, path: str | None, imports_all=False, torch=True) -> list | None:
+    """What is wrong with this Python program; None if it is not Python at all. imports_all: it must import what it uses.
+    torch: also what `aleron from-python` finds in it."""
     tree = None
     try:
         tree = trees.parse(src)
@@ -65,10 +66,18 @@ def check(src: str, path: str | None, imports_all=False) -> list | None:
             if os.environ.get("ALERON_STRICT"):
                 raise
     out += types(whole, path, {(d.line, d.code) for d in out})
-    if path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
+    if torch and path and any(m == "torch" or m.startswith("torch.") for m in imports(tree)):
         told = {(d.line, d.code) for d in out}
-        out += [d for d in pytorch(path) if (d.line, d.code) not in told and not (d.code[:3] == "E03" and d.line in expected(tree))]
+        shapes = any(d.code[:3] == "E03" for d in out)
+        out += [d for d in pytorch(path) if (d.line, d.code) not in told and not (d.code[:3] == "E03" and (
+            d.line in expected(tree) or shapes and made_up(d.msg, src)))]
     return sorted(out, key=lambda d: (d.line, d.col))
+
+
+def made_up(msg: str, src: str) -> bool:
+    """Does the message name what the program does not (`self.l2` of the model the translation made of a Sequential)?"""
+    import re
+    return any(w not in src for x in re.findall(r"`([^`]*)`", msg) for w in re.findall(r"[A-Za-z_][\w.]*", x.split(" ")[0]))
 
 
 def expected(tree) -> set:
@@ -425,7 +434,7 @@ def pytorch(path: str) -> list:
     out, files = io.StringIO(), list(diagnostics.FILES)
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
         try:
-            cmd_from_python(SimpleNamespace(file=path, json=True, output=os.path.join(tmp, "out.ale"),
+            cmd_from_python(SimpleNamespace(file=path, json=True, output=os.path.join(tmp, "out.ale"), fallback=False,
                                             allow_net=sorted(guard.allowed_hosts() - guard.LOOPBACK)))
         except Exception:                        # a fault of the translator is not one of the program
             return []

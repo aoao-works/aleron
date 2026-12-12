@@ -1,0 +1,107 @@
+"""Idioms of widely used PyTorch code (pytorch/examples, nanoGPT, minGPT, ...). Each was once reported wrongly by the
+checks: a correct program must pass, and the same idiom turned unsafe must still be refused."""
+import pytest
+
+from aleron import plain
+from aleron.pysafe import safety_checks
+
+
+def errors(src: str, tmp_path) -> list:
+    f = tmp_path / "prog.py"
+    f.write_text(src, encoding="utf-8")
+    return [(d.code, d.line) for d in plain.check(src, str(f), imports_all=True) if d.severity == "error"]
+
+
+def test_attributes_that_nn_module_sets_in_its_init(tmp_path):
+    """`self.training` is set by nn.Module.__init__ and only declared on the class (pytorch/examples gat)."""
+    src = ("import torch\nfrom torch import nn\nimport torch.nn.functional as F\n\n"
+           "class Layer(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.lin = nn.Linear(4, 4)\n\n"
+           "    def forward(self, x):\n        return F.dropout(self.lin(x), 0.5, training=self.training)\n\n"
+           "print(Layer()(torch.zeros(2, 4)).shape)\n")
+    assert errors(src, tmp_path) == []
+    assert ("E0101", 11) in errors(src.replace("self.training", "self.trainning"), tmp_path)
+
+
+@pytest.mark.parametrize("src", [
+    # pytorch/examples word_language_model: the kind of RNN named by an option
+    "import torch.nn as nn\nkind = input()\nrnn = getattr(nn, kind)(4, 8, 2, dropout=0.1)\n",
+    "import torch\nfrom torch import nn\nk = input()\nm = getattr(nn, k)(3, 4)\nopt = getattr(torch.optim, k)(m.parameters(), lr=0.1)\n",
+    "import torch\nimport torch.nn.functional as F\nact = input()\ny = getattr(F, act)(torch.zeros(3))\n",
+    "import torch\nname = input()\nsched = getattr(torch.optim.lr_scheduler, name)(None)\n",
+])
+def test_pytorch_classes_picked_by_name(src):
+    assert [d.code for d in safety_checks(src)] == []
+
+
+@pytest.mark.parametrize("src", [
+    "import torch.nn.functional as F\nk = input()\nm = getattr(F, k)\n",                  # F.importlib, kept for later
+    "import torch\nk = input()\ngetattr(torch, k)(1)\n",                                  # torch.load, torch.os
+    "from torch import nn\nimport os\nnn = os\nk = input()\ngetattr(nn, k)('ls')\n",      # not PyTorch any more
+    "import torch.nn.functional as F\ngetattr = lambda a, b: print\nk = input()\ngetattr(F, k)(1)\n",
+])
+def test_names_worked_out_elsewhere_stay_refused(src):
+    assert "E0706" in [d.code for d in safety_checks(src)]
+
+
+def test_from_python_checks_what_it_cannot_translate(tmp_path, monkeypatch, capsys):
+    """A program the translator cannot read yet still gets every other check, and a note of what was left out."""
+    import types
+
+    from aleron import cli, frompy
+
+    def stop(*a, **k):
+        raise frompy.Unsupported(types.SimpleNamespace(lineno=3), "`nn.Thing` is not supported")
+    monkeypatch.setattr(frompy, "translate_files", stop)
+    f = tmp_path / "train.py"
+    f.write_text("import torch\nx = torch.zeros(3)\nprint(x, y)\n", encoding="utf-8")
+    assert cli.main(["from-python", str(f)]) == 1
+    out = capsys.readouterr().out
+    assert "E0101" in out and "line 3" in out and "X0001" not in out
+    f.write_text("import torch\nx = torch.zeros(3)\nprint(x)\n", encoding="utf-8")
+    assert cli.main(["from-python", str(f)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "ok"
+
+
+MODEL = '''import torch
+from torch import nn
+
+H = 16
+
+
+class Net(nn.Module):
+    def __init__(self, hidden, classes=3):
+        super().__init__()
+        self.rnn = nn.LSTM(8, hidden, batch_first=True)
+        self.head = nn.Linear(HEAD_IN, classes)
+
+    def forward(self, x):
+        out, _ = self.rnn(x)
+        return self.head(out[:, -1])
+
+
+m = Net(H)
+x = torch.randn(4, 10, 8)
+y = torch.randint(0, 3, (BATCH,))
+print(nn.functional.cross_entropy(m(x), y))
+'''
+
+
+@pytest.mark.parametrize("head_in,batch,want", [
+    ("hidden", "4", []),
+    ("H", "4", []),
+    ("hidden + 1", "4", [("E0301", 15)]),            # sizes given to the model's __init__ and worked out of them
+    ("H * 2", "4", [("E0301", 15)]),                 # a size worked out of a constant of the module
+    ("hidden", "5", [("E0301", 21)]),                # 4 scores, 5 labels
+])
+def test_shapes_through_the_programs_own_modules(head_in, batch, want, tmp_path):
+    assert errors(MODEL.replace("HEAD_IN", head_in).replace("BATCH", batch), tmp_path) == want
+
+
+def test_which_layer_of_a_sequential(tmp_path):
+    src = ("import torch\nfrom torch import nn\n"
+           "net = nn.Sequential(nn.Conv2d(3, 16, 3), nn.ReLU(), nn.Conv2d(8, 32, 3))\n"
+           "print(net(torch.randn(2, 3, 28, 28)))\n")
+    f = tmp_path / "prog.py"
+    f.write_text(src, encoding="utf-8")
+    [d] = plain.check(src, str(f), imports_all=True)
+    assert d.msg.startswith("item 2 of `Sequential`: `Conv2d` takes 8 channels") and d.fix.startswith("nn.Conv2d(16, 32")

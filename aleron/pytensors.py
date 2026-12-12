@@ -56,6 +56,10 @@ class Torch:
     def is_module(self, t) -> bool:
         return isinstance(t, TO) and isinstance(t.cls, type) and issubclass(t.cls, self.nn.Module)
 
+    def makes_module(self, cls) -> bool:
+        """A class of the program that is an nn.Module."""
+        return net(cls, self.nn)
+
     def is_optimizer(self, t) -> bool:
         return isinstance(t, TO) and isinstance(t.cls, type) and issubclass(t.cls, self.torch.optim.Optimizer)
 
@@ -216,10 +220,49 @@ class Torch:
         for x in (*args, *kw.values()):
             if self.is_module(x) or self.is_optimizer(x) or isinstance(x, T.Cls):
                 raise Wrong("E0201", f"`{name}` takes tensors, not {T.article(x)}")
+        if t.val is not None and args and self.is_tensor(args[0]) and args[0].val is not None:
+            self.fits(t.val, tuple(args[0].val.shape))
         got = self.run(t.val, args, kw, name) if t.val is not None else None
         if got is not None:
             return got
         return ANY if any(n in name for n in ("RNN", "LSTM", "GRU", "Attention", "Transformer", "Identity", "Adaptive")) else TO(self.torch.Tensor)
+
+    def fits(self, m, shape) -> None:
+        """The layers that are used most, given a tensor of the wrong size: what they take, and the layer that would take it."""
+        nn = self.nn
+        if not shape:
+            return
+        if type(m) is nn.Sequential:
+            x = self.torch.zeros(shape, device="meta")
+            for k, part in enumerate(m):
+                try:
+                    self.fits(part, tuple(x.shape))
+                except Wrong as w:
+                    raise Wrong(w.code, f"item {k} of `Sequential`: {w.msg}", w.fix) from None
+                try:
+                    with warnings.catch_warnings(), self.torch.no_grad():
+                        warnings.simplefilter("ignore")
+                        x = part(x)
+                except Exception:
+                    return
+                if not isinstance(x, self.torch.Tensor):
+                    return
+            return
+        if type(m) is nn.Linear and shape[-1] != m.in_features:
+            raise Wrong("E0301", f"`Linear({m.in_features} -> {m.out_features})` takes [..., {m.in_features}], got {list(shape)}",
+                        f"nn.Linear({shape[-1]}, {m.out_features}), or a tensor of {m.in_features} features")
+        kinds = {nn.Conv1d: 2, nn.Conv2d: 3, nn.Conv3d: 4, nn.BatchNorm1d: None, nn.BatchNorm2d: 3, nn.BatchNorm3d: 4}
+        if type(m) in kinds:
+            k = kinds[type(m)] or (2 if len(shape) == 3 else 1)
+            want = m.in_channels if hasattr(m, "in_channels") else m.num_features
+            if len(shape) >= k and shape[-k] != want:
+                kind = type(m).__name__
+                fix = f"nn.{kind}({shape[-k]}, {m.out_channels}, ...)" if hasattr(m, "out_channels") else f"nn.{kind}({shape[-k]})"
+                raise Wrong("E0301", f"`{kind}` takes {want} channels (dim {len(shape) - k} of {list(shape)}), got {shape[-k]}", fix)
+        if type(m) in (nn.LSTM, nn.GRU, nn.RNN) and shape[-1] != m.input_size:
+            kind = type(m).__name__
+            raise Wrong("E0301", f"`{kind}` takes [..., {m.input_size}] (input_size), got {list(shape)}",
+                        f"nn.{kind}({shape[-1]}, {m.hidden_size}, ...)")
 
     def method(self, t, name, args, kw, e):
         torch = self.torch

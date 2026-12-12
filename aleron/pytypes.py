@@ -2147,6 +2147,13 @@ class Walker:
             return STR
         if hasattr(a, "sig") or hasattr(b, "sig"):
             return self.torch.op(sign, fn, a, b)
+        if isinstance(a, P) and isinstance(b, P) and type(a.val) in (int, float) and type(b.val) in (int, float) and not a.of and not b.of \
+                and sign in ("+", "-", "*", "/", "//", "%") and max(abs(a.val), abs(b.val)) <= 1 << 20:
+            try:                             # sizes worked out of others: nn.Linear(H + 1, 3), C * 4 * 4
+                v = fn(a.val, b.val)
+            except ArithmeticError:
+                return P(a.name)
+            return P(type(v).__name__, v)
         try:
             x, y = loose(a), loose(b)
         except NoSample:
@@ -2572,7 +2579,7 @@ class Walker:
             return ANY
         if c.fields is not None and any(name == k for k, _ in c.fields):
             return ANY
-        if any(isinstance(b, Ext) and hasattr(b.obj, name) for k in c.mro() for b in k.bases) or c.enum and name in ("name", "value"):
+        if any(isinstance(b, Ext) and outside_has(b.obj, name) for k in c.mro() for b in k.bases) or c.enum and name in ("name", "value"):
             return ANY
         if c.error and name in dir(Exception):
             return ANY
@@ -2747,8 +2754,9 @@ class Walker:
         for x in pos + only:
             if x not in env:
                 env[x] = ANY if free else kw.get(x, f.defaults.get(x, ANY))
+        sizes = self.torch is not None and f.name == "__init__" and isinstance(f.cls, Cls) and self.torch.makes_module(f.cls)
         for x in env:
-            if not (isinstance(env[x], P) and env[x].name == "bool"):
+            if not (isinstance(env[x], P) and (env[x].name == "bool" or sizes)):      # (the sizes of a model's layers)
                 env[x] = self.loosen(env[x])
         if a.vararg:
             elem = None
@@ -3945,6 +3953,20 @@ def harmless(name) -> bool:
     home = [os.path.dirname(os.path.realpath(os.__file__)), os.path.dirname(os.path.realpath(sys.base_prefix + "/DLLs/x"))]
     at = os.path.realpath(spec.origin or "")
     return any(at.startswith(h + os.sep) for h in home) and "site-packages" not in at
+
+
+def outside_has(cls, name: str) -> bool:
+    """A class from outside the program has `name`, or declares it for its objects (`training: bool` in nn.Module, set in
+    its `__init__`)."""
+    if hasattr(cls, name):
+        return True
+    for k in getattr(cls, "__mro__", ()):
+        try:
+            if name in (k.__dict__.get("__annotations__") or getattr(k, "__annotations__", {})):
+                return True
+        except Exception:                # (an annotation that cannot be worked out)
+            return True
+    return False
 
 
 def near(name, known, how=0.7) -> str | None:

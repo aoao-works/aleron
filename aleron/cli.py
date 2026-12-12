@@ -29,11 +29,11 @@ def _report(r: Result, file: str, as_json: bool) -> None:
     print(shown(r.diags, file) if r.diags else "ok")
 
 
-def check_python(file: str) -> Result:
+def check_python(file: str, torch=True) -> Result:
     """A .py file is Python, whatever else Aleron could read it as."""
     from . import plain
     src = _read(file)
-    found = plain.check(src, file, imports_all=True)
+    found = plain.check(src, file, imports_all=True, torch=torch)
     return analyze(src, file) if found is None else learning(src, Result(None, None, found))
 
 
@@ -99,8 +99,10 @@ def cmd_from_python(a) -> int:
     try:
         text, lmap, notes, names, extra = translate_files(src, a.file, allow)
     except Unsupported as u:
-        print(f"{os.path.basename(a.file)}:{u.line} X0001 cannot translate: {u.msg}" + (f"; fix: {u.fix}" if u.fix else ""))
         _log_check(a.file, src, [{"code": "X0001", "line": u.line, "msg": u.msg}])
+        if getattr(a, "fallback", True):
+            return _as_python(a, u)
+        print(f"{os.path.basename(a.file)}:{u.line} X0001 cannot translate: {u.msg}" + (f"; fix: {u.fix}" if u.fix else ""))
         return 1
     out = a.output or os.path.splitext(a.file)[0] + ".ale"
     with open(out, "w", encoding="utf-8") as f:
@@ -166,6 +168,22 @@ def cmd_from_python(a) -> int:
             print("not ok yet: fix each warning, unless intended")
     else:
         print(f"ok (wrote {out})")
+    return 0 if r.ok else 1
+
+
+def _as_python(a, u) -> int:
+    """A program that cannot be translated yet gets the checks of `aleron check`: they follow its shapes through PyTorch itself."""
+    r = check_python(a.file, torch=False)
+    note = f"line {str(u.line).split(':')[0]} cannot be translated to Aleron yet ({u.msg}): checked as Python instead"
+    if a.json:
+        print(json.dumps({"ok": r.ok, "diagnostics": [d.to_json(a.file) for d in r.diags],
+                          "untranslated": {"line": u.line, "msg": u.msg}}, ensure_ascii=False, indent=1))
+        return 0 if r.ok else 1
+    if r.diags:
+        print(shown(r.diags, a.file))
+    print(f"note: {note}")
+    if r.ok and not r.diags:
+        print("ok")
     return 0 if r.ok else 1
 
 

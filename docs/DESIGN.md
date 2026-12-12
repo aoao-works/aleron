@@ -401,7 +401,7 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | E0711 | a web app open to others: `debug=True` on `0.0.0.0`, a JWT that is not verified, CORS for `*` with credentials |
 | W0701 | a password or a key that can be guessed: made by `random`, or kept as a plain hash |
 | W0702 | weak protection: `==` on a signature or a password, `mktemp`, `chmod 0o777`, ECB, a fixed IV or salt, too few rounds, `autoescape=False`, a password in a log |
-| X0001 | (`from-python`) a construct the translator cannot read yet |
+| X0001 | (`from-python`) a construct the translator cannot read yet. Since 0.3 it is no longer an error: the program gets every check of `aleron check` (shapes through PyTorch on the `meta` device included), and a note names the line the translation stopped at |
 
 E06xx are **data-flow checks** (`aleron/flow.py`), run after type checking. They target bugs where types and
 shapes are right, the program runs, and only the result is wrong.
