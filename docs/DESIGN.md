@@ -301,7 +301,10 @@ what the one before it misses.
      author's wish. TCP and UDP only. Of this machine, only what the program itself listens on: a proxy, Docker or the
      debugging port of a browser that listens on 127.0.0.1 would carry anything anywhere (`--allow-net localhost` allows them).
    - *Code*: none that is made while running (`exec`, code objects, pickles that call functions, native calls), no
-     processes, no look at the frames of other code. `multiprocessing`, `ProcessPoolExecutor` and PyTorch's `DataLoader(num_workers=4)`
+     processes, no look at the frames of other code, and no hook that would see it (`sys.settrace`, `sys.monitoring`, a
+     second audit hook); the profiler, which only counts, is let through. When the program ends, what it leaves is dropped
+     while the fence still stands — a `__del__` that runs as Python shuts down is inside the fence like any other code.
+     `multiprocessing`, `ProcessPoolExecutor` and PyTorch's `DataLoader(num_workers=4)`
      run as threads (`procs.py`): the same results, arguments copied as processes copy them, only no faster. (What such a "process"
      does to a global variable, the program sees.)
    - *Imports*: from its own folder only source files that layer 1 has read: no `.pyc`, no native module, and a file that
