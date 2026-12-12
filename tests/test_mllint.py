@@ -168,3 +168,32 @@ def test_clipping_after_the_step(body, want):
     import ast
     from aleron import mllint
     assert [d.code for d in mllint.check(ast.parse(LOOP.replace("BODY", body)))] == want
+
+
+MODES = '''import torch
+from torch import nn
+model = nn.Sequential(nn.Linear(4, 4), nn.Dropout(0.1), nn.Linear(4, 2))
+opt = torch.optim.SGD(model.parameters(), lr=0.1)
+for epoch in range(3):
+    for x in [torch.randn(8, 4)]:
+BODY
+'''
+
+
+@pytest.mark.parametrize("body,want", [
+    ("        opt.zero_grad()\n        model(x).sum().backward()\n        opt.step()\n        model.eval()", ["W0608"]),
+    ("        model.train()\n        opt.zero_grad()\n        model(x).sum().backward()\n        opt.step()\n        model.eval()", []),
+    ("        opt.zero_grad()\n        model(x).sum().backward()\n        opt.step()", []),
+    ("        model.eval()\n        model(x).sum()", []),                        # no step in the loop
+])
+def test_eval_after_the_step_inside_the_batch_loop(body, want):
+    import ast
+    from aleron import mllint
+    assert [d.code for d in mllint.check(ast.parse(MODES.replace("BODY", body))) if d.code == "W0608"] == want
+
+
+def test_eval_after_the_epoch_loop_is_fine():
+    import ast
+    from aleron import mllint
+    src = MODES.replace("BODY", "        opt.zero_grad()\n        model(x).sum().backward()\n        opt.step()\n    model.eval()")
+    assert mllint.check(ast.parse(src)) == []

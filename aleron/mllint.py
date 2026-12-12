@@ -12,6 +12,7 @@
   W0618  an AUC of predicted classes
   W0620  F.dropout in a model without `training=self.training`: it drops units at evaluation too
   W0621  gradients clipped after the step that used them
+  W0608  .eval() after the step in the loop over batches, and .train() only outside it: the next batches train in eval mode
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ def check(tree) -> list:
         nodes = list(inside(scope))
         nodes.sort(key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
         out += labels(nodes) + standardized(nodes) + shuffled(nodes) + split(nodes) + kept(nodes) + classes(nodes) + answers(nodes)
-    out += layers(tree) + training(tree) + probabilities(tree) + dropping(tree) + clipping(tree)
+    out += layers(tree) + training(tree) + probabilities(tree) + dropping(tree) + clipping(tree) + modes(tree)
     return sorted(out, key=lambda d: (d.line, d.col))
 
 
@@ -246,6 +247,32 @@ def clipping(tree) -> list:
             elif n.func.attr in ("clip_grad_norm_", "clip_grad_value_") and stepped:
                 out.append(said("W0621", f"`{n.func.attr}` comes after the optimizer's step: the step used the gradients as they were",
                                 n, f"{n.func.attr}(...) between loss.backward() and optimizer.step()"))
+    return out
+
+
+def modes(tree) -> list:
+    """for xb in batches: ... opt.step(); model.eval() ...: the loop goes on with the model in eval mode."""
+    src = ast.unparse(tree)
+    if not any(k in src for k in ("Dropout", "BatchNorm", "dropout", "batch_norm")):
+        return []
+    out = []
+    for loop in trees.walk(tree):
+        if not isinstance(loop, (ast.For, ast.While, ast.AsyncFor)):
+            continue
+        inner = [n for s in loop.body for n in trees.walk(s) if not isinstance(n, SCOPES)]
+        if any(isinstance(n, (ast.For, ast.While, ast.AsyncFor)) for n in inner):
+            continue                                    # (the innermost loop that steps)
+        calls = sorted((n for n in inner if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and not n.args),
+                       key=lambda n: (n.lineno, n.col_offset))
+        steps = [n for n in calls if n.func.attr == "step" and "sched" not in trees.text(n.func.value).lower()]
+        if not steps or any(n.func.attr == "train" for n in calls):
+            continue
+        late = [n for n in calls if n.func.attr == "eval" and (n.lineno, n.col_offset) > (steps[0].lineno, steps[0].col_offset)]
+        if late:
+            m = trees.text(late[0].func.value)
+            out.append(said("W0608", f"`{m}.eval()` after the step, and `{m}.train()` is not called in this loop: the next "
+                                     f"batches train in eval mode (no dropout, frozen BatchNorm statistics)", late[0],
+                            f"{m}.train() at the start of the loop, or evaluate after it"))
     return out
 
 

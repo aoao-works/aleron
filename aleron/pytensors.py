@@ -189,7 +189,13 @@ class Torch:
 
         def part(x):
             if isinstance(x, ast.Slice):
-                return slice(*(None if y is None else self.real(self.w.ev(y)) for y in (x.lower, x.upper, x.step)))
+                try:
+                    return slice(*(None if y is None else self.real(self.w.ev(y)) for y in (x.lower, x.upper, x.step)))
+                except Unknown:
+                    k = self.batch(x)
+                    if k is None:
+                        raise
+                    return slice(0, k)
             return self.real(self.w.ev(x))
         whole = e.slice.elts if isinstance(e.slice, ast.Tuple) else [e.slice]
         for x in whole:
@@ -202,6 +208,28 @@ class Torch:
         except Unknown:
             return TO(self.torch.Tensor)
         return self.attempt(lambda: t.val[k], ast.unparse(e)[:40], True) or TO(self.torch.Tensor)
+
+    def batch(self, s) -> int | None:
+        """The length of `x[i:i + 32]` or `x[i * 32:(i + 1) * 32]` where `i` is known only when it runs: a whole batch. What
+        fails for a whole batch fails when the program runs, which takes whole batches (all but perhaps the last)."""
+        if s.step is not None or s.lower is None or s.upper is None:
+            return None
+        lo, hi = s.lower, s.upper
+        same = lambda a, b: ast.dump(a) == ast.dump(b)
+        k = None
+        if isinstance(hi, ast.BinOp) and isinstance(hi.op, ast.Add) and same(hi.left, lo):
+            k = hi.right                                              # x[i:i + k]
+        elif isinstance(lo, ast.BinOp) and isinstance(lo.op, ast.Mult) and isinstance(hi, ast.BinOp) and isinstance(hi.op, ast.Mult) \
+                and same(lo.right, hi.right) and isinstance(hi.left, ast.BinOp) and isinstance(hi.left.op, ast.Add) \
+                and same(hi.left.left, lo.left) and isinstance(hi.left.right, ast.Constant) and hi.left.right.value == 1:
+            k = lo.right                                              # x[i * k:(i + 1) * k]
+        if k is None:
+            return None
+        try:
+            v = self.real(self.w.ev(k))
+        except Unknown:
+            return None
+        return v if type(v) is int and v > 0 else None
 
     def op(self, sign, fn, a, b):
         tensors = [self.is_tensor(x) for x in (a, b)]

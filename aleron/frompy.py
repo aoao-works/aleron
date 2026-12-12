@@ -48,7 +48,7 @@ ALTERNATIVES = {
     "max_pool2d": "nn.MaxPool2d(k) as a layer in __init__",
 }
 NOOP_METHODS = {"clone", "detach", "cpu", "numpy", "contiguous", "cuda", "requires_grad_", "copy", "tolist"}
-SKIP_CALLS = {"zero_grad", "train", "eval", "manual_seed", "seed", "set_num_threads", "use_deterministic_algorithms",
+SKIP_CALLS = {"zero_grad", "train", "eval", "clip_grad_norm_", "clip_grad_value_", "manual_seed", "seed", "set_num_threads", "use_deterministic_algorithms",
               "requires_grad_"}
 MODULE_ROOTS = {"torch", "nn", "F", "np", "numpy", "math", "copy", "random", "optim", "functional"}
 FLOAT_FNS = {"sqrt": math.sqrt, "exp": math.exp, "log": math.log, "floor": math.floor, "ceil": math.ceil}

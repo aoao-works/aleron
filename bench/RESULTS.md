@@ -180,6 +180,15 @@ the logs, the run folders and the arm label `kata` use that name.
 16. **What an AI reads.** Diagnostics are one line each, an uncaught error three lines, a syntax error one line. Over the past checks that found
     something, 30% fewer tokens.
 
+17. **Well-known silent mistakes in ordinary PyTorch code (bench/silent).** A plain training script (an MLP with Dropout,
+    `CrossEntropyLoss`, clipping, an accuracy at the end) and 17 mistakes that are well known in PyTorch code, each one
+    line changed: no `zero_grad`, `total += loss`, softmax or argmax over the batch, `F.dropout` without
+    `training=self.training`, clipping after the step, `.eval()` left on after the first step, labels shuffled apart
+    from inputs, and so on. Twelve of them run to the end and print a plausible number. `aleron check` reports all 17
+    before the program runs, with no finding on the script itself; pyflakes 4.1 reports none of them. The mistakes were
+    chosen by the people who built the checker, and the checks were written to find them: this measures coverage of
+    known mistakes, not of new ones. `python bench/silent/run.py`
+
 ## Limits
 
 - The benchmark is small: one or two trials per task, mostly with one model.

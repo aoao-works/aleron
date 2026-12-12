@@ -24,6 +24,11 @@ Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorc
 - W0619: `softmax`, `log_softmax` or `argmax` over dim 0 (or `argmax` without a dim) of a model's scores `[N, C]`.
 - W0620: `F.dropout` in a module without `training=self.training`.
 - W0621: gradients clipped after `optimizer.step()`.
+- W0608 in `aleron check` too: `.eval()` after the step in the loop over batches, with no `.train()` in it.
+- A batch cut out at a place known only when it runs (`x[i:i + 32]`, `x[i * 32:(i + 1) * 32]`) is checked as
+  a whole batch: a layer of the wrong size behind it was silent.
+- `bench/silent`: 17 well-known mistakes of PyTorch training code, each one line; `aleron check` finds all 17 before
+  running, pyflakes none.
 
 **Tools**
 

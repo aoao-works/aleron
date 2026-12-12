@@ -375,7 +375,7 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0605 | a decision inside a loop depends on a metric computed on rows the model trains on: early stopping or selection on training data |
 | W0606 | the test score uses the model as trained last, after a loop that selected a best epoch |
 | W0607 | (`from-python`) Dropout or BatchNorm, but `.eval()` is never called |
-| W0608 | (`from-python`) `.eval()` inside the training loop and `.train()` never called |
+| W0608 | `.eval()` after the step inside the loop over batches, and `.train()` not called in it: the next batches train in eval mode |
 | W0609 | The label column of a table is also one of the input columns |
 | W0610 | A layer that adds nothing: Linear after Linear, or a ReLU on the scores cross_entropy gets |
 | W0611 | Standardizing that adds the mean: `(x + mean) / std` |

@@ -205,3 +205,16 @@ def test_softmax_and_argmax_across_the_examples(line, want, tmp_path):
 ])
 def test_argmax_of_all_the_numbers(line, want, tmp_path):
     assert warnings_of(SCORES.replace("LINE", line), tmp_path) == want
+
+
+@pytest.mark.parametrize("slices,want", [
+    ("x[i:i + 32]", [("E0301", 8)]),                  # a whole batch of 32 rows into a layer that takes 10 features
+    ("x[i * 32:(i + 1) * 32]", [("E0301", 8)]),
+    ("x[i:i + n]", []),                               # (n known only when it runs)
+    ("x[i:j]", []),
+])
+def test_a_batch_cut_out_where_it_starts_is_known_only_when_it_runs(slices, want, tmp_path):
+    src = ("import torch\nfrom torch import nn\nx = torch.randn(256, 20)\nmodel = nn.Linear(10, 2)\n"
+           "n = int(input())\nj = int(input())\nfor i in range(int(input())):\n"
+           f"    print(model({slices}))\n")
+    assert errors(src, tmp_path) == want
