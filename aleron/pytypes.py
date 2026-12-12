@@ -492,6 +492,12 @@ def find(tree, files=(), implicit=False) -> list:
     return sorted(w.out, key=lambda d: (d.line, d.col))
 
 
+# modules whose package is called otherwise
+PYPI = {"cv2": "opencv-python", "PIL": "pillow", "sklearn": "scikit-learn", "yaml": "pyyaml", "skimage": "scikit-image",
+        "bs4": "beautifulsoup4", "dateutil": "python-dateutil", "dotenv": "python-dotenv", "jwt": "pyjwt", "attr": "attrs",
+        "Crypto": "pycryptodome", "serial": "pyserial", "usb": "pyusb", "magic": "python-magic", "docx": "python-docx",
+        "pptx": "python-pptx", "fitz": "pymupdf", "google.protobuf": "protobuf", "gi": "pygobject", "OpenGL": "pyopengl"}
+
 # the parts of PyTorch whose names are the same everywhere
 ENUMS = ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")
 TORCH = {"torch", "torch.nn", "torch.nn.functional", "torch.optim", "torch.utils.data", "torch.optim.lr_scheduler", "aleron.torchlib"}
@@ -1562,7 +1568,9 @@ class Walker:
                 return ANY
         try:
             if not self.quiet and not self.trying and not self.paths and top not in self.files and importlib.util.find_spec(top) is None:
-                self.report("E0101", f"there is no module `{top}`", node, near(top, sys.stdlib_module_names, 0.85))
+                fix = near(top, sys.stdlib_module_names, 0.85)
+                self.report("E0101", f"there is no module `{top}`" + ("" if fix else " (not installed for this Python)"), node,
+                            fix or f"pip install {PYPI.get(top, top)}, or run Aleron with the project's Python: python -m aleron")
         except (ImportError, ValueError):
             pass
         return ANY

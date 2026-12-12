@@ -105,3 +105,42 @@ def test_which_layer_of_a_sequential(tmp_path):
     f.write_text(src, encoding="utf-8")
     [d] = plain.check(src, str(f), imports_all=True)
     assert d.msg.startswith("item 2 of `Sequential`: `Conv2d` takes 8 channels") and d.fix.startswith("nn.Conv2d(16, 32")
+
+
+def test_split_of_a_shape_that_is_not_known(tmp_path):
+    """`q, k, v = x.chunk(3, -1)` where x comes from a layer of unknown size (pytorch/tutorials sdpa)."""
+    src = ("import torch\nfrom torch import nn\n\nclass A(nn.Module):\n    def __init__(self, d):\n        super().__init__()\n"
+           "        self.c = nn.Linear(d, 3 * d)\n\n    def forward(self, x):\n        q, k, v = self.c(x).chunk(3, -1)\n"
+           "        return q + k + v\n\nprint(A(int(input()))(torch.randn(2, 4)))\n")
+    assert errors(src, tmp_path) == []
+
+
+def test_attributes_that_parametrize_adds(tmp_path):
+    """register_parametrization gives a layer `.parametrizations` (pytorch/tutorials parametrizations)."""
+    src = ("import torch\nfrom torch import nn\nimport torch.nn.utils.parametrize as parametrize\n\n"
+           "class Sym(nn.Module):\n    def forward(self, X):\n        return X.triu() + X.triu(1).transpose(-1, -2)\n\n"
+           "layer = nn.Linear(3, 3)\nparametrize.register_parametrization(layer, 'weight', Sym())\n"
+           "print(layer.parametrizations.weight.original)\n")
+    assert errors(src, tmp_path) == []
+    assert errors("import torch\nfrom torch import nn\nlayer = nn.Linear(3, 3)\nprint(layer.wieght)\n", tmp_path) == [("E0101", 4)]
+
+
+def test_a_library_that_is_not_installed(tmp_path):
+    f = tmp_path / "prog.py"
+    f.write_text("import cv2\nprint(cv2)\n", encoding="utf-8")
+    [d] = [d for d in plain.check(f.read_text(), str(f), imports_all=True) if d.code == "E0101"]
+    assert "not installed" in d.msg and d.fix.startswith("pip install opencv-python")
+
+
+@pytest.mark.parametrize("layers,want", [
+    ("nn.Flatten(), nn.Linear(784, 512), nn.ReLU(), nn.Linear(256, 10)", [("E0301", 3)]),
+    ("nn.Conv2d(1, 32, 3), nn.BatchNorm2d(32), nn.ReLU(), nn.MaxPool2d(2), nn.Conv2d(32, 64, 3), nn.BatchNorm2d(32)", [("E0301", 3)]),
+    ("nn.Conv2d(1, 32, 3), nn.ReLU(), nn.Conv2d(16, 64, 3)", [("E0301", 3)]),
+    ("nn.Linear(10, 20), nn.LayerNorm(20), nn.GELU(), nn.Dropout(0.1), nn.Linear(20, 5)", []),
+    ("nn.Conv2d(3, 8, 3), nn.ReLU(), nn.Flatten(), nn.Linear(100, 10)", []),      # (what Flatten gives depends on the input)
+    ("nn.Linear(10, 20), nn.Unflatten(1, (4, 5)), nn.Linear(5, 3)", []),
+])
+def test_layers_of_a_sequential_that_cannot_follow_each_other(layers, want, tmp_path):
+    """Whatever the input is: the shapes of a DataLoader's batches are often not known before running."""
+    src = f"import torch\nfrom torch import nn\nnet = nn.Sequential({layers})\nprint(net)\n"
+    assert errors(src, tmp_path) == want

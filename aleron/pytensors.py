@@ -25,6 +25,9 @@ from_numpy as_tensor index_add scatter scatter_add flip roll square reciprocal l
 SKIP = {"item", "tolist", "numpy", "backward", "register_hook", "retain_grad", "requires_grad_", "share_memory_", "pin_memory",
         "__array__", "apply_", "map_", "cuda", "to", "type", "new_tensor", "nonzero", "unique", "bincount"}
 FULL = 10_000_000_000
+GROW = ("parametriz", "prune", "weight_norm", "spectral_norm", "add_module", "register_", "setattr", "fuse", "quantiz")
+# what gives as many tensors as a size says
+SPLITS = {"chunk", "split", "unbind", "tensor_split", "split_with_sizes", "hsplit", "vsplit", "dsplit", "unsafe_chunk", "unsafe_split"}
 
 
 class Unknown(Exception):
@@ -49,6 +52,10 @@ class Torch:
         import torch
         self.w, self.torch, self.nn = walker, torch, torch.nn
         self.tensor = TO(torch.Tensor)
+        # a module may get attributes that its class does not make: parametrize.register_parametrization(layer, ...),
+        # prune.l1_unstructured(layer, ...) (weight_orig), m.register_buffer(...), m.add_module(...)
+        self.grows = any(isinstance(n, ast.Call) and any(k in trees.text(n.func) for k in GROW)
+                         for n in trees.walk(walker.tree))
 
     def is_tensor(self, t) -> bool:
         return isinstance(t, TO) and t.cls is self.torch.Tensor
@@ -125,7 +132,10 @@ class Torch:
         try:
             with warnings.catch_warnings(), torch.device("meta"), torch.no_grad():
                 warnings.simplefilter("ignore")
-                return self.give(do(), exact)
+                got = do()
+                if not exact and type(got) in (tuple, list) and name.lstrip(".") in SPLITS:
+                    return T.Seq("tuple", TO(torch.Tensor))     # (as many as a shape that is not known gives)
+                return self.give(got, exact)
         except NotImplementedError as ex:
             if "missing the required \"forward\"" in str(ex):
                 raise Wrong("E0202", f"`{name}`: {first(ex)}") from None
@@ -161,6 +171,8 @@ class Torch:
                 raise Wrong("E0101", f"`{t.cls.__name__}` has no `{name}`", T.near(name, dir(t.cls)))
             return ANY
         if not hasattr(t.val, name):
+            if self.grows:
+                return ANY
             raise Wrong("E0101", f"`{t.cls.__name__}` has no `{name}`", T.near(name, dir(t.val)))
         v = getattr(t.val, name)
         if isinstance(v, (torch.Tensor, self.nn.Module, int, float, str)):
@@ -264,6 +276,39 @@ class Torch:
             raise Wrong("E0301", f"`{kind}` takes [..., {m.input_size}] (input_size), got {list(shape)}",
                         f"nn.{kind}({shape[-1]}, {m.hidden_size}, ...)")
 
+    def chain(self, seq) -> None:
+        """Layers of a Sequential that cannot follow each other, whatever comes in: Linear(784, 512) then Linear(256, 10)."""
+        nn = self.nn
+        keeps = (nn.ReLU, nn.GELU, nn.Tanh, nn.Sigmoid, nn.SiLU, nn.LeakyReLU, nn.ELU, nn.Mish, nn.Softplus, nn.Hardswish,
+                 nn.Dropout, nn.Dropout1d, nn.Dropout2d, nn.Dropout3d, nn.AlphaDropout, nn.Identity, nn.PReLU, nn.ReLU6,
+                 nn.Softmax, nn.LogSoftmax, nn.MaxPool1d, nn.MaxPool2d, nn.MaxPool3d, nn.AvgPool1d, nn.AvgPool2d, nn.AvgPool3d,
+                 nn.AdaptiveAvgPool1d, nn.AdaptiveAvgPool2d, nn.AdaptiveAvgPool3d, nn.AdaptiveMaxPool2d, nn.ZeroPad2d,
+                 nn.ReflectionPad2d, nn.ReplicationPad2d, nn.Upsample)
+        feats = chans = None                 # the last dim after Linear layers; the channels after convolutions
+        for k, m in enumerate(seq):
+            kind = type(m)
+            if kind is nn.Linear:
+                if feats is not None and m.in_features != feats:
+                    raise Wrong("E0301", f"item {k} of `Sequential`: `Linear({m.in_features} -> {m.out_features})` follows a layer "
+                                         f"that gives {feats} features", f"nn.Linear({feats}, {m.out_features})")
+                feats, chans = m.out_features, None
+            elif kind in (nn.Conv1d, nn.Conv2d, nn.Conv3d, nn.ConvTranspose1d, nn.ConvTranspose2d, nn.ConvTranspose3d):
+                if chans is not None and m.in_channels != chans:
+                    raise Wrong("E0301", f"item {k} of `Sequential`: `{kind.__name__}` takes {m.in_channels} channels, but the layer "
+                                         f"before gives {chans}", f"nn.{kind.__name__}({chans}, {m.out_channels}, ...)")
+                chans, feats = m.out_channels, None
+            elif kind in (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d, nn.InstanceNorm2d, nn.GroupNorm):
+                have = m.num_channels if kind is nn.GroupNorm else m.num_features
+                was = chans if chans is not None else feats if kind is nn.BatchNorm1d else None
+                if was is not None and have != was:
+                    raise Wrong("E0301", f"item {k} of `Sequential`: `{kind.__name__}({have})` follows a layer that gives {was}",
+                                f"nn.{kind.__name__}({was})")
+            elif kind is nn.LayerNorm and feats is not None and tuple(m.normalized_shape) != (feats,):
+                raise Wrong("E0301", f"item {k} of `Sequential`: `LayerNorm({list(m.normalized_shape)})` follows a layer that gives "
+                                     f"{feats} features", f"nn.LayerNorm({feats})")
+            elif not isinstance(m, keeps):
+                feats = chans = None
+
     def method(self, t, name, args, kw, e):
         torch = self.torch
         if self.is_module(t):
@@ -305,6 +350,8 @@ class Torch:
                         if isinstance(x, (P, Ext, T.Func)) or self.is_tensor(x):
                             raise Wrong("E0201", f"`Sequential` takes modules, not {T.article(x)}")
                 got = self.run(obj, args, kw, name)
+                if obj is nn.Sequential and isinstance(got, TO) and got.val is not None:
+                    self.chain(got.val)
                 return got if got is not None else TO(obj)
             if issubclass(obj, torch.optim.Optimizer):
                 return self.optimizer(obj, args, kw, name)
