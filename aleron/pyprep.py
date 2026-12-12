@@ -165,6 +165,15 @@ def _only_len(name: str, nodes) -> bool:
     return bool(reads) and len(reads) == len(lens)
 
 
+# a part of the program runs while it is checked: behind the fence of guard.py, like all of it later
+_FENCED = '''
+import sys
+sys.path.append(sys.argv[2])
+from aleron import guard, local
+local.install({}, ".")
+guard.keep_env()
+guard.install([__file__], writes=[sys.argv[1]])
+'''
 _PROBE = '''
 import json as __json, sys as __sys
 __rec = []
@@ -298,9 +307,9 @@ def _probe(text: str, data: str):
         probe_py = os.path.join(tmp, "probe.py")
         rec = os.path.join(tmp, "rec.json")
         with open(probe_py, "w", encoding="utf-8") as f:
-            f.write(text)
+            f.write(_FENCED + text)
         try:
-            subprocess.run([sys.executable, probe_py, rec], cwd=data, capture_output=True, env=env,
+            subprocess.run([sys.executable, probe_py, rec, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))], cwd=data, capture_output=True, env=env,
                            timeout=300, stdin=subprocess.DEVNULL)
             with open(rec, encoding="utf-8") as f:
                 snaps = json.load(f)

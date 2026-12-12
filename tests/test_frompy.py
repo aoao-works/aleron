@@ -384,7 +384,7 @@ print(f"acc={accuracy(model, x, y)}")
     r = subprocess.run([sys.executable, "-m", "aleron", "from-python", str(p)], capture_output=True, text=True, cwd=tmp_path)
     assert "W0605" in r.stdout, r.stdout + r.stderr
     assert "np.random.default_rng" in r.stdout
-    assert "not ok: the W06xx warning above means the reported result cannot be trusted" in r.stdout, r.stdout
+    assert "not ok: with a W06xx the result cannot be trusted" in r.stdout, r.stdout
 
 
 def test_constant_lists_in_for_loops():

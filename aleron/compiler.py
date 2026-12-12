@@ -61,7 +61,7 @@ def load(src: str, path: str | None) -> tuple[A.Program | None, list[Diag]]:
                     continue
                 seen.add(p)
                 try:
-                    with open(p, encoding="utf-8") as f:
+                    with open(p, encoding="utf-8-sig") as f:
                         sub = f.read()
                 except OSError as ex:
                     diags.append(Diag("E0103", f"cannot read used file \"{it.path}\" ({ex.strerror or ex})",
@@ -96,15 +96,17 @@ def analyze(src: str, path: str | None = None) -> Result:
 
 def learning(src: str, r: Result) -> Result:
     """The mistakes of machine learning that leave a program running (mllint.py)."""
-    if ("nn." in src or "cross_entropy" in src or "torch" in src or ".std(" in src) and len(diagnostics.FILES) <= 1:
+    if ("sklearn" in src or "nn." in src or "cross_entropy" in src or "torch" in src or ".std(" in src) and len(diagnostics.FILES) <= 1:
         import ast
         from . import mllint
         try:
             tree = ast.parse(src)
         except (SyntaxError, ValueError):
             return r
-        told = {d.line for d in r.diags}
-        r.diags += [d for d in mllint.check(tree) if d.line not in told]
+        told, codes = {d.line for d in r.diags}, {d.code for d in r.diags}
+        from .pycheck import mode_checks
+        r.diags += [d for d in [*mllint.check(tree), *(mode_checks(src) if "no_grad" in src and mllint.alone(tree) and not codes & {"W0607", "W0608"} else ())]
+                    if d.line not in told and not (d.code == "W0613" and "E0307" in codes)]
     return r
 
 
@@ -129,7 +131,7 @@ def examine(src: str, path: str | None) -> Result:
 def native(src: str, path: str | None) -> Result:
     prog, diags = load(src, path)
     if prog is None or any(d.severity == "error" for d in diags):
-        return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, place(diags))
+        return plain_python(src, path, [d for d in diags if d.code == "E0001"]) or Result(None, None, never_closed(src, place(diags)))
     failures.mark(prog)
     lift.lift(prog)
     inout.mark(prog)
@@ -185,6 +187,20 @@ def unlike(src: str) -> list:
 
 
 
+def never_closed(src: str, diags: list) -> list:
+    """Of a bracket or a quote that is not closed, Python's parser says where it was opened."""
+    if len(diags) == 1 and diags[0].code == "E0001" and not diags[0].file:
+        import ast
+        try:
+            ast.parse(src)
+        except SyntaxError as ex:
+            if ("never closed" in ex.msg or "unterminated" in ex.msg) and ex.lineno <= diags[0].line:
+                return [Diag("E0001", ex.msg, ex.lineno, ex.offset or 1)]
+        except ValueError:
+            pass
+    return diags
+
+
 def plain_python(src: str, path: str | None, beyond: list) -> Result | None:
     """A Python program with something in it that Aleron does not know (`beyond`)."""
     if not beyond or len(diagnostics.FILES) > 1 or interpolates(src):
@@ -215,9 +231,9 @@ def check(prog: A.Program) -> tuple:
 
 def extern_safety(chk) -> list[Diag]:
     """What the Python behind `extern` may not do (pysafe.py): found before any of it runs."""
-    if not chk.pyfiles or os.environ.get("ALERON_TRUST_EXTERN"):
+    from .guard import allowed_hosts, trusts_extern
+    if not chk.pyfiles or trusts_extern():
         return []
-    from .guard import allowed_hosts
     from .pysafe import safety_tree
     out = []
     for path, d in safety_tree([p for p, tree in chk.pyfiles.items() if tree is not None], allowed_hosts()):

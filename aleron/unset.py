@@ -39,7 +39,11 @@ def find(tree) -> list:
         if not dynamic:
             mine += [d for d in early(scope, shared | set(dir(builtins)) if scope is tree else set()) if d.line not in {m.line for m in mine}]
         out += mine
-    return out
+    asked = {f"`{n.id}` may" for t in trees.walk(tree) if isinstance(t, ast.Try) and any(h.type is not None and "NameError" in trees.text(h.type)
+             for h in t.handlers) for s in t.body for n in trees.walk(s) if isinstance(n, ast.Name)}
+    asked |= {f"`{n.left.value}` may" for n in trees.walk(tree) if isinstance(n, ast.Compare) and isinstance(n.left, ast.Constant) and isinstance(
+        n.comparators[0], ast.Call) and called(n.comparators[0]) in ("globals", "locals", "vars", "dir")}
+    return [d for d in out if not any(d.msg.startswith(a) for a in asked)]
 
 
 def early(scope, skip) -> list:

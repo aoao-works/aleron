@@ -26,7 +26,7 @@ for a in sorted((B/"reference/short").glob("*.ale")):
     n = lambda f: len(enc.encode(f.read_text(encoding="utf-8"))) if f.exists() else 0
     x, y, o = n(p), n(a), n(old); P+=x; A+=y; O+=o
     d = B/"data"/a.stem; cwd = d if d.exists() else B
-    r1 = run([sys.executable, str(p)], cwd); r2 = run([sys.executable, "-m", "aleron", "run", str(a)], cwd)
+    r1 = run([sys.executable, str(p)], cwd); r2 = run([sys.executable, "-m", "aleron", "run", "--allow-net", "127.0.0.1", str(a)], cwd)
     tp += r1[0]; ta += r2[0]
     print(f"{a.stem:11} tok py {x:5} ale {y:5} (old {o:5}) {y/x-1:+.0%}  time py {r1[0]:6.2f} ale {r2[0]:6.2f}  rc {r1[1]} {r2[1]}")
     L = lambda s: " | ".join(s.splitlines()[-3:])[:150]

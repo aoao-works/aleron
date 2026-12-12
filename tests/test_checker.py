@@ -539,12 +539,16 @@ def test_tuple_index_suggests_destructuring():
     assert d.code == "E0001" and "let (a, b) = t" in d.fix
 
 
-def test_check_output_names_the_guide_topic(capsys):
+def test_check_output_is_short(capsys):
     from aleron.cli import _report
     src = 'fn main() {\n  let n: Int = 2.0\n  print("{n}")\n}\n'
-    _report(analyze(src, "t.ale"), "t.ale", False)
-    out = capsys.readouterr().out
-    assert out.strip().splitlines()[-1] == "more, only if a fix is unclear: aleron guide types"
+    _report(analyze(src, "t.ale"), "/a/long/path/t.ale", False)
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0] == "t.ale:2 E0201 `n` is declared as Int but the value is Float; fix: int(2.0)"
+    _report(analyze("\n".join(f"print(q{i})" for i in range(30)), "t.ale"), "t.ale", False)
+    assert capsys.readouterr().out.splitlines()[-1] == "and 20 more"
+    _report(analyze("print(q)\nprint(q)\n", "t.ale"), "t.ale", False)
+    assert capsys.readouterr().out.startswith("t.ale:1,2 E0101 ")
 
 
 def test_guide_example_checks_clean():
@@ -774,3 +778,8 @@ def test_for_over_a_list_of_values():
 def test_slices_inside_interpolation_are_not_format_specs():
     assert codes('fn main() {\n  let x = randn([4, 3, 2], seed=0)\n  print("{sum(x[:, 1, :])} {x[1:].sum()}")\n}\n') == []
     assert codes('fn main() {\n  let e = 1.5\n  print("{e:.3f}")\n}\n') == []
+
+
+def test_letters_and_digits_beyond_ascii():
+    for src in ("fn main() {\n  let é = 1\n}\n", "fn main() {\n  let a = ²\n}\n", "fn main() {\n  let a = ٣\n}\n"):
+        assert codes(src) == ["E0001"], src
