@@ -322,6 +322,8 @@ assert got, 'capability denied'
     "a raw socket": "import socket\nsocket.socket(socket.AF_INET, socket.SOCK_RAW, 1)",
     "a library with its own files": "import sys\nsys.path.insert(0, sys.argv[1])\nimport h5py",
 }
+if sys.version_info < (3, 12):
+    del PY_ATTACKS["monitoring"]             # (sys.monitoring came in 3.12)
 if os.name == "nt":
     PY_ATTACKS |= {
         "the registry": "import winreg\nwinreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment')",
