@@ -3524,9 +3524,15 @@ class Checker:
             return UNKNOWN
         s, en = bounds
         if self.py:
-            n = self.piece(s, en, t.dims[0], 0, e)
+            n = self.piece(s, en, t.dims[0], 0, e, tuple(None if x is None else expr_key(x) for x in (e.start, e.end)))
             return TensorT(t.dtype, (n,) + t.dims[1:]) if n is not None else UNKNOWN
-        n = en - s if s is not None and en is not None else self.fresh()
+        if s is not None and en is not None:
+            n = en - s
+        else:                                   # x[i % 64:i % 64 + 32] and y[i % 64:i % 64 + 32] of as many rows are as long
+            key = (*(None if x is None else expr_key(x) for x in (e.start, e.end)), str(t.dims[0]))
+            if key not in self.pieces:
+                self.pieces[key] = self.fresh()
+            n = self.pieces[key]
         if n.is_const() and n.value() <= 0:
             self.error("E0301", f"empty slice: {src_of(e.start)}..{src_of(e.end)} has length {n}", e)
             return UNKNOWN
@@ -3536,11 +3542,17 @@ class Checker:
             return UNKNOWN
         return TensorT(t.dtype, (n,) + t.dims[1:])
 
-    def piece(self, s, en, d, k: int, e):
-        """The size of `x[s:en]` along dim k of size d, as Python counts: from the end where it is negative."""
+    def piece(self, s, en, d, k: int, e, text=None):
+        """The size of `x[s:en]` along dim k of size d, as Python counts: from the end where it is negative. `text`: the
+        bounds as written, for bounds that are no size (x[i % 64:i % 64 + 32] and y[i % 64:i % 64 + 32] are as long)."""
         e.py = True
         if s is None or en is None:
-            return self.fresh()
+            if text is None or None in text or s is None and en is not None and en.is_const():
+                return self.fresh()
+            key = (*text, str(d))
+            if key not in self.pieces:
+                self.pieces[key] = self.fresh()
+            return self.pieces[key]
         s, en = (d + b if b.is_const() and b.value() < 0 else b for b in (s, en))
         if en.is_const() and d.is_const() and en.value() > d.value():
             if k:

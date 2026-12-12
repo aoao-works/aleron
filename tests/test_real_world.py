@@ -144,3 +144,52 @@ def test_layers_of_a_sequential_that_cannot_follow_each_other(layers, want, tmp_
     """Whatever the input is: the shapes of a DataLoader's batches are often not known before running."""
     src = f"import torch\nfrom torch import nn\nnet = nn.Sequential({layers})\nprint(net)\n"
     assert errors(src, tmp_path) == want
+
+
+def test_the_same_slice_of_inputs_and_labels(tmp_path):
+    """x[i % 64:i % 64 + 32] and y[i % 64:i % 64 + 32]: as many rows, though the length is known only when it runs."""
+    src = ("import torch\nimport torch.nn.functional as F\nfrom torch import nn\n\nx = torch.randn(64, 20)\n"
+           "y = (x[:, 0] > 0).long()\nmodel = nn.Linear(20, 2)\nfor i in range(0, 256, 32):\n"
+           "    xb, yb = x[i % 64:i % 64 + 32], y[i % 64:i % 64 + 32]\n    print(F.cross_entropy(model(xb), yb))\n")
+    assert errors(src, tmp_path) == []
+
+
+SCORES = '''import torch
+import torch.nn.functional as F
+from torch import nn
+
+
+class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(20, 3)
+        self.attn = nn.Linear(20, 1)
+
+    def forward(self, x):
+        w = F.softmax(self.attn(x), dim=0)     # weights over the rows of x, on purpose
+        return self.fc(x * w)
+
+
+model = Net()
+x = torch.randn(64, 20)
+LINE
+'''
+
+
+def warnings_of(src, tmp_path):
+    f = tmp_path / "prog.py"
+    f.write_text(src, encoding="utf-8")
+    return [(d.code, d.line) for d in plain.check(src, str(f), imports_all=True)]
+
+
+@pytest.mark.parametrize("line,want", [
+    ("print(F.softmax(model(x), dim=0))", [("W0619", 19)]),
+    ("p = model(x).softmax(0)\nprint(p)", [("W0619", 19)]),
+    ("p = torch.softmax(model(x), 1)\nprint(p.argmax(0))", [("W0619", 20)]),
+    ("print(F.log_softmax(model(x), dim=-2))", [("W0619", 19)]),
+    ("print(F.softmax(model(x), dim=1), model(x).argmax(1), model(x).argmax(dim=-1))", []),
+    ("print(F.softmax(model(x)[0], dim=0))", []),                  # one example: its classes
+    ("print(F.softmax(model(x[0]), dim=0))", []),
+])
+def test_softmax_and_argmax_across_the_examples(line, want, tmp_path):
+    assert warnings_of(SCORES.replace("LINE", line), tmp_path) == want

@@ -116,3 +116,55 @@ def test_what_the_test_must_not_show(src, want):
 def test_a_plain_program_of_pytorch():
     src = NET.replace("LAST", ", nn.Softmax(dim=1)").replace("ZERO", "pass").replace("BACK", "loss.backward()").replace("STEP", "opt.step()").replace("KEPT", "loss.item()")
     assert {"W0612", "W0613"} <= {d.code for d in analyze(src).diags}
+
+
+DROP = '''import torch
+import torch.nn.functional as F
+from torch import nn
+
+
+class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(20, 2)
+
+    def forward(self, x):
+        return self.fc(CALL)
+'''
+
+
+@pytest.mark.parametrize("call,want", [
+    ("F.dropout(x, 0.5)", ["W0620"]),
+    ("F.dropout2d(x, p=0.2)", ["W0620"]),
+    ("F.dropout(x, 0.5, training=self.training)", []),
+    ("F.dropout(x, 0.5, self.training)", []),
+    ("F.dropout(x, 0.5, training=True)", []),             # on purpose (Monte Carlo dropout)
+    ("nn.functional.dropout(x, **kw)", []),
+])
+def test_functional_dropout_in_a_model(call, want):
+    import ast
+    from aleron import mllint
+    assert [d.code for d in mllint.check(ast.parse(DROP.replace("CALL", call).replace("**kw", "**{'p': 0.1}")))] == want
+
+
+LOOP = '''import torch
+from torch import nn
+model = nn.Linear(4, 2)
+opt = torch.optim.SGD(model.parameters(), lr=0.1)
+scaler = torch.amp.GradScaler()
+for x in [torch.randn(8, 4)]:
+BODY
+'''
+
+
+@pytest.mark.parametrize("body,want", [
+    ("    opt.zero_grad()\n    model(x).sum().backward()\n    opt.step()\n    nn.utils.clip_grad_norm_(model.parameters(), 1.0)", ["W0621"]),
+    ("    opt.zero_grad()\n    model(x).sum().backward()\n    nn.utils.clip_grad_norm_(model.parameters(), 1.0)\n    opt.step()", []),
+    ("    scaler.scale(model(x).sum()).backward()\n    scaler.unscale_(opt)\n    nn.utils.clip_grad_value_(model.parameters(), 1.0)\n"
+     "    scaler.step(opt)\n    scaler.update()\n    opt.zero_grad()", []),
+    ("    model(x).sum().backward()\n    if x.sum() > 0:\n        nn.utils.clip_grad_norm_(model.parameters(), 1.0)\n        opt.step()\n        opt.zero_grad()", []),
+])
+def test_clipping_after_the_step(body, want):
+    import ast
+    from aleron import mllint
+    assert [d.code for d in mllint.check(ast.parse(LOOP.replace("BODY", body)))] == want

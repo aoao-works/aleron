@@ -2689,13 +2689,13 @@ class Walker:
         if isinstance(f, Ext):
             return self.call_ext(f.obj, args, kw, e)
         if hasattr(f, "sig"):
-            return self.torch.call_object(f, args, kw)
+            return self.torch.model_out(self.torch.call_object(f, args, kw), e)
         if isinstance(f, Inst) and self.torch is not None and not f.cls.vague() and f.cls.find("__call__") is None and \
                 any(isinstance(b, Ext) and b.obj is self.torch.nn.Module for c in f.cls.mro() for b in c.bases):
             go = f.cls.find("forward")
             if go is None:
                 raise Wrong("E0202", f"the model `{f.cls.name}` has no `forward`")
-            return self.call(go.bind(f), args, kw, e) if isinstance(go, Func) else ANY
+            return self.torch.model_out(self.call(go.bind(f), args, kw, e), e) if isinstance(go, Func) else ANY
         if isinstance(f, Inst) and (f.cls.vague() or f.cls.find("__call__") is not None):
             return self.method(f, "__call__", args, e) if not kw else ANY
         if isinstance(f, (XI, Sup)):

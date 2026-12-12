@@ -386,6 +386,9 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0616 | a scaler (PCA, SMOTE, ...) fitted on all rows before the split, or again on the test rows |
 | W0617 | `total += loss` without `.item()` |
 | W0618 | an AUC or a log loss of predicted classes |
+| W0619 | `softmax`, `log_softmax` or `argmax` over dim 0 of a model's scores `[N, C]`: across the examples instead of the classes |
+| W0620 | `F.dropout` in a module without `training=self.training`: units are dropped in `.eval()` too |
+| W0621 | gradients clipped after `optimizer.step()`: the clipping does nothing |
 | E0604 | predictions and targets in different row orders (only one side shuffled) |
 | E0605 | `step(opt, loss)` where the loss does not use the model `opt` was created from |
 | E0701 | (`from-python`) runs code from text or files: `eval`, `exec`, `__import__`, `importlib`, pickle-family loads, `torch.load(weights_only=False)`, `np.load(allow_pickle=True)`, unsafe `yaml.load`, `trust_remote_code=True` |

@@ -35,7 +35,10 @@ class Unknown(Exception):
 
 
 class TO(XI):
-    """An object of PyTorch: a tensor, a module, an optimizer, a dtype. `val`: one like it, on the meta device."""
+    """An object of PyTorch: a tensor, a module, an optimizer, a dtype. `val`: one like it, on the meta device.
+    `scores`: the tensor is what a whole model gave (one row per example), or its softmax."""
+    scores = False
+
     def __init__(self, cls, val=None):
         self.cls, self.val = cls, val
 
@@ -239,6 +242,22 @@ class Torch:
             return got
         return ANY if any(n in name for n in ("RNN", "LSTM", "GRU", "Attention", "Transformer", "Identity", "Adaptive")) else TO(self.torch.Tensor)
 
+    def model_out(self, got, e):
+        """What a model called as a whole gives (`model(x)`, not `self.fc(x)` in its forward)."""
+        if isinstance(got, TO) and self.is_tensor(got) and got.val is not None and got.val.dim() == 2 and isinstance(e, ast.Call) and not (
+                isinstance(e.func, ast.Attribute) and isinstance(e.func.value, ast.Name) and e.func.value.id == "self"):
+            out = TO(got.cls, got.val)
+            out.scores = True
+            return out
+        return got
+
+    def across(self, name, t, dim):
+        """softmax / argmax over dim 0 of the scores of a model: across the examples, not the classes."""
+        if isinstance(t, TO) and t.scores and isinstance(dim, P) and dim.val in (0, -2):
+            n, c = t.val.shape
+            raise Wrong("W0619", f"`{name}` over dim 0 of the model's scores [{n}, {c}]: across the {n} examples, not the {c} classes",
+                        f"scores{name}(1)" if name[0] == "." else f"{name}(scores, dim=1)")
+
     def fits(self, m, shape) -> None:
         """The layers that are used most, given a tensor of the wrong size: what they take, and the layer that would take it."""
         nn = self.nn
@@ -331,7 +350,11 @@ class Torch:
             return NONE
         if name in SKIP:
             return TO(torch.Tensor) if name in ("cuda", "to", "requires_grad_") else ANY
+        if name in ("softmax", "log_softmax", "argmax", "argmin"):
+            self.across(f".{name}", t, kw.get("dim", args[0] if args else None))
         got = self.run(getattr(torch.Tensor, name), [t, *args], kw, f".{name}")
+        if name in ("softmax", "log_softmax", "sigmoid") and t.scores and isinstance(got, TO):
+            got.scores = True
         return got if got is not None else TO(torch.Tensor) if name in GIVES else ANY
 
     def function(self, obj, args, kw, e):
@@ -362,7 +385,11 @@ class Torch:
             if known and name in GIVES:
                 return TO(torch.Tensor)
             return None
+        if name in ("softmax", "log_softmax", "argmax", "argmin") and args:
+            self.across(name, args[0], kw.get("dim", args[1] if len(args) > 1 else None))
         got = self.run(obj, args, kw, name)
+        if name in ("softmax", "log_softmax", "sigmoid") and args and isinstance(args[0], TO) and args[0].scores and isinstance(got, TO):
+            got.scores = True
         return got if got is not None else TO(torch.Tensor) if name in GIVES else ANY
 
     def optimizer(self, obj, args, kw, name):
