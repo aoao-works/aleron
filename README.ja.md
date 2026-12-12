@@ -28,16 +28,26 @@ Aleron は、機械学習のコードを実行する前に検査します。<br>
 <a href="bench/RESULTS.ja.md">ベンチマーク</a>
 </p>
 
-> **状態：研究段階のプロトタイプ（0.2）。** このリポジトリのプログラムでは動きます。実際のコードでは、まだ読めない書き方で止まることがよくあります。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
+> **状態：研究段階のプロトタイプ（0.3）。** pytorch/examples、PyTorch のチュートリアル、nanoGPT、makemore の 63 ファイルで試したところ、報告するのは本当の誤りか、設計どおりの拒否（ダウンロード、`exec`、pickle）だけでした。ただし、こうしたコードで追える shape は、このリポジトリのプログラムより少なめです。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
 
 ## すぐ試す
 
 ```sh
 pip install "aleron[torch]"
-aleron from-python train.py
+aleron check train.py           # フォルダも可
 ```
 
-Python 3.11 以上が必要です。`aleron` コマンドが見つからない場合は `python -m aleron` を使ってください。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+Python 3.11 以上を、プログラムを動かす環境に入れてください（使うライブラリがそこにあるように）。`aleron` コマンドが見つからない場合は `python -m aleron` を使ってください。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+
+**エディタと CI で：** [VS Code 拡張](editors/vscode)は、保存するたびに指摘をその行に表示します。[pre-commit](https://pre-commit.com) では次のように書きます。
+
+```yaml
+- repo: https://github.com/aoao-works/aleron
+  rev: v0.3.0
+  hooks: [{id: aleron}]
+```
+
+GitHub Actions では `uses: aoao-works/aleron@v0.3.0`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
 
 ## 見つけられること
 

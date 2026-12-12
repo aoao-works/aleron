@@ -27,19 +27,34 @@ and what the program is allowed to do. Start with the PyTorch you already have.
 <a href="https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md">Benchmark</a>
 </p>
 
-> **Status: research prototype (0.2).** It works on the programs in this repository. On real-world code it will
-> often stop at constructs it cannot read yet. [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md)
-> are the most useful contribution right now.
+> **Status: research prototype (0.3).** Tried on 63 files of pytorch/examples, the PyTorch tutorials, nanoGPT and
+> makemore, what it reports is either a real mistake or a refusal by design (downloads, `exec`, pickle). It follows
+> fewer shapes in such code than in the programs of this repository.
+> [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) are the most useful
+> contribution right now.
 
 ## Quick start
 
 ```sh
 pip install "aleron[torch]"
-aleron from-python train.py
+aleron check train.py           # or a folder
 ```
 
-Python 3.11 or newer. If `aleron` is not on your `PATH`, use `python -m aleron`. Without the `torch` extra,
-Aleron programs run on a bundled numpy backend.
+Python 3.11 or newer, in the environment the program runs in (so that its libraries are there). If `aleron` is not on
+your `PATH`, use `python -m aleron`. Without the `torch` extra, Aleron programs run on a bundled numpy backend.
+
+**In your editor and CI:** the [VS Code extension](https://github.com/aoao-works/aleron/tree/main/editors/vscode)
+shows findings on the lines as you save. For [pre-commit](https://pre-commit.com):
+
+```yaml
+- repo: https://github.com/aoao-works/aleron
+  rev: v0.3.0
+  hooks: [{id: aleron}]
+```
+
+In GitHub Actions, `uses: aoao-works/aleron@v0.3.0` (after `actions/setup-python` and your project's install) puts the
+findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
+other tools.
 
 ## What it catches
 

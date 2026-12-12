@@ -193,3 +193,13 @@ def warnings_of(src, tmp_path):
 ])
 def test_softmax_and_argmax_across_the_examples(line, want, tmp_path):
     assert warnings_of(SCORES.replace("LINE", line), tmp_path) == want
+
+
+@pytest.mark.parametrize("line,want", [
+    ("pred = torch.argmax(model(x))\nprint(pred)", [("W0619", 19)]),
+    ("print((model(x).argmax() == torch.zeros(64)).float().mean())", [("W0619", 19)]),
+    ("print(model(x).argmax(dim=1), torch.argmax(model(x), 1))", []),
+    ("print(F.softmax(model(x)))", []),       # (PyTorch picks dim 1 for two dims, and warns)
+])
+def test_argmax_of_all_the_numbers(line, want, tmp_path):
+    assert warnings_of(SCORES.replace("LINE", line), tmp_path) == want

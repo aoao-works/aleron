@@ -1,0 +1,49 @@
+# Changelog
+
+## 0.3.0 (unreleased)
+
+Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorch tutorials, nanoGPT and makemore
+(63 files). What it reports there is now either a real mistake or a refusal by design.
+
+**Real-world code**
+
+- `aleron from-python` no longer stops with X0001 on code it cannot translate (18 of 21 canonical files did): it gives
+  every check of `aleron check` and a note of the line.
+- Shapes are followed through the program's own `nn.Module` classes: sizes given to `__init__`, and arithmetic on known
+  numbers (`nn.Linear(H + 1, 3)`). A wrong size behind an LSTM, or 4 scores against 5 labels, was silent.
+- The layers of an `nn.Sequential` are checked against each other when it is built, whatever the input is.
+- `Linear`, `Conv`, `BatchNorm`, `LSTM`/`GRU`/`RNN` and each item of a `Sequential` say what they take and which layer
+  would take the tensor.
+- False alarms removed: `self.training`; `getattr(nn, kind)(...)`; `q, k, v = x.chunk(3, -1)` on an unknown shape;
+  `layer.parametrizations`; the same slice of inputs and labels (`x[i % 64:i % 64 + 32]`); `long == float` and other
+  dtype mixes that PyTorch allows.
+- A library that is not installed says so, with its pip name.
+
+**New checks**
+
+- W0619: `softmax`, `log_softmax` or `argmax` over dim 0 (or `argmax` without a dim) of a model's scores `[N, C]`.
+- W0620: `F.dropout` in a module without `training=self.training`.
+- W0621: gradients clipped after `optimizer.step()`.
+
+**Tools**
+
+- `# aleron: ignore[CODE]` waives a finding on its line; safety findings (E07xx) cannot be waived inside the program,
+  and the number of waived findings is printed.
+- `aleron check` takes several files and folders; `--github` prints annotations for GitHub Actions.
+- A pre-commit hook (`.pre-commit-hooks.yaml`) and a GitHub Action (`action.yml`).
+- VS Code extension 0.2.0: findings on the lines as you save, for `.py` and `.ale` files.
+
+**Safety** (from the fence work of December 2026)
+
+- Five more ways out of the fence closed (end of a run, garbage collection, SQLite, `sys.monitoring`, replaced standard
+  library helpers); tracing and monitoring hooks are refused. 75 attacks in `bench/security`, none of which works.
+- Checks for web apps and training loops.
+
+## 0.2.0
+
+Check and run any Python program behind a fence (`aleron run x.py`, `aleron -c`, `aleron hook` for Claude Code);
+the npm launcher; the VS Code extension.
+
+## 0.1.0
+
+First release, as `aileron-lang` (withdrawn; renamed to Aleron).

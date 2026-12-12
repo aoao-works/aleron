@@ -160,6 +160,10 @@ def cmd_from_python(a) -> int:
         with open(os.path.join(os.path.dirname(os.path.abspath(out)), name), "w", encoding="utf-8") as f:
             f.write(body)
     r = analyze(text, out)
+    # Python's PyTorch mixes dtypes in elementwise operations (long == float, long * 0.5): the strict style of the translation
+    # does not, but the program is Python
+    r.diags = [d for d in r.diags if not (d.code == "E0303" and (
+        re.match(r"dtype mismatch: \w+ (==|!=|<=|>=|<|>|\+|-|\*|/) \w+$", d.msg) or d.msg.startswith(("Float scalar with a", "`accuracy` needs integer"))))]
     klines = text.splitlines()
 
     def py_line(n: int) -> int:

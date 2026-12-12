@@ -239,6 +239,12 @@ def per_row(dims) -> int:
     return n
 
 
+
+def promoted(a: str, b: str) -> str:
+    """The dtype of `a op b` as PyTorch gives it: floats over ints over bool, the wider of two of a kind."""
+    order = ("bool", "i32", "i64", "f32", "f64")
+    return max(a, b, key=lambda d: order.index(d) if d in order else -1)
+
 class Checker:
     def __init__(self, prog: A.Program, known: dict | None = None):
         self.known = known or {}        # class -> {field: what it holds}, from an earlier check
@@ -3828,16 +3834,19 @@ class Checker:
                 return UNKNOWN
             return self.matmul(e, lt, rt)
         if isinstance(lt, TensorT) and isinstance(rt, TensorT):
-            if lt.dtype != rt.dtype:
+            if lt.dtype != rt.dtype and not self.py:
                 self.error("E0303", f"dtype mismatch: {lt.dtype} {op} {rt.dtype}", e,
                            expected=lt.dtype, got=rt.dtype, fix=f"cast({src_of(e.right)}, {lt.dtype})")
                 return UNKNOWN
             dims = self.broadcast(e, lt, rt)
             if dims is None:
                 return UNKNOWN
-            dtype = lt.dtype
+            dtype = promoted(lt.dtype, rt.dtype)          # (as PyTorch has it, where numbers mix as in Python)
         else:
             t, s, snode = (lt, rt, e.right) if isinstance(lt, TensorT) else (rt, lt, e.left)
+            if s == FLOAT and t.dtype not in FLOAT_DTYPES and self.py and op not in ("//", "%"):
+                dims = t.dims
+                return TensorT("bool", dims) if op in ("==", "!=", "<", "<=", ">", ">=") else TensorT("f32", dims)
             if s == FLOAT and t.dtype not in FLOAT_DTYPES:
                 self.error("E0303", f"Float scalar with a {t.dtype} tensor", snode, expected=t.dtype, got="Float",
                            fix="cast the tensor to f32 first")

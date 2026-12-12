@@ -253,6 +253,10 @@ class Torch:
 
     def across(self, name, t, dim):
         """softmax / argmax over dim 0 of the scores of a model: across the examples, not the classes."""
+        if isinstance(t, TO) and t.scores and dim is None and name.lstrip(".") in ("argmax", "argmin"):
+            n, c = t.val.shape
+            raise Wrong("W0619", f"`{name}` without a dim, of the model's scores [{n}, {c}]: one index into all {n * c} numbers, "
+                                 f"not a class for each example", f"scores{name}(1)" if name[0] == "." else f"{name}(scores, dim=1)")
         if isinstance(t, TO) and t.scores and isinstance(dim, P) and dim.val in (0, -2):
             n, c = t.val.shape
             raise Wrong("W0619", f"`{name}` over dim 0 of the model's scores [{n}, {c}]: across the {n} examples, not the {c} classes",
@@ -351,7 +355,7 @@ class Torch:
         if name in SKIP:
             return TO(torch.Tensor) if name in ("cuda", "to", "requires_grad_") else ANY
         if name in ("softmax", "log_softmax", "argmax", "argmin"):
-            self.across(f".{name}", t, kw.get("dim", args[0] if args else None))
+            self.across(f".{name}", t, kw.get("dim", args[0] if args else None) if args or "dim" in kw or name in ("argmax", "argmin") else P("int", 1))
         got = self.run(getattr(torch.Tensor, name), [t, *args], kw, f".{name}")
         if name in ("softmax", "log_softmax", "sigmoid") and t.scores and isinstance(got, TO):
             got.scores = True
@@ -386,7 +390,7 @@ class Torch:
                 return TO(torch.Tensor)
             return None
         if name in ("softmax", "log_softmax", "argmax", "argmin") and args:
-            self.across(name, args[0], kw.get("dim", args[1] if len(args) > 1 else None))
+            self.across(name, args[0], kw.get("dim", args[1] if len(args) > 1 else None) if args[1:] or "dim" in kw or name in ("argmax", "argmin") else P("int", 1))
         got = self.run(obj, args, kw, name)
         if name in ("softmax", "log_softmax", "sigmoid") and args and isinstance(args[0], TO) and args[0].scores and isinstance(got, TO):
             got.scores = True
