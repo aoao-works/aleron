@@ -120,6 +120,39 @@ class Diag:                      # (no dataclass: that module takes longer to lo
         return shown([self], file)
 
 
+def waived(diags: list, src: str) -> list:
+    """Leave out what a line waives: `# aleron: ignore` (all of it) or `# aleron: ignore[W0108, E0301]`. What a program may do
+    (E07xx, W07xx) is never waived in its own text: only the person running it allows more (`--allow-net`, ...), since the
+    text may have been written by whoever the program should be kept from."""
+    if "aleron:" not in src:
+        return diags
+    import re
+    marks = {}
+    for k, line in enumerate(src.splitlines(), 1):
+        m = re.search(r"#\s*aleron:\s*ignore\b(?:\[([^\]]*)\])?", line)
+        if m:
+            marks[k] = None if m.group(1) is None else {c.strip().upper() for c in m.group(1).split(",") if c.strip()}
+    if not marks:
+        return diags
+
+    def kept(d) -> bool:
+        if d.code[1:3] == "07" or d.code == "E0001":
+            return True
+        codes = marks.get(d.line, False)
+        return codes is False or codes is not None and d.code not in codes
+    out = [d for d in diags if kept(d)]
+    WAIVED.update((d.line, d.code) for d in diags if not kept(d))
+    return out
+
+
+WAIVED: set = set()      # (line, code) of what the program's lines waived: told as a number, so that a reviewer sees it
+
+
+def told_waived() -> str:
+    n = len(WAIVED)
+    return f"note: {n} finding(s) waived by `# aleron: ignore` in the program" if n else ""
+
+
 MOST = 10                       # diagnostics shown: the first ones are fixed first, and many of the rest with them
 
 

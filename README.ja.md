@@ -83,7 +83,7 @@ it: the program may not send data off this machine; only the person running it c
 | **安全** | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
 | **コードの健全さ** | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
 
-診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます。ツール向けには `--json`、詳しい説明は `aleron explain CODE` で見られます。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
+診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます。ツール向けには `--json`、詳しい説明は `aleron explain CODE` で見られます。誤検出は、その行に `# aleron: ignore[CODE]` と書けば外せます（[報告](CONTRIBUTING.md)もお願いします）。安全の検査（E07xx）だけは、プログラムの中からは外せません。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
 
 ## 言語
 

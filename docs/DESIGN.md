@@ -419,6 +419,12 @@ shapes are right, the program runs, and only the result is wrong.
   with them. After a loop that trains and selects on a metric, the model is "past its best". Computing a test
   metric with it then is W0606; training again without selection clears this.
 
+**Waiving a finding.** A comment on the line waives what is reported there: `# aleron: ignore` (everything) or
+`# aleron: ignore[W0108, E0301]` (those codes). What a program may do (E07xx, W07xx) is never waived by its own text,
+because that text may come from whoever the program should be kept from (an instruction planted in a README, followed by
+an agent); only the person running it allows more, with `--allow-net`, `--allow-dir`, `--allow-env` or `--allow-lib`.
+The number of waived findings is printed (`note: 2 finding(s) waived`), so that a reviewer sees what an agent waived.
+
 ## 6. Tools
 
 | Command | What it does |

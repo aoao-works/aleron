@@ -10,7 +10,7 @@ from . import __version__
 from .builtins import BUILTINS, LAYERS
 from .checker import fmt_effects
 from .compiler import Result, analyze, build, learning
-from .diagnostics import CODES, shown
+from .diagnostics import CODES, shown, waived
 from .types import LayerT, ModelT
 
 
@@ -34,12 +34,59 @@ def check_python(file: str, torch=True) -> Result:
     from . import plain
     src = _read(file)
     found = plain.check(src, file, imports_all=True, torch=torch)
-    return analyze(src, file) if found is None else learning(src, Result(None, None, found))
+    if found is None:
+        return analyze(src, file)
+    r = learning(src, Result(None, None, found))
+    r.diags = waived(r.diags, src)
+    return r
 
 
 def cmd_check(a) -> int:
+    """`aleron check FILE...`: files and folders; --json (one list for all), --github (annotations of GitHub Actions)."""
+    from .launch import files_in
+    paths = a.file if isinstance(a.file, list) else [a.file]
+    files = [f for p in paths for f in (files_in(p) if os.path.isdir(p) else [p])]
+    github = getattr(a, "github", False)
+    if len(files) == 1 and not github:
+        return check_one(a, files[0])
+    from types import SimpleNamespace
+    import contextlib
+    import io
+    every, bad = [], 0
+    for f in files:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = check_one(SimpleNamespace(file=f, json=True, types=False), f)
+        bad |= r
+        every += _last[0]
+    if a.json:
+        print(json.dumps({"ok": not bad, "diagnostics": every}, ensure_ascii=False, indent=1))
+    elif github:
+        for d in every:
+            text = d["msg"] + (f" (fix: {d['fix']})" if d.get("fix") else "")
+            text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::{d['severity']} file={d['file'].replace(os.sep, '/')},line={d['line']},col={d['col']},title=Aleron {d['code']}::{text}")
+        print(f"{len(files)} file(s) checked, {sum(d['severity'] == 'error' for d in every)} error(s), "
+              f"{sum(d['severity'] == 'warning' for d in every)} warning(s)")
+    else:
+        for d in every:
+            print(f"{d['file']}:{d['line']} {d['code']} {d['msg']}" + (f"; fix: {d['fix']}" if d.get("fix") else ""))
+        if not every:
+            print("ok")
+    return bad
+
+
+_last: list = [[]]      # the diagnostics of the last file check_one looked at, as in --json
+
+
+def check_one(a, file) -> int:
+    a.file = file
+    from . import diagnostics
+    diagnostics.WAIVED.clear()
     r = analyze(_read(a.file), a.file) if not a.file.endswith(".py") else check_python(a.file)
+    _last[0] = [d.to_json(a.file) for d in r.diags]
     _report(r, a.file, a.json)
+    if not a.json and diagnostics.WAIVED:
+        print(diagnostics.told_waived())
     if not a.json:
         _log_check(a.file, _read(a.file), [{"code": d.code, "line": d.line, "msg": d.msg} for d in r.diags])
     if r.ok and not a.json and r.checker is not None and "main" in r.checker.fns:
@@ -85,6 +132,8 @@ def cmd_from_python(a) -> int:
     from .frompy import Unsupported, translate_files
     from .pysafe import safety_tree
     src = _read(a.file)
+    from . import diagnostics
+    diagnostics.WAIVED.clear()
     from .guard import allow_list
     allow = tuple(allow_list("net", list(getattr(a, "allow_net", None) or ())))
     unsafe = [d for p, d in safety_tree([a.file], allow)]
@@ -144,8 +193,11 @@ def cmd_from_python(a) -> int:
         return d.code == "W0108" and 0 < line <= len(pylines) and re.match(
             r"\s*\w+(\s*,\s*\w+)*\s*=\s*None(\s*,\s*None)*\s*(#.*)?$", pylines[line - 1]) is not None
     r.diags = [d for d in r.diags if not placeholder(d)]
+    at_py = [to_py(d) for d in r.diags]
+    kept = {id(c) for c in waived(at_py, src)}
+    r.diags = [d for d, c in zip(r.diags, at_py) if id(c) in kept]
     from .pycheck import mode_checks
-    own = mode_checks(src)       # the Python program's own train/eval modes (already at .py lines)
+    own = waived(mode_checks(src), src)       # the Python program's own train/eval modes (already at .py lines)
     if a.json:
         diags = [to_py(d) for d in r.diags] + own
         print(json.dumps({"ok": r.ok, "aleron": out, "diagnostics": [d.to_json(a.file) for d in diags]},
@@ -168,6 +220,9 @@ def cmd_from_python(a) -> int:
             print("not ok yet: fix each warning, unless intended")
     else:
         print(f"ok (wrote {out})")
+    from .diagnostics import told_waived
+    if told_waived():
+        print(told_waived())
     return 0 if r.ok else 1
 
 
@@ -182,6 +237,9 @@ def _as_python(a, u) -> int:
     if r.diags:
         print(shown(r.diags, a.file))
     print(f"note: {note}")
+    from .diagnostics import told_waived
+    if told_waived():
+        print(told_waived())
     if r.ok and not r.diags:
         print("ok")
     return 0 if r.ok else 1
@@ -397,10 +455,11 @@ def main(argv=None) -> int:
     for name, fn, help_ in (("check", cmd_check, "type/shape/effect check without running"),
                             ("sig", cmd_sig, "print the interface: models, apis, fn signatures")):
         s = sub.add_parser(name, help=help_)
-        s.add_argument("file")
+        s.add_argument("file", nargs="+" if name == "check" else None)
         s.add_argument("--json", action="store_true")
         if name == "check":
             s.add_argument("--types", action="store_true", help="also print every local's inferred type")
+            s.add_argument("--github", action="store_true", help="findings as annotations of GitHub Actions")
         s.set_defaults(fn=fn)
     s = sub.add_parser("from-python", help="translate a PyTorch script to Aleron and check it (errors at the .py lines)")
     s.add_argument("file")

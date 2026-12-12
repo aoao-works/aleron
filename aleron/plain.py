@@ -25,6 +25,15 @@ _OWN = {"__name__", "__file__", "__doc__", "__builtins__", "__spec__", "__packag
 
 
 def check(src: str, path: str | None, imports_all=False, torch=True) -> list | None:
+    """What is wrong with this Python program, but what its lines waive (`# aleron: ignore[CODE]`)."""
+    found = look(src, path, imports_all, torch)
+    if found is None:
+        return None
+    from .diagnostics import waived
+    return waived(found, src)
+
+
+def look(src: str, path: str | None, imports_all=False, torch=True) -> list | None:
     """What is wrong with this Python program; None if it is not Python at all. imports_all: it must import what it uses.
     torch: also what `aleron from-python` finds in it."""
     tree = None

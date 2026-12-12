@@ -90,7 +90,9 @@ Smoke tests and rereading do not reliably catch either. A checker that follows t
 | **Code health** | undefined names, values never used, unhandled failures | E01xx, W01xx, E05xx |
 
 Every diagnostic has a fixed code, the line in your file, and a concrete fix. Use `--json` for tools and
-`aleron explain CODE` for details. The full list is in
+`aleron explain CODE` for details. A false alarm can be waived on its line with `# aleron: ignore[CODE]` (please
+[report it](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) too); safety findings cannot be waived
+inside the program. The full list is in
 [docs/DESIGN.md](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md#5-checks-error-codes).
 
 ## The language

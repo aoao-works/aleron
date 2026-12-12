@@ -86,6 +86,12 @@ def place(diags: list[Diag]) -> list[Diag]:
 
 
 def analyze(src: str, path: str | None = None) -> Result:
+    r = _analyze(src, path)
+    r.diags = diagnostics.waived(r.diags, src)
+    return r
+
+
+def _analyze(src: str, path: str | None = None) -> Result:
     try:
         return learning(src, examine(src, path))
     except Exception:                        # a fault of the checker: a Python program is checked and run as Python
