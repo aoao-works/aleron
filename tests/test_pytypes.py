@@ -1,5 +1,6 @@
 """pytypes.py: mistakes of type in a Python program, found by following it with kinds of values."""
 import ast
+import sys
 
 import pytest
 
@@ -356,7 +357,8 @@ def test_what_fails_on_one_way_through_a_loop():
 
 def test_generic_classes_and_functions_in_a_class():
     body = ":\n    def __init__(self): self._xs = []\n    def push(self, x): self._xs.append(x); return self\nclass D(S[int]): pass\nprint(D().push(1).NAME)"
-    for head in ("from typing import Generic, TypeVar\nV = TypeVar('V')\nclass S(Generic[V])", "class S[V]"):
+    heads = ["from typing import Generic, TypeVar\nV = TypeVar('V')\nclass S(Generic[V])"] + ["class S[V]"] * (sys.version_info >= (3, 12))
+    for head in heads:
         assert pytypes.find(ast.parse(head + body.replace("NAME", "_xs"))) == []
         assert pytypes.find(ast.parse(head + body.replace("NAME", "_x")))
     src = "class A:\n    def f(self): return 1\n    def g(x): return x[0] + 1\n    h = [g]\nprint(A().f(), A.h[0]([1]))"

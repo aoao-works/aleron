@@ -166,7 +166,7 @@ the logs, the run folders and the arm label `kata` use that name.
     collection that interrupts the fence's own work and reaches its tables; three ways into SQLite (a connection without the
     limit, the limit removed, a connection made through a subclass); `sys.monitoring` and a second audit hook, which could see
     what the fence calls; and a program that swaps a standard-library helper (`time.strftime`) the fence relied on.
-    [security/run.py](security/run.py) has 76 attacks in Python now; over 988 past solutions nothing was refused wrongly. Native code of libraries is refused by default as well, but for
+    [security/run.py](security/run.py) has 75 attacks in Python now (the five escapes of the later round are tests in tests/test_guard.py); over 988 past solutions nothing was refused wrongly. Native code of libraries is refused by default as well, but for
     a list of those that do nothing unseen; 33 typical programs with pandas, scikit-learn, Matplotlib, XGBoost, FastAPI and the like run as
     they do in Python, but for Polars, which is not on it.
 

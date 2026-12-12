@@ -582,7 +582,8 @@ def test_a_crash_shows_the_program_only(tmp_path):
     f = tmp_path / "x.py"
     f.write_text("import json\ndef f(x):\n    return 1 // x\nprint(json.dumps(f(len(''))))\n", encoding="utf-8")
     r = ale(f, tmp_path, "auto")
-    assert r.returncode == 1 and r.stderr == "x.py:3 ZeroDivisionError: division by zero\n  return 1 // x  # x=0\n  called at 4\n"
+    assert r.returncode == 1 and r.stderr.replace("integer division or modulo by zero", "division by zero") == (  # (Python 3.13 and older)
+        "x.py:3 ZeroDivisionError: division by zero\n  return 1 // x  # x=0\n  called at 4\n")
 
 
 def test_a_program_that_is_quick_after_all(tmp_path, monkeypatch, capfd):

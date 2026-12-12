@@ -457,7 +457,7 @@ def fence(files, network: bool, writes) -> None:
 
     def wind_up() -> None:
         sys_ = sys.modules.get
-        if not said and hasattr(sys, "last_exc"):
+        if not said and (hasattr(sys, "last_exc") or hasattr(sys, "last_value")):   # (3.11 has only last_value)
             leaves(1)
         try:
             if (w := sys_("weakref")) is not None:
