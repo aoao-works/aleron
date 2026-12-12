@@ -38,9 +38,11 @@ def test_pytorch_classes_picked_by_name(src):
     "import torch\nk = input()\ngetattr(torch, k)(1)\n",                                  # torch.load, torch.os
     "from torch import nn\nimport os\nnn = os\nk = input()\ngetattr(nn, k)('ls')\n",      # not PyTorch any more
     "import torch.nn.functional as F\ngetattr = lambda a, b: print\nk = input()\ngetattr(F, k)(1)\n",
+    # lr_scheduler holds functools.partial: what it is given is still looked at
+    "import os\nimport torch\nk = input()\ngetattr(torch.optim.lr_scheduler, k)(os.system, 'ls')()\n",
 ])
 def test_names_worked_out_elsewhere_stay_refused(src):
-    assert "E0706" in [d.code for d in safety_checks(src)]
+    assert any(d.code in ("E0702", "E0706") for d in safety_checks(src))
 
 
 def test_from_python_checks_what_it_cannot_translate(tmp_path, monkeypatch, capsys):
