@@ -53,7 +53,8 @@ GitHub Actions では `uses: aoao-works/aleron@v0.3.1`（`actions/setup-python` 
 `.py` ファイルを毎回検査し、実行する前に結果を Claude に伝えます。[uv](https://docs.astral.sh/uv/) が必要です。
 
 ```
-/plugin install aleron --marketplace aoao-works/aleron
+/plugin marketplace add aoao-works/aleron
+/plugin install aleron@aoao-works
 ```
 
 **AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。

@@ -62,7 +62,8 @@ other tools.
 file Claude writes or edits, and Claude reads the findings before anything runs. It needs [uv](https://docs.astral.sh/uv/).
 
 ```
-/plugin install aleron --marketplace aoao-works/aleron
+/plugin marketplace add aoao-works/aleron
+/plugin install aleron@aoao-works
 ```
 
 **For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. It
