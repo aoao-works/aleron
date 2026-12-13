@@ -2570,6 +2570,8 @@ class Translator:
         if isinstance(f, ast.Attribute):
             d = dotted(f)
             root = d.split(".")[0] if d else None
+            if d == "os.path.join" and not (isinstance(f.value, ast.Name) and f.value.id in ctx.names):
+                return self.path_str(ctx, e)
             if root in MODULE_ROOTS and not (isinstance(f.value, ast.Name) and f.value.id in ctx.names):
                 return self.call_lib(ctx, e, d)
             # self.<layer/model/method/act/seq>(...)
@@ -2875,7 +2877,12 @@ class Translator:
         raise Unsupported(e, f"`{d}` is not supported by the checker", ALTERNATIVES.get(n, "write it with other torch operations"))
 
     def path_str(self, ctx: Ctx, e) -> str:
-        """os.path.join(HERE, "train.csv") / Path(HERE) / "train.csv" -> "train.csv" (the working directory)."""
+        """os.path.join(HERE, "train.csv") / Path(HERE) / "train.csv" -> "train.csv" (the working directory);
+        os.path.join(HERE, name) -> name, the file name a function was given."""
+        if isinstance(e, ast.Call) and dotted(e.func) == "os.path.join":
+            rest = [x for x in e.args if not (isinstance(x, ast.Name) and x.id in self.path_bases)]
+            if len(rest) == 1 and len(e.args) > 1 and not isinstance(rest[0], ast.Constant):
+                return self.ex(ctx, rest[0])
         lits = [n.value for n in trees.walk(e) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         if not lits:
             raise Unsupported(e, "a file path that is not a literal file name", 'np.loadtxt("train.csv", ...)')

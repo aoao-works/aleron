@@ -430,8 +430,12 @@ def imports(tree) -> set:
     return out
 
 
+UNTRANSLATED: list = []      # (line, why) of the last program `pytorch` could not translate: its data-flow checks did not run
+
+
 def pytorch(path: str) -> list:
-    """The findings of `aleron from-python`, unless it cannot read the program."""
+    """The findings of `aleron from-python`, unless it cannot read the program (then UNTRANSLATED says where)."""
+    UNTRANSLATED.clear()
     import contextlib
     import io
     import json
@@ -445,13 +449,19 @@ def pytorch(path: str) -> list:
         try:
             cmd_from_python(SimpleNamespace(file=path, json=True, output=os.path.join(tmp, "out.ale"), fallback=False,
                                             allow_net=sorted(guard.allowed_hosts() - guard.LOOPBACK)))
-        except Exception:                        # a fault of the translator is not one of the program
+        except Exception as ex:                  # a fault of the translator is not one of the program
+            if os.environ.get("ALERON_STRICT"):
+                raise
+            UNTRANSLATED.append((0, f"the translator failed: {type(ex).__name__}"))
             return []
         finally:
             diagnostics.FILES[:] = files
     try:
         found = json.loads(out.getvalue())["diagnostics"]
     except (ValueError, KeyError):               # X0001: it cannot be translated
+        import re
+        m = re.search(r":(\d+)\S* X0001 cannot translate: (.*?)(?:; fix: .*)?$", out.getvalue().strip(), re.S)
+        UNTRANSLATED.append((int(m[1]), m[2]) if m else (0, "the program cannot be translated"))
         return []
     return [Diag(d["code"], d["msg"], d["line"], d["col"], d.get("expected"), d.get("got"), d.get("fix"))
             for d in found if d["code"][0] != "E" or d["code"][:3] in ("E03", "E06", "E07") and not (      # (Python has other kinds)
