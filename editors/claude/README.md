@@ -4,7 +4,8 @@ Claude checks the Python and PyTorch code it writes before the code runs. It cat
 leaks, early stopping on training data, a model left in eval mode, and unsafe actions (network, secrets, processes).
 
 ```
-/plugin install aleron --marketplace aoao-works/aleron
+/plugin marketplace add aoao-works/aleron
+/plugin install aleron@aoao-works
 ```
 
 or, from a terminal:
@@ -31,7 +32,8 @@ project.
 Checks follow shapes through your project's libraries (torch and the rest), so Aleron runs them with your project's
 Python:
 
-- the plugin's option **`python`** (for example `/path/to/project/.venv/bin/python`; `/config` shows it), or
+- the plugin's option **`python`** (for example `/path/to/project/.venv/bin/python`; set it with
+  `/plugin configure aleron@aoao-works`), or
 - the virtual environment Claude Code was started in.
 
 Without either, Claude is told once per session that it could not check fully. Aleron never runs a Python it finds in
