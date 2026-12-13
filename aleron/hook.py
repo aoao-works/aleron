@@ -377,7 +377,7 @@ def main() -> int:
                     out["hookSpecificOutput"]["additionalContext"] += " " + found.pop("hookSpecificOutput")["additionalContext"]
                 out.update(found)
             if out:
-                print(json.dumps(out, ensure_ascii=False))
+                print(json.dumps(out))          # (ASCII: the console of Windows may not write the rest)
             return 0
         got = decide(call)
     except Exception as ex:                  # what it cannot read, the person decides
