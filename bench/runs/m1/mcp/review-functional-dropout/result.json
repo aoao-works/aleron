@@ -1,0 +1,39 @@
+{
+ "trial": "m1",
+ "arm": "mcp",
+ "task": "review-functional-dropout",
+ "kind": "review",
+ "mistake": "functional dropout",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 16.1,
+ "turns": 6,
+ "cost_usd": 0.00184896,
+ "tokens": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 2964,
+  "cache_read_input_tokens": 37576,
+  "output_tokens": 1460
+ },
+ "tool_calls": [
+  "Glob",
+  "Read",
+  "Edit",
+  "mcp__aleron__check",
+  "Bash"
+ ],
+ "aleron_calls": 1,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.9
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py` and did not run the script.\n\n- **Dropout stayed on during evaluation.** `Net.forward` called `F.dropout(..., 0.2)` directly. That defaults to `training=True`, so dropout was active even after `model.eval()`, and the test accuracy would have been noisy. I changed it to `self.drop(...)`, which was already defined in `__init__` but unused. It now follows the model's train/eval mode.\n\nChecks: `aleron check` returned `ok`, and `pyflakes` reported nothing.\n\nNot changed: the printed `loss` is the sum of all 160 batch losses across the 20 epochs, not an average. That may be intended, but the label reads like a per-epoch or mean loss. If you want the mean, divide by 160.",
+ "error": null
+}

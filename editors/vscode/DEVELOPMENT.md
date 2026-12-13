@@ -4,8 +4,9 @@
 
 ## Build and install
 
-The extension has no code and no dependencies. `build_vsix.py` packages it with the Python standard library, so
-Node.js and `vsce` are not needed:
+The extension has no dependencies: `extension.js` runs `python -m aleron check --json` on open and save, and
+`findings.js` turns its output into diagnostics (`tests/test_vscode.py` runs both under Node.js with a stand-in for
+`vscode`). `build_vsix.py` packages it with the Python standard library, so `vsce` is not needed:
 
 ```sh
 python editors/vscode/build_vsix.py

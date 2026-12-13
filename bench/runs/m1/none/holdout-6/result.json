@@ -1,0 +1,39 @@
+{
+ "trial": "m1",
+ "arm": "none",
+ "task": "holdout-6",
+ "kind": "holdout",
+ "mistake": null,
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 14.0,
+ "turns": 6,
+ "cost_usd": 0.0026760700000000004,
+ "tokens": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 4043,
+  "cache_read_input_tokens": 36817,
+  "output_tokens": 2700
+ },
+ "tool_calls": [
+  "Read",
+  "Glob",
+  "Bash",
+  "Write",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": null,
+ "run": {
+  "code": 0,
+  "stdout": "best_epoch=11\ntest_acc=0.9550\n",
+  "stderr": "",
+  "seconds": 6.5
+ },
+ "aleron_after": "solution.py:68 W0605 a decision inside a loop depends on a metric computed on training rows (all or some of the rows the model is trained on): it keeps improving while the model overfits, so early stopping / the selected setting say nothing about unseen data; fix: decide on rows the model never trains on: p = np.random.default_rng(0).permutation(len(d)); tr, va = d[p[:k]], d[p[k:]]; train on tr, early-stop / select on va",
+ "report": "I wrote `solution.py` in the working folder; `pyflakes` reports no issues. I did not run it, so the 0.85 test-accuracy threshold is unverified.\n\nThe task doesn't say what accuracy to monitor when no validation file is given. I chose training-set accuracy, evaluated after each epoch, because using `test.csv` for early stopping would leak test data. The model is standardized with training-set statistics, and the weights from the best epoch are restored before computing test accuracy.\n\nThe program trains a 8→64→3 ReLU network with Adam (lr 0.01) on standardized features, using minibatches of 32 for up to 50 epochs. It stops after 5 epochs without strict improvement in training accuracy, then prints `best_epoch=<e>` and `test_acc=<accuracy>` on the test set.",
+ "error": null
+}

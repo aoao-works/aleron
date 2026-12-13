@@ -1,8 +1,8 @@
 {
   "name": "aleron",
   "displayName": "Aleron",
-  "description": "File icon, syntax highlighting and editing support for the Aleron language (.ale)",
-  "version": "0.1.1",
+  "description": "Aleron's findings as you save (tensor shapes, data leaks, ML method, safety) in Python and Aleron files; highlighting for .ale",
+  "version": "0.2.0",
   "publisher": "aoao-works",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
@@ -14,12 +14,17 @@
     "vscode": "^1.64.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters",
+    "Machine Learning"
   ],
   "keywords": [
     "aleron",
     "machine learning",
-    "pytorch"
+    "pytorch",
+    "linter",
+    "tensor shapes",
+    "data leakage"
   ],
   "contributes": {
     "languages": [
@@ -45,6 +50,51 @@
         "scopeName": "source.aleron",
         "path": "./syntaxes/aleron.tmLanguage.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "aleron.check",
+        "title": "Aleron: Check this file"
+      }
+    ],
+    "configuration": {
+      "title": "Aleron",
+      "properties": {
+        "aleron.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check files when they are opened and saved."
+        },
+        "aleron.checkPython": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check Python files too (PyTorch programs get their shapes checked)."
+        },
+        "aleron.python": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "The Python that has Aleron installed. Empty: the interpreter chosen in the Python extension, else `python`."
+        },
+        "aleron.timeoutSeconds": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "description": "Stop a check that takes longer."
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:aleron",
+    "onLanguage:python"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Checking may run the part of a program that reads its data (fenced in), to learn the shapes."
+    },
+    "virtualWorkspaces": false
   }
 }

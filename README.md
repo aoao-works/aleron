@@ -27,19 +27,44 @@ and what the program is allowed to do. Start with the PyTorch you already have.
 <a href="https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md">Benchmark</a>
 </p>
 
-> **Status: research prototype (0.2).** It works on the programs in this repository. On real-world code it will
-> often stop at constructs it cannot read yet. [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md)
-> are the most useful contribution right now.
+> **Status: research prototype (0.3).** Tried on 63 files of pytorch/examples, the PyTorch tutorials, nanoGPT and
+> makemore, what it reports is either a real mistake or a refusal by design (downloads, `exec`, pickle). It follows
+> fewer shapes in such code than in the programs of this repository.
+> [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) are the most useful
+> contribution right now.
 
 ## Quick start
 
 ```sh
 pip install "aleron[torch]"
-aleron from-python train.py
+aleron check train.py           # or a folder
 ```
 
-Python 3.11 or newer. If `aleron` is not on your `PATH`, use `python -m aleron`. Without the `torch` extra,
-Aleron programs run on a bundled numpy backend.
+Python 3.11 or newer, in the environment the program runs in (so that its libraries are there). If `aleron` is not on
+your `PATH`, use `python -m aleron`. Without the `torch` extra, Aleron programs run on a bundled numpy backend.
+
+**In your editor and CI:** the [VS Code extension](https://github.com/aoao-works/aleron/tree/main/editors/vscode)
+shows findings on the lines as you save. For [pre-commit](https://pre-commit.com):
+
+```yaml
+- repo: https://github.com/aoao-works/aleron
+  rev: v0.3.0
+  hooks: [{id: aleron}]
+```
+
+In GitHub Actions, `uses: aoao-works/aleron@v0.3.0` (after `actions/setup-python` and your project's install) puts the
+findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
+other tools.
+
+**For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. Use
+the Python your project runs with. In Claude Code:
+
+```sh
+claude mcp add aleron -- python -m aleron mcp
+```
+
+Other clients (Cursor, Codex, ...) take the same command. Nothing in the prompt has to mention it: in
+[the benchmark](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md) every agent called it on its own.
 
 ## What it catches
 
@@ -90,7 +115,9 @@ Smoke tests and rereading do not reliably catch either. A checker that follows t
 | **Code health** | undefined names, values never used, unhandled failures | E01xx, W01xx, E05xx |
 
 Every diagnostic has a fixed code, the line in your file, and a concrete fix. Use `--json` for tools and
-`aleron explain CODE` for details. The full list is in
+`aleron explain CODE` for details. A false alarm can be waived on its line with `# aleron: ignore[CODE]` (please
+[report it](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) too); safety findings cannot be waived
+inside the program. The full list is in
 [docs/DESIGN.md](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md#5-checks-error-codes).
 
 ## The language

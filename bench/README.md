@@ -20,6 +20,7 @@ and [RESULTS.ja.md](RESULTS.ja.md) (full log, Japanese).
 | [frompy_eval.py](frompy_eval.py) | regression check: translate, check, run and grade every past Python solution (`--run`) |
 | [inject.py](inject.py), [make_fix.py](make_fix.py), [time_fail.py](time_fail.py) | bug-injection experiments |
 | [speed.py](speed.py), [speed/](speed/) | run-time comparisons |
+| [mcp/run.py](mcp/run.py) | agents with and without `aleron mcp` attached, the same prompt (runs `m1`, `m2`) |
 
 Arm labels: `py` is plain Python; `kata` is the Aleron language (its working name when the runs were made, kept
 so that old runs stay readable); `kpy` is Python checked by `aleron from-python`, then run as PyTorch.

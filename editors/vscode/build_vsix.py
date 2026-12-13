@@ -13,6 +13,8 @@ ROOT = HERE.parent.parent
 
 FILES = [
     "package.json",
+    "extension.js",
+    "findings.js",
     "README.md",
     "language-configuration.json",
     "syntaxes/aleron.tmLanguage.json",
@@ -27,11 +29,12 @@ repo = pkg["repository"]["url"]
 # The same tags `vsce package` adds. VS Code suggests the extension for a file by its __ext_ tag.
 languages = pkg["contributes"]["languages"]
 extensions = [ext.lstrip(".") for lang in languages for ext in lang["extensions"]]
-TAGS = [*pkg.get("keywords", []), *(f"__ext_{ext}" for ext in extensions), "__web_extension"]
+TAGS = [*pkg.get("keywords", []), *(f"__ext_{ext}" for ext in extensions)]
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension=".json" ContentType="application/json"/>
+  <Default Extension=".js" ContentType="application/javascript"/>
   <Default Extension=".vsixmanifest" ContentType="text/xml"/>
   <Default Extension=".md" ContentType="text/markdown"/>
   <Default Extension=".txt" ContentType="text/plain"/>
@@ -51,7 +54,7 @@ MANIFEST = f"""<?xml version="1.0" encoding="utf-8"?>
     <GalleryFlags>Public</GalleryFlags>
     <Properties>
       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="{escape(pkg['engines']['vscode'])}"/>
-      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui,workspace,web"/>
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/>
       <Property Id="Microsoft.VisualStudio.Services.Links.Source" Value="{escape(repo)}"/>
       <Property Id="Microsoft.VisualStudio.Services.Links.Getstarted" Value="{escape(repo)}"/>
       <Property Id="Microsoft.VisualStudio.Services.Links.GitHub" Value="{escape(repo)}"/>

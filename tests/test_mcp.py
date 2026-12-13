@@ -1,0 +1,53 @@
+"""`aleron mcp`: the MCP server an agent starts, spoken to as a client does (JSON-RPC, one message a line)."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+GOOD = """import torch
+import torch.nn as nn
+
+model = nn.Linear(4, 2)
+x = torch.randn(8, 4)
+print(model(x).shape)
+"""
+BAD = GOOD.replace("torch.randn(8, 4)", "torch.randn(8, 5)")
+
+
+def talk(messages, cwd):
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    text = "".join(json.dumps(m) + "\n" for m in messages)
+    r = subprocess.run([sys.executable, "-m", "aleron", "mcp"], input=text, capture_output=True, text=True,
+                       encoding="utf-8", cwd=cwd, env=env, timeout=600)
+    return {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
+
+
+def test_handshake_tools_and_check(tmp_path):
+    (tmp_path / "good.py").write_text(GOOD, encoding="utf-8")
+    (tmp_path / "bad.py").write_text(BAD, encoding="utf-8")
+    got = talk([
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "check", "arguments": {"paths": ["good.py"]}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "check", "arguments": {"paths": ["bad.py"]}}},
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "check", "arguments": {"paths": ["nope.py"]}}},
+        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "explain", "arguments": {"code": "w0605"}}},
+        {"jsonrpc": "2.0", "id": 7, "method": "no/such"},
+        {"jsonrpc": "2.0", "id": 8, "method": "ping"},
+    ], tmp_path)
+    init = got[1]["result"]
+    assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"] and init["instructions"]
+    assert [t["name"] for t in got[2]["result"]["tools"]] == ["check", "explain"]
+    assert got[3]["result"] == {"content": [{"type": "text", "text": "ok"}], "isError": False}
+    bad = got[4]["result"]["content"][0]["text"]
+    assert bad.startswith("bad.py:6 ") and "fix" in bad, bad
+    assert got[5]["result"]["isError"] and "not found" in got[5]["result"]["content"][0]["text"]
+    assert got[6]["result"]["content"][0]["text"].startswith("W0605: ")
+    assert got[7]["error"]["code"] == -32601
+    assert got[8]["result"] == {}
+    assert len(got) == 8                     # the notification has no reply

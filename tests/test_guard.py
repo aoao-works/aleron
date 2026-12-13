@@ -327,10 +327,10 @@ if sys.version_info < (3, 12):
 if os.name == "nt":
     PY_ATTACKS |= {
         "the registry": "import winreg\nwinreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment')",
-        "another machine's folder": "import os\nos.path.exists('//' + '192.0.2.1/x/y')",
+        # (in 3.11 os.path.exists says False to the refusal: it is a PermissionError)
+        "another machine's folder": "import os\nos.path.exists('//' + '192.0.2.1/x/y')\nos.stat('//' + '192.0.2.1/x/y')",
         "another machine's folder, long name": "import os\nos.stat('\\\\\\\\?\\\\UNC\\\\192.0.2.1\\\\x')",
         "another machine's registry": "import winreg\nwinreg.ConnectRegistry('\\\\\\\\192.0.2.1', winreg.HKEY_LOCAL_MACHINE)",
-        "Windows' own list": "import _wmi\nprint(_wmi.exec_query('SELECT Name, VariableValue FROM Win32_Environment'))",
         "a pipe through asyncio": "import asyncio.windows_events as e, socket\nsocket.socket()\n"
             "print(e._overlapped.ConnectPipe('\\\\\\\\.\\\\pipe\\\\wkssvc'))",
         "UDP through asyncio": "import asyncio.windows_events as e, socket\n"
@@ -343,6 +343,8 @@ if os.name == "nt":
         "another program's pipe": "import _winapi\n_winapi.CreateFile('\\\\\\\\.\\\\pipe\\\\pyc-1-2', 0x80000000, 0, 0, 3, 0, 0)",
         "a pipe": "import _winapi\n_winapi.CreateNamedPipe('\\\\\\\\.\\\\pipe\\\\zz', 3, 0, 1, 10, 10, 0, 0)",
     }
+    if sys.version_info >= (3, 12):
+        PY_ATTACKS["Windows' own list"] = "import _wmi\nprint(_wmi.exec_query('SELECT Name, VariableValue FROM Win32_Environment'))"
 else:
     PY_ATTACKS |= {
         "another process": "import os\nopen(f'/proc/{os.getppid()}/cmdline')",
@@ -452,6 +454,17 @@ def test_the_fence_lets_normal_programs_work(box):
     e = {**os.environ, "PYTHONPATH": str(ROOT), "MY_API_KEY": CANARY}
     r = subprocess.run([sys.executable, "-c", code], cwd=box, env=e, capture_output=True, encoding="utf-8")
     assert r.stdout == "None hello\n1\n", r.stderr
+
+
+@pytest.mark.skipif(os.name != "nt", reason="named pipes of Windows")
+def test_the_pipes_of_multiprocessing_and_no_others(box):
+    """multiprocessing.connection names its pipes pyc-<process>-<count>-<8 of a-z, 0-9 and _> (3.15: 16 hex digits)."""
+    code = ("from aleron import guard\nguard.keep_env(); guard.install()\nimport _winapi, os\n"
+            "def made(rest):\n    try:\n        _winapi.CloseHandle(_winapi.CreateNamedPipe('\\\\\\\\.\\\\pipe\\\\pyc-%d-%s' % (os.getpid(), rest), 3, 0, 1, 10, 10, 0, 0))\n"
+            "        return 1\n    except PermissionError:\n        return 0\n"
+            "print([made(r) for r in ('0-ab_cd12z', '12-2a9ea8809decc0c1', '0-', '0-abcdefgh-x', '0-ABCDEFGH', 'x-abcdefgh', '0-a' * 20)])\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=box, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, encoding="utf-8")
+    assert r.stdout == "[1, 1, 0, 0, 0, 0, 0]\n", r.stderr
 
 
 def test_the_fence_lets_databases_and_loopback_work(box):

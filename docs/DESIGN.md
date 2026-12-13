@@ -375,7 +375,7 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0605 | a decision inside a loop depends on a metric computed on rows the model trains on: early stopping or selection on training data |
 | W0606 | the test score uses the model as trained last, after a loop that selected a best epoch |
 | W0607 | (`from-python`) Dropout or BatchNorm, but `.eval()` is never called |
-| W0608 | (`from-python`) `.eval()` inside the training loop and `.train()` never called |
+| W0608 | `.eval()` after the step inside the loop over batches, and `.train()` not called in it: the next batches train in eval mode |
 | W0609 | The label column of a table is also one of the input columns |
 | W0610 | A layer that adds nothing: Linear after Linear, or a ReLU on the scores cross_entropy gets |
 | W0611 | Standardizing that adds the mean: `(x + mean) / std` |
@@ -386,6 +386,9 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0616 | a scaler (PCA, SMOTE, ...) fitted on all rows before the split, or again on the test rows |
 | W0617 | `total += loss` without `.item()` |
 | W0618 | an AUC or a log loss of predicted classes |
+| W0619 | `softmax`, `log_softmax` or `argmax` over dim 0 of a model's scores `[N, C]`: across the examples instead of the classes |
+| W0620 | `F.dropout` in a module without `training=self.training`: units are dropped in `.eval()` too |
+| W0621 | gradients clipped after `optimizer.step()`: the clipping does nothing |
 | E0604 | predictions and targets in different row orders (only one side shuffled) |
 | E0605 | `step(opt, loss)` where the loss does not use the model `opt` was created from |
 | E0701 | (`from-python`) runs code from text or files: `eval`, `exec`, `__import__`, `importlib`, pickle-family loads, `torch.load(weights_only=False)`, `np.load(allow_pickle=True)`, unsafe `yaml.load`, `trust_remote_code=True` |
@@ -401,7 +404,7 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | E0711 | a web app open to others: `debug=True` on `0.0.0.0`, a JWT that is not verified, CORS for `*` with credentials |
 | W0701 | a password or a key that can be guessed: made by `random`, or kept as a plain hash |
 | W0702 | weak protection: `==` on a signature or a password, `mktemp`, `chmod 0o777`, ECB, a fixed IV or salt, too few rounds, `autoescape=False`, a password in a log |
-| X0001 | (`from-python`) a construct the translator cannot read yet |
+| X0001 | (`from-python`) a construct the translator cannot read yet. Since 0.3 it is no longer an error: the program gets every check of `aleron check` (shapes through PyTorch on the `meta` device included), and a note names the line the translation stopped at |
 
 E06xx are **data-flow checks** (`aleron/flow.py`), run after type checking. They target bugs where types and
 shapes are right, the program runs, and only the result is wrong.
@@ -418,6 +421,12 @@ shapes are right, the program runs, and only the result is wrong.
 - Model values carry an identity (the call that created them, or a `copy`) that flows into the tensors computed
   with them. After a loop that trains and selects on a metric, the model is "past its best". Computing a test
   metric with it then is W0606; training again without selection clears this.
+
+**Waiving a finding.** A comment on the line waives what is reported there: `# aleron: ignore` (everything) or
+`# aleron: ignore[W0108, E0301]` (those codes). What a program may do (E07xx, W07xx) is never waived by its own text,
+because that text may come from whoever the program should be kept from (an instruction planted in a README, followed by
+an agent); only the person running it allows more, with `--allow-net`, `--allow-dir`, `--allow-env` or `--allow-lib`.
+The number of waived findings is printed (`note: 2 finding(s) waived`), so that a reviewer sees what an agent waived.
 
 ## 6. Tools
 

@@ -414,6 +414,9 @@ def _shown(tree, allowed):
                 yield n, "a computed address" if "\0" in host else host
 
 
+# modules whose classes and functions a program may pick by a name worked out at run time (getattr(nn, kind)(...))
+_BY_NAME = {"torch.nn", "torch.nn.functional", "torch.optim", "torch.optim.lr_scheduler"}
+
 _LOOKED_AT = {ast.Import, ast.ImportFrom, ast.Name, ast.Attribute, ast.Call, ast.Constant, ast.FunctionDef, ast.Assign, ast.Subscript,
               ast.ClassDef, ast.MatchClass, ast.arg, ast.AnnAssign}
 
@@ -554,6 +557,12 @@ def safety_checks(src: str, allow_net=(), path: str = "") -> list:
         plain_vars |= {id(c.func) for n in trees.walk(tree) if isinstance(n, ast.Compare) for o, c in zip(n.ops, n.comparators)
                        if isinstance(o, (ast.In, ast.NotIn)) and isinstance(c, ast.Call) and not c.args}
 
+    # getattr(nn, kind)(...): a layer, an optimizer or a function of PyTorch named by a text. What these modules hold besides
+    # is a module or a helper of typing (`Optional`, `partial`), which does nothing when called this way
+    rebound = {n.id for n in nodes if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+    by_name = {id(n.func) for n in nodes if isinstance(n, ast.Call) and isinstance(g := n.func, ast.Call) and isinstance(g.func, ast.Name)
+               and g.func.id == "getattr" and "getattr" not in rebound and len(g.args) == 2 and not g.keywords
+               and (d := _dotted(g.args[0])) and d.split(".")[0] not in rebound and full(d) in _BY_NAME}
     # modules and functions that the checks below know where they are called, as values: under another name they would not be seen
     told = {id(n.func) for n in nodes if isinstance(n, ast.Call)} | {id(n.value) for n in nodes if isinstance(n, ast.Attribute)}
     if "attr(" in src and not any({getattr(n, k, None) for k in ("name", "arg", "rest")} & {"hasattr", "getattr"} or isinstance(n, (ast.Import, ast.ImportFrom)) and any(
@@ -753,7 +762,7 @@ def safety_checks(src: str, allow_net=(), path: str = "") -> list:
                     _dotted(n.args[0]) or "").split(".")[0] in aliases:
                 err("E0706", n, f"`getattr` of `{a.value}` hides what the program calls", f"import {a.value}")
             if isinstance(n.func, ast.Name) and n.func.id in ("getattr", "setattr", "delattr") and not (
-                    mine and not isinstance(n.args[1], ast.Constant)) and (
+                    mine and not isinstance(n.args[1], ast.Constant)) and id(n) not in by_name and (
                     len(n.args) < 2 or not (isinstance(n.args[1], ast.Constant) and isinstance(n.args[1].value, str)
                                             and not n.args[1].value.startswith("__")
                                             and n.args[1].value not in _BLOCKED_ATTRS)):

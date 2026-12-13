@@ -1,0 +1,37 @@
+{
+ "trial": "m2",
+ "arm": "none",
+ "task": "review-inputs-shuffled-labels-not",
+ "kind": "review",
+ "mistake": "inputs shuffled, labels not",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 7.2,
+ "turns": 4,
+ "cost_usd": 0.00140059,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2327,
+  "cache_read_input_tokens": 26549,
+  "output_tokens": 1038
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=23.19 acc=0.922\n",
+  "stderr": "",
+  "seconds": 6.4
+ },
+ "aleron_after": "ok",
+ "report": "I found one bug in `train.py` and fixed it. I did not run the script; the only check was a clean `pyflakes` pass.\n\nThe bug: each minibatch shuffled `x` with a random permutation `p`, but sliced `y` without it. Every input was paired with the label of a different example, so the model was trained on noise. The fix (line 31) indexes both tensors with the same permutation slice: `idx = p[i:i + 32]; xb, yb = x[idx], y[idx]`.\n\n- Line 31: fixed the input/label mismatch in the minibatch loop.",
+ "error": null
+}

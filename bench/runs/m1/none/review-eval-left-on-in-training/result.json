@@ -1,0 +1,38 @@
+{
+ "trial": "m1",
+ "arm": "none",
+ "task": "review-eval-left-on-in-training",
+ "kind": "review",
+ "mistake": "eval() left on in training",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 7.6,
+ "turns": 5,
+ "cost_usd": 0.00142204,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2528,
+  "cache_read_input_tokens": 26774,
+  "output_tokens": 998
+ },
+ "tool_calls": [
+  "Read",
+  "Bash",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.0
+ },
+ "aleron_after": "ok",
+ "report": "- Removed the stray `model.eval()` call inside the training batch loop (old line 38), so dropout stays active for all training batches. `pyflakes` is clean before and after the edit. I did not run the script.",
+ "error": null
+}

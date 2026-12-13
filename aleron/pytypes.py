@@ -492,6 +492,12 @@ def find(tree, files=(), implicit=False) -> list:
     return sorted(w.out, key=lambda d: (d.line, d.col))
 
 
+# modules whose package is called otherwise
+PYPI = {"cv2": "opencv-python", "PIL": "pillow", "sklearn": "scikit-learn", "yaml": "pyyaml", "skimage": "scikit-image",
+        "bs4": "beautifulsoup4", "dateutil": "python-dateutil", "dotenv": "python-dotenv", "jwt": "pyjwt", "attr": "attrs",
+        "Crypto": "pycryptodome", "serial": "pyserial", "usb": "pyusb", "magic": "python-magic", "docx": "python-docx",
+        "pptx": "python-pptx", "fitz": "pymupdf", "google.protobuf": "protobuf", "gi": "pygobject", "OpenGL": "pyopengl"}
+
 # the parts of PyTorch whose names are the same everywhere
 ENUMS = ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")
 TORCH = {"torch", "torch.nn", "torch.nn.functional", "torch.optim", "torch.utils.data", "torch.optim.lr_scheduler", "aleron.torchlib"}
@@ -1562,7 +1568,9 @@ class Walker:
                 return ANY
         try:
             if not self.quiet and not self.trying and not self.paths and top not in self.files and importlib.util.find_spec(top) is None:
-                self.report("E0101", f"there is no module `{top}`", node, near(top, sys.stdlib_module_names, 0.85))
+                fix = near(top, sys.stdlib_module_names, 0.85)
+                self.report("E0101", f"there is no module `{top}`" + ("" if fix else " (not installed for this Python)"), node,
+                            fix or f"pip install {PYPI.get(top, top)}, or run Aleron with the project's Python: python -m aleron")
         except (ImportError, ValueError):
             pass
         return ANY
@@ -2147,6 +2155,13 @@ class Walker:
             return STR
         if hasattr(a, "sig") or hasattr(b, "sig"):
             return self.torch.op(sign, fn, a, b)
+        if isinstance(a, P) and isinstance(b, P) and type(a.val) in (int, float) and type(b.val) in (int, float) and not a.of and not b.of \
+                and sign in ("+", "-", "*", "/", "//", "%") and max(abs(a.val), abs(b.val)) <= 1 << 20:
+            try:                             # sizes worked out of others: nn.Linear(H + 1, 3), C * 4 * 4
+                v = fn(a.val, b.val)
+            except ArithmeticError:
+                return P(a.name)
+            return P(type(v).__name__, v)
         try:
             x, y = loose(a), loose(b)
         except NoSample:
@@ -2572,7 +2587,7 @@ class Walker:
             return ANY
         if c.fields is not None and any(name == k for k, _ in c.fields):
             return ANY
-        if any(isinstance(b, Ext) and hasattr(b.obj, name) for k in c.mro() for b in k.bases) or c.enum and name in ("name", "value"):
+        if any(isinstance(b, Ext) and outside_has(b.obj, name) for k in c.mro() for b in k.bases) or c.enum and name in ("name", "value"):
             return ANY
         if c.error and name in dir(Exception):
             return ANY
@@ -2674,13 +2689,13 @@ class Walker:
         if isinstance(f, Ext):
             return self.call_ext(f.obj, args, kw, e)
         if hasattr(f, "sig"):
-            return self.torch.call_object(f, args, kw)
+            return self.torch.model_out(self.torch.call_object(f, args, kw), e)
         if isinstance(f, Inst) and self.torch is not None and not f.cls.vague() and f.cls.find("__call__") is None and \
                 any(isinstance(b, Ext) and b.obj is self.torch.nn.Module for c in f.cls.mro() for b in c.bases):
             go = f.cls.find("forward")
             if go is None:
                 raise Wrong("E0202", f"the model `{f.cls.name}` has no `forward`")
-            return self.call(go.bind(f), args, kw, e) if isinstance(go, Func) else ANY
+            return self.torch.model_out(self.call(go.bind(f), args, kw, e), e) if isinstance(go, Func) else ANY
         if isinstance(f, Inst) and (f.cls.vague() or f.cls.find("__call__") is not None):
             return self.method(f, "__call__", args, e) if not kw else ANY
         if isinstance(f, (XI, Sup)):
@@ -2747,8 +2762,9 @@ class Walker:
         for x in pos + only:
             if x not in env:
                 env[x] = ANY if free else kw.get(x, f.defaults.get(x, ANY))
+        sizes = self.torch is not None and f.name == "__init__" and isinstance(f.cls, Cls) and self.torch.makes_module(f.cls)
         for x in env:
-            if not (isinstance(env[x], P) and env[x].name == "bool"):
+            if not (isinstance(env[x], P) and (env[x].name == "bool" or sizes)):      # (the sizes of a model's layers)
                 env[x] = self.loosen(env[x])
         if a.vararg:
             elem = None
@@ -3945,6 +3961,20 @@ def harmless(name) -> bool:
     home = [os.path.dirname(os.path.realpath(os.__file__)), os.path.dirname(os.path.realpath(sys.base_prefix + "/DLLs/x"))]
     at = os.path.realpath(spec.origin or "")
     return any(at.startswith(h + os.sep) for h in home) and "site-packages" not in at
+
+
+def outside_has(cls, name: str) -> bool:
+    """A class from outside the program has `name`, or declares it for its objects (`training: bool` in nn.Module, set in
+    its `__init__`)."""
+    if hasattr(cls, name):
+        return True
+    for k in getattr(cls, "__mro__", ()):
+        try:
+            if name in (k.__dict__.get("__annotations__") or getattr(k, "__annotations__", {})):
+                return True
+        except Exception:                # (an annotation that cannot be worked out)
+            return True
+    return False
 
 
 def near(name, known, how=0.7) -> str | None:

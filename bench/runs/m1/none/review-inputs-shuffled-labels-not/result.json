@@ -1,0 +1,37 @@
+{
+ "trial": "m1",
+ "arm": "none",
+ "task": "review-inputs-shuffled-labels-not",
+ "kind": "review",
+ "mistake": "inputs shuffled, labels not",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 7.7,
+ "turns": 4,
+ "cost_usd": 0.00157489,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2656,
+  "cache_read_input_tokens": 26549,
+  "output_tokens": 1256
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=23.19 acc=0.922\n",
+  "stderr": "",
+  "seconds": 7.6
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py`, but I could not run the pyflakes check. The Bash tool was denied in this session, so I verified the change by reading the code.\n\n**The bug:** Line 31 shuffled the inputs with `p` but did not shuffle the labels the same way. Each batch paired `x` rows with the wrong `y` labels, so the model was trained on noise and its accuracy would have been near chance.\n\n**Change made:**\n- `train.py:31`: `y[i:i + 32]` → `y[p][i:i + 32]`, so the labels are permuted with the same `p` as the inputs.\n\n**Not changed:** The printed `loss=` is the sum of batch losses over all 20 epochs, not an average. That is a reporting quirk, not a training bug, so I left it alone.\n\nTo finish the static check, run this yourself:\n`PY -m pyflakes train.py`",
+ "error": null
+}

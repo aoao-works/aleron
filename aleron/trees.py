@@ -1,5 +1,6 @@
 """Walking the tree of a Python program: what ast.walk gives, in less time."""
 import ast
+import sys
 from ast import AST
 
 
@@ -66,11 +67,24 @@ def same(a, b) -> bool:
 _parsed: dict = {}
 
 
+def deep(tree, most: int = 1000) -> None:
+    """Python 3.11: what walks a tree in C (symtable, compile) has no limit of its own, and a tree deeper than the stack
+    stops the process (`x = 1 + 1 + ... + 1`, 20,000 times). Measured here without recursion."""
+    todo = [(tree, 0)]
+    while todo:
+        node, d = todo.pop()
+        if d > most:
+            raise RecursionError("nested too deeply")
+        todo.extend((c, d + 1) for c in ast.iter_child_nodes(node))
+
+
 def parse(src: str):
     """The tree of a program that nobody changes: it is parsed once."""
     tree = _parsed.get(src)
     if tree is None:
         tree = ast.parse(src)
+        if sys.version_info < (3, 12):
+            deep(tree)
         tree.every = list(walk(tree))
         _parsed[src] = tree
     return tree

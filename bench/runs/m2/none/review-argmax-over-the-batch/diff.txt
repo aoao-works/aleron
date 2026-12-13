@@ -1,0 +1,9 @@
+--- given/train.py
++++ final/train.py
+@@ -39,5 +39,5 @@
+ model.eval()
+ with torch.no_grad():
+     probs = F.softmax(model(xt), dim=1)
+-    acc = (probs.argmax(0) == yt).float().mean().item()
++    acc = (probs.argmax(1) == yt).float().mean().item()
+ print(f"loss={total:.2f} acc={acc:.3f}")

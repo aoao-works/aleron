@@ -28,16 +28,36 @@ Aleron は、機械学習のコードを実行する前に検査します。<br>
 <a href="bench/RESULTS.ja.md">ベンチマーク</a>
 </p>
 
-> **状態：研究段階のプロトタイプ（0.2）。** このリポジトリのプログラムでは動きます。実際のコードでは、まだ読めない書き方で止まることがよくあります。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
+> **状態：研究段階のプロトタイプ（0.3）。** pytorch/examples、PyTorch のチュートリアル、nanoGPT、makemore の 63 ファイルで試したところ、報告するのは本当の誤りか、設計どおりの拒否（ダウンロード、`exec`、pickle）だけでした。ただし、こうしたコードで追える shape は、このリポジトリのプログラムより少なめです。[誤りの報告](CONTRIBUTING.md)が、今いちばん役に立つ貢献です。
 
 ## すぐ試す
 
 ```sh
 pip install "aleron[torch]"
-aleron from-python train.py
+aleron check train.py           # フォルダも可
 ```
 
-Python 3.11 以上が必要です。`aleron` コマンドが見つからない場合は `python -m aleron` を使ってください。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+Python 3.11 以上を、プログラムを動かす環境に入れてください（使うライブラリがそこにあるように）。`aleron` コマンドが見つからない場合は `python -m aleron` を使ってください。`torch` を入れない場合、Aleron のプログラムは同梱の numpy のバックエンドで動きます。
+
+**エディタと CI で：** [VS Code 拡張](editors/vscode)は、保存するたびに指摘をその行に表示します。[pre-commit](https://pre-commit.com) では次のように書きます。
+
+```yaml
+- repo: https://github.com/aoao-works/aleron
+  rev: v0.3.0
+  hooks: [{id: aleron}]
+```
+
+GitHub Actions では `uses: aoao-works/aleron@v0.3.0`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
+
+**AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。
+プロジェクトを動かす Python で起動してください。Claude Code では次のように書きます。
+
+```sh
+claude mcp add aleron -- python -m aleron mcp
+```
+
+ほかのクライアント（Cursor、Codex など）にも同じコマンドを登録できます。プロンプトで触れる必要はありません。
+[ベンチマーク](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.ja.md)では、どのエージェントも自分から呼びました。
 
 ## 見つけられること
 
@@ -83,7 +103,7 @@ it: the program may not send data off this machine; only the person running it c
 | **安全** | `eval` や pickle での読み込み、プロセスの起動、許可していないホストへの通信、秘密や環境変数の読み出し、作業フォルダの外のファイル、呼ぶものを隠す書き方 | E07xx |
 | **コードの健全さ** | 未定義の名前、使われない値、処理していない失敗 | E01xx、W01xx、E05xx |
 
-診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます。ツール向けには `--json`、詳しい説明は `aleron explain CODE` で見られます。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
+診断には、固定のコード、ファイルの行、具体的な直し方が必ず付きます。ツール向けには `--json`、詳しい説明は `aleron explain CODE` で見られます。誤検出は、その行に `# aleron: ignore[CODE]` と書けば外せます（[報告](CONTRIBUTING.md)もお願いします）。安全の検査（E07xx）だけは、プログラムの中からは外せません。一覧は [docs/ja/DESIGN.md](docs/ja/DESIGN.md) にあります。
 
 ## 言語
 

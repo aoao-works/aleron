@@ -1,0 +1,17 @@
+# Use in a project's .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/aoao-works/aleron
+#     rev: v0.3.0
+#     hooks:
+#       - id: aleron
+#
+# The hook runs with the project's own Python (`pip install aleron` there first), so that the libraries the program
+# imports, and PyTorch for its shapes, are the ones it runs with.
+- id: aleron
+  name: aleron check
+  description: Check Python and PyTorch programs before they run (shapes, data leaks, safety).
+  entry: python -m aleron check
+  language: system
+  types_or: [python, file]
+  files: \.(py|ale)$
+  require_serial: false

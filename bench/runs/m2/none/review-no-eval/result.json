@@ -1,0 +1,37 @@
+{
+ "trial": "m2",
+ "arm": "none",
+ "task": "review-no-eval",
+ "kind": "review",
+ "mistake": "no .eval()",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 9.4,
+ "turns": 4,
+ "cost_usd": 0.0017326,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2849,
+  "cache_read_input_tokens": 26560,
+  "output_tokens": 1494
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.4
+ },
+ "aleron_after": "ok",
+ "report": "The `model.eval()` fix is in place, but I could not run the pyflakes check because Bash was denied in this session. The edit is a one-line addition, so the file should still be valid Python. I did not try another way to run it.\n\nI also noticed one thing I left alone: `total` accumulates batch losses across all 20 epochs, so the printed `loss=` is a sum over 160 batches rather than an average. It's a reporting issue, not a training bug, and the intended meaning is ambiguous, so I didn't change it. If you want a per-epoch average, it's a small change.\n\n- train.py:39: added `model.eval()` before the test-set evaluation. Without it, dropout stayed active during evaluation, so the reported accuracy came from randomly dropped activations.",
+ "error": null
+}

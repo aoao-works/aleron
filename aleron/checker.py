@@ -239,6 +239,12 @@ def per_row(dims) -> int:
     return n
 
 
+
+def promoted(a: str, b: str) -> str:
+    """The dtype of `a op b` as PyTorch gives it: floats over ints over bool, the wider of two of a kind."""
+    order = ("bool", "i32", "i64", "f32", "f64")
+    return max(a, b, key=lambda d: order.index(d) if d in order else -1)
+
 class Checker:
     def __init__(self, prog: A.Program, known: dict | None = None):
         self.known = known or {}        # class -> {field: what it holds}, from an earlier check
@@ -3524,9 +3530,15 @@ class Checker:
             return UNKNOWN
         s, en = bounds
         if self.py:
-            n = self.piece(s, en, t.dims[0], 0, e)
+            n = self.piece(s, en, t.dims[0], 0, e, tuple(None if x is None else expr_key(x) for x in (e.start, e.end)))
             return TensorT(t.dtype, (n,) + t.dims[1:]) if n is not None else UNKNOWN
-        n = en - s if s is not None and en is not None else self.fresh()
+        if s is not None and en is not None:
+            n = en - s
+        else:                                   # x[i % 64:i % 64 + 32] and y[i % 64:i % 64 + 32] of as many rows are as long
+            key = (*(None if x is None else expr_key(x) for x in (e.start, e.end)), str(t.dims[0]))
+            if key not in self.pieces:
+                self.pieces[key] = self.fresh()
+            n = self.pieces[key]
         if n.is_const() and n.value() <= 0:
             self.error("E0301", f"empty slice: {src_of(e.start)}..{src_of(e.end)} has length {n}", e)
             return UNKNOWN
@@ -3536,11 +3548,17 @@ class Checker:
             return UNKNOWN
         return TensorT(t.dtype, (n,) + t.dims[1:])
 
-    def piece(self, s, en, d, k: int, e):
-        """The size of `x[s:en]` along dim k of size d, as Python counts: from the end where it is negative."""
+    def piece(self, s, en, d, k: int, e, text=None):
+        """The size of `x[s:en]` along dim k of size d, as Python counts: from the end where it is negative. `text`: the
+        bounds as written, for bounds that are no size (x[i % 64:i % 64 + 32] and y[i % 64:i % 64 + 32] are as long)."""
         e.py = True
         if s is None or en is None:
-            return self.fresh()
+            if text is None or None in text or s is None and en is not None and en.is_const():
+                return self.fresh()
+            key = (*text, str(d))
+            if key not in self.pieces:
+                self.pieces[key] = self.fresh()
+            return self.pieces[key]
         s, en = (d + b if b.is_const() and b.value() < 0 else b for b in (s, en))
         if en.is_const() and d.is_const() and en.value() > d.value():
             if k:
@@ -3816,16 +3834,19 @@ class Checker:
                 return UNKNOWN
             return self.matmul(e, lt, rt)
         if isinstance(lt, TensorT) and isinstance(rt, TensorT):
-            if lt.dtype != rt.dtype:
+            if lt.dtype != rt.dtype and not self.py:
                 self.error("E0303", f"dtype mismatch: {lt.dtype} {op} {rt.dtype}", e,
                            expected=lt.dtype, got=rt.dtype, fix=f"cast({src_of(e.right)}, {lt.dtype})")
                 return UNKNOWN
             dims = self.broadcast(e, lt, rt)
             if dims is None:
                 return UNKNOWN
-            dtype = lt.dtype
+            dtype = promoted(lt.dtype, rt.dtype)          # (as PyTorch has it, where numbers mix as in Python)
         else:
             t, s, snode = (lt, rt, e.right) if isinstance(lt, TensorT) else (rt, lt, e.left)
+            if s == FLOAT and t.dtype not in FLOAT_DTYPES and self.py and op not in ("//", "%"):
+                dims = t.dims
+                return TensorT("bool", dims) if op in ("==", "!=", "<", "<=", ">", ">=") else TensorT("f32", dims)
             if s == FLOAT and t.dtype not in FLOAT_DTYPES:
                 self.error("E0303", f"Float scalar with a {t.dtype} tensor", snode, expected=t.dtype, got="Float",
                            fix="cast the tensor to f32 first")

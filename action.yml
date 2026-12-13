@@ -1,0 +1,30 @@
+name: Aleron check
+description: Check Python and PyTorch programs before they run (tensor shapes, data leaks, ML method, safety); findings appear on the lines of a pull request.
+author: aoao-works
+branding:
+  icon: check-circle
+  color: orange
+inputs:
+  paths:
+    description: Files and folders to check, separated by spaces.
+    default: "."
+  version:
+    description: The version of Aleron to install (a pip requirement such as `aleron==0.3.0`); empty for the latest.
+    default: ""
+  install:
+    description: Install Aleron into the job's Python. Set to false when the project's environment already has it.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Install Aleron
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        WANT: ${{ inputs.version || 'aleron' }}
+      run: python -m pip install --quiet "$WANT"
+    - name: Check
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+      run: python -m aleron check --github $PATHS          # (split at spaces on purpose)

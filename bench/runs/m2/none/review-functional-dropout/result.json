@@ -1,0 +1,37 @@
+{
+ "trial": "m2",
+ "arm": "none",
+ "task": "review-functional-dropout",
+ "kind": "review",
+ "mistake": "functional dropout",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 8.5,
+ "turns": 4,
+ "cost_usd": 0.00162707,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2655,
+  "cache_read_input_tokens": 26587,
+  "output_tokens": 1360
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 6.8
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py`. I could not run the pyflakes check because the Bash tool was denied in this session, so the edit is verified only by reading the file.\n\nThe bug was in `Net.forward`. `F.dropout(...)` defaults to `training=True`, so dropout stayed active during `model.eval()`. That made the final test accuracy random and lower than it should be. The `self.drop` module was defined but never used. The forward pass now uses it, so dropout follows `model.train()` and `model.eval()`.\n\nTwo things I left alone because they are reporting choices, not bugs:\n- `total` is summed over all 20 epochs and never reset, so the printed `loss=` is a sum over every batch, not an average. Divide by the batch count if you want a per-batch mean.\n- The test set (`xt`, `yt`) is drawn from the same distribution as training, so `acc` is only a sanity check.\n\nChanges:\n- `train.py` line 20: `h = F.dropout(F.relu(self.fc1(x)), 0.2)` → `h = self.drop(F.relu(self.fc1(x)))`, so dropout is disabled during evaluation.",
+ "error": null
+}

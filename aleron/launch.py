@@ -586,8 +586,10 @@ def check(*files: str) -> int:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             bad |= check_file(f)
-        if out.getvalue().strip() != "ok":
-            say(out.getvalue().rstrip())
+        lines = [f"{os.path.basename(f)}: {x}" if x.startswith("note:") else x
+                 for x in out.getvalue().rstrip().splitlines() if x.strip() != "ok"]
+        if lines:
+            say("\n".join(lines))
     if not bad:
         say("ok")
     return bad
@@ -618,6 +620,8 @@ def look_at(file: str) -> int:
         except (OSError, ValueError, RecursionError):
             tree = None
         if tree is not None and not uses_torch(tree) and not any(w in src for w in ("nn.", "cross_entropy", "torch", ".std(")):
+            from .diagnostics import WAIVED, told_waived
+            WAIVED.clear()
             found = plain.check(src, file, imports_all=True)
             if found is not None:
                 from .diagnostics import shown
@@ -632,6 +636,8 @@ def look_at(file: str) -> int:
                         if os.environ.get("ALERON_STRICT"):
                             raise
                 say(shown(found, file) or "ok")
+                if WAIVED:
+                    say(told_waived())
                 return int(bad)
     from types import SimpleNamespace
     from .cli import cmd_check

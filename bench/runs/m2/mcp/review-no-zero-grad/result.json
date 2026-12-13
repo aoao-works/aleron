@@ -1,0 +1,38 @@
+{
+ "trial": "m2",
+ "arm": "mcp",
+ "task": "review-no-zero-grad",
+ "kind": "review",
+ "mistake": "no zero_grad",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 13.1,
+ "turns": 5,
+ "cost_usd": 0.00158779,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2879,
+  "cache_read_input_tokens": 27929,
+  "output_tokens": 1163
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "mcp__aleron__check",
+  "Bash"
+ ],
+ "aleron_calls": 1,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.3
+ },
+ "aleron_after": "ok",
+ "report": "The fix is in and `check` reports `ok`, but I couldn't run `pyflakes`. The Bash tool was denied in this session, so I didn't try another route around it.\n\n- `train.py`: added `opt.zero_grad()` before `loss.backward()` in the training loop. Without it, gradients from every batch accumulated, so each Adam step used the sum of all previous batches' gradients.\n\nNothing else looked wrong on reading: the model/eval switching, the `no_grad` evaluation, and the softmax-then-argmax at test time are all fine.",
+ "error": null
+}

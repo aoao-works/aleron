@@ -1,0 +1,13 @@
+--- given/train.py
++++ final/train.py
+@@ -27,8 +27,9 @@
+ total = 0.0
+ for epoch in range(20):
+     model.train()
++    p = torch.randperm(256)
+     for i in range(0, 256, 32):
+-        p = torch.randperm(256); xb, yb = x[p][i:i + 32], y[i:i + 32]
++        idx = p[i:i + 32]; xb, yb = x[idx], y[idx]
+         opt.zero_grad()
+         out = model(xb)
+         loss = loss_fn(out, yb)

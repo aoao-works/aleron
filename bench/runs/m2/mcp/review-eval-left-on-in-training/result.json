@@ -1,0 +1,38 @@
+{
+ "trial": "m2",
+ "arm": "mcp",
+ "task": "review-eval-left-on-in-training",
+ "kind": "review",
+ "mistake": "eval() left on in training",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 14.6,
+ "turns": 5,
+ "cost_usd": 0.0017328299999999999,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 3002,
+  "cache_read_input_tokens": 27973,
+  "output_tokens": 1405
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "mcp__aleron__check",
+  "Bash"
+ ],
+ "aleron_calls": 1,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 5.2
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py`. I did not run the program. The `pyflakes` check was blocked because Bash permission was denied, so the only check I have is the aleron check, which returned `ok`.\n\n- **Removed `model.eval()` from inside the batch loop (line 38).** It ran after every optimizer step, so dropout was turned off after the first batch of each epoch and the model trained without dropout for the rest of each epoch. The `model.train()` at the top of each epoch still runs, so the model is now in training mode for every batch and eval mode only for the final test evaluation.\n\nNot changed: the printed `loss=` value is the sum of all 160 batch losses, not an average. That is a labeling choice rather than a crash, so I left it alone. If you want the per-batch average, divide `total` by 160.",
+ "error": null
+}

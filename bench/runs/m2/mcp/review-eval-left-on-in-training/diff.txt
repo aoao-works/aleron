@@ -1,0 +1,10 @@
+--- given/train.py
++++ final/train.py
+@@ -35,7 +35,6 @@
+         loss.backward()
+         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+         opt.step()
+-        model.eval()
+         total += loss.item()
+ model.eval()
+ with torch.no_grad():
