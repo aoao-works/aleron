@@ -1,0 +1,38 @@
+{
+ "trial": "m1",
+ "arm": "mcp",
+ "task": "review-eval-left-on-in-training",
+ "kind": "review",
+ "mistake": "eval() left on in training",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 14.7,
+ "turns": 5,
+ "cost_usd": 0.00176125,
+ "tokens": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 2988,
+  "cache_read_input_tokens": 39025,
+  "output_tokens": 1245
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "mcp__aleron__check",
+  "Bash"
+ ],
+ "aleron_calls": 1,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.7
+ },
+ "aleron_after": "ok",
+ "report": "I found one bug and fixed it in `train.py`. Aleron's check on the edited file returned `ok`. I could not run the pyflakes check because the Bash tool was denied in this session, so the static check is still outstanding.\n\nThe bug: `model.eval()` was called inside the batch loop, so dropout turned off after the first optimizer step and stayed off for the rest of training. `model.train()` at the start of each epoch already sets the mode, so I removed the stray call.\n\n- Removed `model.eval()` from inside the batch loop (`train.py:38`), so dropout stays active during training.",
+ "error": null
+}

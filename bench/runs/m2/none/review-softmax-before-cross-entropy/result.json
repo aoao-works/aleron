@@ -1,0 +1,38 @@
+{
+ "trial": "m2",
+ "arm": "none",
+ "task": "review-softmax-before-cross-entropy",
+ "kind": "review",
+ "mistake": "softmax before cross_entropy",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 8.3,
+ "turns": 5,
+ "cost_usd": 0.0015469400000000001,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2592,
+  "cache_read_input_tokens": 26784,
+  "output_tokens": 1221
+ },
+ "tool_calls": [
+  "Read",
+  "Bash",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 8.5
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py`, and pyflakes is clean after the edit. I did not run the program.\n\n- Line 33: `F.softmax` was applied to the logits before `nn.CrossEntropyLoss`, which applies log-softmax internally. The model was effectively normalizing twice, which flattens the loss and weakens the gradients. It now passes the raw logits (`out = model(xb)`).\n\nThe final evaluation still applies softmax before `argmax`. That doesn't change the predicted class, so I left it alone. The printed `loss=` value is the sum of batch losses across all 20 epochs, not a per-epoch average. That's a reporting choice rather than a bug, so I didn't change it.",
+ "error": null
+}

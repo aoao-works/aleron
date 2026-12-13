@@ -49,6 +49,16 @@ Python 3.11 以上を、プログラムを動かす環境に入れてくださ�
 
 GitHub Actions では `uses: aoao-works/aleron@v0.3.0`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
 
+**AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。
+プロジェクトを動かす Python で起動してください。Claude Code では次のように書きます。
+
+```sh
+claude mcp add aleron -- python -m aleron mcp
+```
+
+ほかのクライアント（Cursor、Codex など）にも同じコマンドを登録できます。プロンプトで触れる必要はありません。
+[ベンチマーク](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.ja.md)では、どのエージェントも自分から呼びました。
+
 ## 見つけられること
 
 **出力を見ても気づけない誤り。** 次のプログラムは、学習して早期終了し、テストの正解率を出力します。2 つの誤りは、どちらもその出力には現れません。

@@ -1,0 +1,11 @@
+--- given/train.py
++++ final/train.py
+@@ -38,6 +38,6 @@
+         total += loss.item()
+ model.eval()
+ with torch.no_grad():
+-    probs = F.softmax(model(xt), dim=0)
++    probs = F.softmax(model(xt), dim=1)
+     acc = (probs.argmax(1) == yt).float().mean().item()
+-print(f"loss={total:.2f} acc={acc:.3f}")
++print(f"loss={total / (20 * len(range(0, 256, 32))):.4f} acc={acc:.3f}")

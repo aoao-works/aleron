@@ -1,0 +1,38 @@
+{
+ "trial": "m1",
+ "arm": "none",
+ "task": "holdout-1",
+ "kind": "holdout",
+ "mistake": null,
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 14.4,
+ "turns": 5,
+ "cost_usd": 0.0026200599999999996,
+ "tokens": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 3946,
+  "cache_read_input_tokens": 36506,
+  "output_tokens": 2628
+ },
+ "tool_calls": [
+  "Bash",
+  "Bash",
+  "Write",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": null,
+ "run": {
+  "code": 0,
+  "stdout": "best_epoch=4\ntest_acc=0.9449999928474426\n",
+  "stderr": "",
+  "seconds": 7.9
+ },
+ "aleron_after": "ok",
+ "report": "I wrote `solution.py` in the working folder. `pyflakes` reports no issues, and I did not run the program.\n\nThe task names no validation file, so I held out a fixed 20% of `train.csv` (seed 0) as the monitored validation set. Early stopping tracks its accuracy, and the test accuracy comes from the weights saved at the best epoch. The features are standardized using only the training portion. If you meant to monitor training accuracy instead, that is a small change.\n\nThe program trains the 8→64→3 MLP with Adam (lr 0.01) in batches of 32, for at most 50 epochs with patience 5. It prints `best_epoch=<e>` and then `test_acc=<accuracy>` on `test.csv`, using the best-epoch model.",
+ "error": null
+}

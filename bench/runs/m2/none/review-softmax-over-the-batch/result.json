@@ -1,0 +1,37 @@
+{
+ "trial": "m2",
+ "arm": "none",
+ "task": "review-softmax-over-the-batch",
+ "kind": "review",
+ "mistake": "softmax over the batch",
+ "model": "haiku",
+ "models": [
+  "claude-haiku-5-5"
+ ],
+ "seconds": 9.1,
+ "turns": 4,
+ "cost_usd": 0.0017167200000000004,
+ "tokens": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 2839,
+  "cache_read_input_tokens": 26622,
+  "output_tokens": 1463
+ },
+ "tool_calls": [
+  "Read",
+  "Edit",
+  "Bash"
+ ],
+ "aleron_calls": 0,
+ "changed": true,
+ "mistake_left": false,
+ "run": {
+  "code": 0,
+  "stdout": "loss=20.83 acc=0.938\n",
+  "stderr": "",
+  "seconds": 7.1
+ },
+ "aleron_after": "ok",
+ "report": "I fixed one bug in `train.py`, but I could not run the pyflakes check because Bash permission was denied in this session. The fix was checked by reading only.\n\n- Line 41: changed `F.softmax(model(xt), dim=0)` to `dim=1`. The old call normalized each class across the 64 validation samples, not across the two classes for each sample, so the `argmax(1)` accuracy was computed on meaningless values. `dim=1` is the correct axis, and the argmax of these probabilities now matches the argmax of the logits.\n\nNot changed, but worth knowing before the long run: the printed `loss=` is the sum of batch losses over all 20 epochs (160 batches), not an average, so it will look large. That is a reporting choice, not a correctness bug, so I left it alone.",
+ "error": null
+}

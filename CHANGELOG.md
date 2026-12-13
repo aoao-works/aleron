@@ -37,6 +37,9 @@ Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorc
 - `aleron check` takes several files and folders; `--github` prints annotations for GitHub Actions.
 - A pre-commit hook (`.pre-commit-hooks.yaml`) and a GitHub Action (`action.yml`).
 - VS Code extension 0.2.0: findings on the lines as you save, for `.py` and `.ale` files.
+- `aleron mcp`: an MCP server (stdio, no new dependency) with the tools `check` and `explain`, for AI agents.
+  `bench/mcp`: with the server attached and not named in the prompt, 46 of 46 Haiku agents called `check`. Early
+  stopping on training accuracy went from 4 of 10 solutions to 0 of 10, for 24% more tokens.
 
 **Safety** (from the fence work of December 2026)
 

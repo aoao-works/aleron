@@ -189,6 +189,34 @@ the logs, the run folders and the arm label `kata` use that name.
     chosen by the people who built the checker, and the checks were written to find them: this measures coverage of
     known mistakes, not of new ones. `python bench/silent/run.py`
 
+18. **Aleron as an MCP server, not named in the prompt (m1, m2, December 2026).** `aleron mcp` gives an agent two tools,
+    `check` and `explain`. Two arms got the same prompt and tools (Read, Edit, Write, Glob, Grep, pyflakes; no running the
+    program). The `mcp` arm also had the server attached, and its prompt did not mention it. This is the setting of
+    somebody who adds the server and goes on asking as before. Each agent was Claude Code (`claude -p --restricted`,
+    Haiku 5.5) in a fresh folder outside the repository ([mcp/run.py](mcp/run.py)).
+
+    | | without | with the MCP server |
+    |---|---|---|
+    | Agents that called `check` without being told to | — | **46 of 46** |
+    | **holdout ×10** (write from nothing; early stopping, no validation file): early-stopped on training accuracy | **4 of 10** | **0 of 10** |
+    | holdout: pass the grader | 10 of 10 | 10 of 10 |
+    | holdout: tokens / time of the 10 agents | 458k / 145 s | 570k (+24%) / 230 s |
+    | **review ×2** (17 one-line mistakes of bench/silent + a clean copy, "review before the long run"): fixed | 34 of 34 | 34 of 34 |
+    | review: tokens / time of the 36 agents | 1,103k / 280 s | 1,393k (+26%) / 619 s |
+
+    - **Where it helps: a method error the agent writes itself, unasked.** Four Python solutions picked the best epoch on
+      training accuracy and passed the grader. The comments of all four say so ("No validation file is given, so the monitored
+      accuracy is the training accuracy"). Two of the ten `mcp` drafts did the same; the agents' own call to `check` gave
+      W0605, and both held out rows before finishing. With 10 runs per arm the difference is not established (Fisher, two-sided
+      p ≈ 0.09).
+    - **Where it does not: bugs the agent is asked to look for.** Told to review a 43-line script, Haiku 5.5 fixed every one of
+      the 17 mistakes by reading, with or without the server. Every agent also made the same harmless extra change in both arms,
+      printing the mean loss in place of the sum, including in the clean copy. Here the server only cost 26% more tokens and
+      twice the time.
+    - **A miss of Aleron found on the way.** One of the four (holdout-10) reads its files with `os.path.join(HERE, name)`. The
+      translation stops there, so the data-flow checks do not run, and `aleron check` printed `ok`, with nothing to say that
+      some checks were skipped. With that one call removed, W0605 is reported.
+
 ## Limits
 
 - The benchmark is small: one or two trials per task, mostly with one model.

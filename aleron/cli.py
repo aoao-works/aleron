@@ -448,6 +448,11 @@ def cmd_guide(a) -> int:
     return 0
 
 
+def cmd_mcp(a) -> int:
+    from .mcpserver import serve
+    return serve()
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -496,6 +501,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("guide", help="print the one-page language reference (read this before writing Aleron)")
     s.add_argument("topic", nargs="*", help="topics for details (listed at the end of the guide), or all")
     s.set_defaults(fn=cmd_guide)
+    s = sub.add_parser("mcp", help="serve `check` and `explain` to AI agents as an MCP server (stdio)")
+    s.set_defaults(fn=cmd_mcp)
     argv = list(sys.argv[1:] if argv is None else argv)
     rest = []
     if argv[:1] == ["run"]:                  # what comes after the program is the program's

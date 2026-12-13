@@ -1,0 +1,11 @@
+--- given/train.py
++++ final/train.py
+@@ -17,7 +17,7 @@
+         self.fc2 = nn.Linear(hidden, 2)
+ 
+     def forward(self, x):
+-        h = F.dropout(F.relu(self.fc1(x)), 0.2)
++        h = self.drop(F.relu(self.fc1(x)))
+         return self.fc2(h)
+ 
+ 

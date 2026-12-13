@@ -1,0 +1,24 @@
+--- given/train.py
++++ final/train.py
+@@ -23,8 +23,9 @@
+ 
+ model = Net(32)
+ opt = torch.optim.Adam(model.parameters(), lr=0.01)
+-loss_fn = nn.MSELoss()
++loss_fn = nn.CrossEntropyLoss()
+ total = 0.0
++n_batches = 0
+ for epoch in range(20):
+     model.train()
+     for i in range(0, 256, 32):
+@@ -36,8 +37,9 @@
+         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+         opt.step()
+         total += loss.item()
++        n_batches += 1
+ model.eval()
+ with torch.no_grad():
+     probs = F.softmax(model(xt), dim=1)
+     acc = (probs.argmax(1) == yt).float().mean().item()
+-print(f"loss={total:.2f} acc={acc:.3f}")
++print(f"loss={total / n_batches:.2f} acc={acc:.3f}")

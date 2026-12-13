@@ -56,6 +56,16 @@ In GitHub Actions, `uses: aoao-works/aleron@v0.3.0` (after `actions/setup-python
 findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
 other tools.
 
+**For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. Use
+the Python your project runs with. In Claude Code:
+
+```sh
+claude mcp add aleron -- python -m aleron mcp
+```
+
+Other clients (Cursor, Codex, ...) take the same command. Nothing in the prompt has to mention it: in
+[the benchmark](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md) every agent called it on its own.
+
 ## What it catches
 
 **Mistakes that leave the output looking fine.** This program trains, early-stops and prints a test accuracy.

@@ -1,0 +1,11 @@
+--- given/train.py
++++ final/train.py
+@@ -30,7 +30,7 @@
+     for i in range(0, 256, 32):
+         xb, yb = x[i:i + 32], y[i:i + 32]
+         opt.zero_grad()
+-        out = F.softmax(model(xb), dim=1)
++        out = model(xb)
+         loss = loss_fn(out, yb)
+         loss.backward()
+         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
