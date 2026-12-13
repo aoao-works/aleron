@@ -456,6 +456,17 @@ def test_the_fence_lets_normal_programs_work(box):
     assert r.stdout == "None hello\n1\n", r.stderr
 
 
+@pytest.mark.skipif(os.name != "nt", reason="named pipes of Windows")
+def test_the_pipes_of_multiprocessing_and_no_others(box):
+    """multiprocessing.connection names its pipes pyc-<process>-<count>-<8 of a-z, 0-9 and _> (3.15: 16 hex digits)."""
+    code = ("from aleron import guard\nguard.keep_env(); guard.install()\nimport _winapi, os\n"
+            "def made(rest):\n    try:\n        _winapi.CloseHandle(_winapi.CreateNamedPipe('\\\\\\\\.\\\\pipe\\\\pyc-%d-%s' % (os.getpid(), rest), 3, 0, 1, 10, 10, 0, 0))\n"
+            "        return 1\n    except PermissionError:\n        return 0\n"
+            "print([made(r) for r in ('0-ab_cd12z', '12-2a9ea8809decc0c1', '0-', '0-abcdefgh-x', '0-ABCDEFGH', 'x-abcdefgh', '0-a' * 20)])\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=box, env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, encoding="utf-8")
+    assert r.stdout == "[1, 1, 0, 0, 0, 0, 0]\n", r.stderr
+
+
 def test_the_fence_lets_databases_and_loopback_work(box):
     code = """from aleron import guard
 guard.install()

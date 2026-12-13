@@ -1435,7 +1435,9 @@ def fence(files, network: bool, writes) -> None:
         if event == "_winapi.CreateNamedPipe" and type(name) is str and not name.startswith(("\\", "/")):
             # (Python 3.11.9 and before give the name's bytes as if they were UTF-16: `\\.\pipe\zz` comes as '\u5c5c...')
             name = name.encode("utf-16-le", "surrogatepass").split(b"\0")[0].decode("latin-1")
-        if not (type(name) is str and name.startswith(own) and name[len(own):].replace("-", "").isalnum()):
+        rest = name[len(own):].split("-") if type(name) is str and name.startswith(own) else ()
+        # (multiprocessing.connection: pyc-<process>-<count>-<8 of tempfile's letters, digits and _; from 3.15 16 hex digits>)
+        if not (len(rest) == 2 and rest[0].isdigit() and 0 < len(rest[1]) <= 32 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in rest[1])):
             look(name, True)
 
     def kills(event, args):
