@@ -3,8 +3,10 @@ take tools from such servers (Claude Code, Cursor, Codex, ...). No library: the 
 a line.
 
 Two tools: `check` (files or folders, as `aleron check`) and `explain` (a code such as W0605). Each check runs in a
-process of its own, with this Python: the one the agent's programs run with, so that their libraries are there.
-Nothing is run of the program that is checked."""
+process of its own, with the Python the project runs with, so that its libraries (torch, ...) are there: ALERON_PYTHON,
+else the virtual environment the client was started in, else this Python. Started by `uvx aleron mcp`, this Python
+is one of uv's own, without the project's libraries. A Python in the working folder is never picked by itself: the
+folder holds code nobody has reviewed yet. Nothing is run of the program that is checked."""
 from __future__ import annotations
 
 import json
@@ -44,6 +46,38 @@ TOOLS = [
 ]
 
 TIMEOUT = 600
+HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # the folder that holds this aleron package
+# another Python runs this Aleron: from HOME, but HOME's other packages (numpy, built for this Python) come last
+BOOT = ("import sys; h = sys.argv.pop(1); sys.path.insert(0, h); import aleron; sys.path.remove(h); sys.path.append(h); "
+        "from aleron.__main__ import main; sys.argv[0] = 'aleron'; sys.exit(main())")
+_python: list = []          # [command, None or why the project's Python was not taken], found once
+
+
+def python_of(env_dir: str) -> str:
+    return os.path.join(env_dir, "Scripts", "python.exe") if os.name == "nt" else os.path.join(env_dir, "bin", "python")
+
+
+def python() -> tuple[list, str | None]:
+    """The command that runs `aleron ...` with the project's Python; and why it is this Python, if one was asked for."""
+    if _python:
+        return _python[0], _python[1]
+    asked, why = os.environ.get("ALERON_PYTHON"), "ALERON_PYTHON"
+    venv = os.environ.get("VIRTUAL_ENV")
+    if not asked and venv and os.path.realpath(venv) != os.path.realpath(sys.prefix):
+        asked, why = python_of(venv), "VIRTUAL_ENV"
+    cmd, note = [sys.executable, "-m", "aleron"], None
+    if asked and os.path.realpath(asked) != os.path.realpath(sys.executable):
+        try:
+            ok = subprocess.run([asked, "-P", "-c", BOOT, HOME, "-V"], capture_output=True, text=True, timeout=120,
+                                stdin=subprocess.DEVNULL).stdout.startswith("Aleron ")
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        if ok:
+            cmd = [asked, "-P", "-c", BOOT, HOME]
+        else:
+            note = f"{why} names {asked}, which cannot run Aleron (Python 3.11 or newer, with numpy): checked with {sys.executable}"
+    _python[:] = [cmd, note]
+    return cmd, note
 
 
 def check(paths: list) -> tuple[str, bool]:
@@ -53,12 +87,18 @@ def check(paths: list) -> tuple[str, bool]:
     if missing:
         return f"not found: {', '.join(missing)} (working folder: {os.getcwd()})", True
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    cmd, note = python()
     try:
-        r = subprocess.run([sys.executable, "-m", "aleron", "check", *paths], capture_output=True, text=True,
+        r = subprocess.run([*cmd, "check", *paths], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=TIMEOUT, env=env, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return f"the check took longer than {TIMEOUT} s", True
     out = (r.stdout.strip() + ("\n" + r.stderr.strip() if r.stderr.strip() else "")).strip()
+    if "not installed for this Python" in out and cmd[0] == sys.executable:
+        note = note or (f"this MCP server checks with {sys.executable}, which lacks the program's libraries: set ALERON_PYTHON "
+                        "in the server's configuration to the Python the project runs with")
+    if note:
+        out = f"note: {note}\n{out}"
     return out or f"the check ended with code {r.returncode} and said nothing", False
 
 

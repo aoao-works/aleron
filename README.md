@@ -33,6 +33,8 @@ and what the program is allowed to do. Start with the PyTorch you already have.
 > [Reports of what it gets wrong](https://github.com/aoao-works/aleron/blob/main/CONTRIBUTING.md) are the most useful
 > contribution right now.
 
+<!-- mcp-name: io.github.aoao-works/aleron -->
+
 ## Quick start
 
 ```sh
@@ -56,11 +58,19 @@ In GitHub Actions, `uses: aoao-works/aleron@v0.3.0` (after `actions/setup-python
 findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
 other tools.
 
-**For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. Use
-the Python your project runs with. In Claude Code:
+**For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. It
+is in the [MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.aoao-works/aleron`. In Claude Code,
+with Aleron installed in the project's environment:
 
 ```sh
 claude mcp add aleron -- python -m aleron mcp
+```
+
+Or with [uv](https://docs.astral.sh/uv/), and nothing installed in the project. `ALERON_PYTHON` is the project's
+Python, so that the check sees its libraries (torch and the rest):
+
+```sh
+claude mcp add aleron -e ALERON_PYTHON=/path/to/project/.venv/bin/python -- uvx aleron mcp
 ```
 
 Other clients (Cursor, Codex, ...) take the same command. Nothing in the prompt has to mention it: in

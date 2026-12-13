@@ -1,0 +1,37 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.aoao-works/aleron",
+  "title": "Aleron",
+  "description": "Checks Python and PyTorch code before it runs: tensor shapes, data leaks, ML method errors, safety.",
+  "repository": {
+    "url": "https://github.com/aoao-works/aleron",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "aleron",
+      "version": "0.3.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "ALERON_PYTHON",
+          "description": "The Python your project runs with (the one that has torch and the rest); checks find shapes through its libraries. Python 3.11 or newer, with numpy.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

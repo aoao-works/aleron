@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-13)
 
 Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorch tutorials, nanoGPT and makemore
 (63 files). What it reports there is now either a real mistake or a refusal by design.
@@ -43,6 +43,8 @@ Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorc
 - `aleron mcp`: an MCP server (stdio, no new dependency) with the tools `check` and `explain`, for AI agents.
   `bench/mcp`: with the server attached and not named in the prompt, 46 of 46 Haiku agents called `check`. Early
   stopping on training accuracy went from 4 of 10 solutions to 0 of 10, for 24% more tokens.
+  In the MCP Registry as `io.github.aoao-works/aleron` (`uvx aleron mcp`); `ALERON_PYTHON` names the project's
+  Python, so that checks see its libraries.
 
 **Safety** (from the fence work of December 2026)
 
