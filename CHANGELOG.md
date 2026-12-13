@@ -18,6 +18,9 @@ Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorc
   `layer.parametrizations`; the same slice of inputs and labels (`x[i % 64:i % 64 + 32]`); `long == float` and other
   dtype mixes that PyTorch allows.
 - A library that is not installed says so, with its pip name.
+- `os.path.join(HERE, name)`, with the file name given to a loader function, is translated (it stopped the translation).
+- When a program cannot be translated, `aleron check` no longer says a bare `ok`: a note says which line stopped it and
+  that the data-flow checks (W06xx) did not run (`--json`: `untranslated`; `--github`: a notice).
 
 **New checks**
 

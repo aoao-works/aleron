@@ -215,7 +215,9 @@ the logs, the run folders and the arm label `kata` use that name.
       twice the time.
     - **A miss of Aleron found on the way.** One of the four (holdout-10) reads its files with `os.path.join(HERE, name)`. The
       translation stops there, so the data-flow checks do not run, and `aleron check` printed `ok`, with nothing to say that
-      some checks were skipped. With that one call removed, W0605 is reported.
+      some checks were skipped. With that one call removed, W0605 is reported. Both are fixed now: `os.path.join(HERE, name)` is
+      translated, so this solution gets W0605; and when a program cannot be translated, `check` says which line stopped it and
+      that the W06xx checks did not run, before its `ok` (`--json`: `untranslated`; `--github`: a notice).
 
 ## Limits
 

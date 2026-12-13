@@ -22,11 +22,25 @@ def _read(path: str) -> str:
         return f.read().removeprefix("\ufeff")
 
 
-def _report(r: Result, file: str, as_json: bool) -> None:
+def _report(r: Result, file: str, as_json: bool, untranslated=None) -> None:
     if as_json:
-        print(json.dumps({"ok": r.ok, "diagnostics": [d.to_json(file) for d in r.diags]}, ensure_ascii=False, indent=1))
+        out = {"ok": r.ok, "diagnostics": [d.to_json(file) for d in r.diags]}
+        if untranslated:
+            out["untranslated"] = {"line": untranslated[0], "msg": untranslated[1], "note": untranslated_note(untranslated)}
+        print(json.dumps(out, ensure_ascii=False, indent=1))
         return
-    print(shown(r.diags, file) if r.diags else "ok")
+    if r.diags:
+        print(shown(r.diags, file))
+    if untranslated:                # an `ok` with less checked than usual says so
+        print(f"note: {untranslated_note(untranslated)}")
+    if not r.diags:
+        print("ok")
+
+
+def untranslated_note(u) -> str:
+    where = f"line {u[0]} cannot be translated to Aleron yet ({u[1]})" if u[0] else f"it cannot be translated to Aleron yet ({u[1]})"
+    return (where + ", so the checks that follow data through the program did not run on this file (W06xx: test or "
+            "validation rows used in training or selection, early stopping on training rows); the other checks did")
 
 
 def check_python(file: str, torch=True) -> Result:
@@ -52,39 +66,49 @@ def cmd_check(a) -> int:
     from types import SimpleNamespace
     import contextlib
     import io
-    every, bad = [], 0
+    every, bad, notes = [], 0, []
     for f in files:
         with contextlib.redirect_stdout(io.StringIO()):
             r = check_one(SimpleNamespace(file=f, json=True, types=False), f)
         bad |= r
         every += _last[0]
+        if _last[1]:
+            notes.append({"file": f, "line": _last[1][0], "msg": _last[1][1], "note": untranslated_note(_last[1])})
     if a.json:
-        print(json.dumps({"ok": not bad, "diagnostics": every}, ensure_ascii=False, indent=1))
+        print(json.dumps({"ok": not bad, "diagnostics": every, **({"untranslated": notes} if notes else {})},
+                         ensure_ascii=False, indent=1))
     elif github:
         for d in every:
             text = d["msg"] + (f" (fix: {d['fix']})" if d.get("fix") else "")
             text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print(f"::{d['severity']} file={d['file'].replace(os.sep, '/')},line={d['line']},col={d['col']},title=Aleron {d['code']}::{text}")
+        for n in notes:
+            print(f"::notice file={n['file'].replace(os.sep, '/')},line={n['line'] or 1},title=Aleron: not all checked::{n['note']}")
         print(f"{len(files)} file(s) checked, {sum(d['severity'] == 'error' for d in every)} error(s), "
               f"{sum(d['severity'] == 'warning' for d in every)} warning(s)")
     else:
         for d in every:
             print(f"{d['file']}:{d['line']} {d['code']} {d['msg']}" + (f"; fix: {d['fix']}" if d.get("fix") else ""))
+        for n in notes:
+            print(f"{n['file']}: note: {n['note']}")
         if not every:
             print("ok")
     return bad
 
 
-_last: list = [[]]      # the diagnostics of the last file check_one looked at, as in --json
+_last: list = [[], None]      # the diagnostics of the last file check_one looked at, as in --json; and where it was not translated
 
 
 def check_one(a, file) -> int:
     a.file = file
     from . import diagnostics
     diagnostics.WAIVED.clear()
+    from . import plain
+    plain.UNTRANSLATED.clear()
     r = analyze(_read(a.file), a.file) if not a.file.endswith(".py") else check_python(a.file)
-    _last[0] = [d.to_json(a.file) for d in r.diags]
-    _report(r, a.file, a.json)
+    untranslated = plain.UNTRANSLATED[0] if plain.UNTRANSLATED else None
+    _last[0], _last[1] = [d.to_json(a.file) for d in r.diags], untranslated
+    _report(r, a.file, a.json, untranslated)
     if not a.json and diagnostics.WAIVED:
         print(diagnostics.told_waived())
     if not a.json:

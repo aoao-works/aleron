@@ -12,7 +12,7 @@ import torch.nn as nn
 
 model = nn.Linear(4, 2)
 x = torch.randn(8, 4)
-print(model(x).shape)
+print(model(x).sum().item())
 """
 BAD = GOOD.replace("torch.randn(8, 4)", "torch.randn(8, 5)")
 

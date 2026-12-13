@@ -1,4 +1,5 @@
 """`aleron from-python`: checked PyTorch is translated to Aleron, then checked like Aleron."""
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -385,6 +386,80 @@ print(f"acc={accuracy(model, x, y)}")
     assert "W0605" in r.stdout, r.stdout + r.stderr
     assert "np.random.default_rng" in r.stdout
     assert "not ok: with a W06xx the result cannot be trusted" in r.stdout, r.stdout
+
+
+HERE_LOADER = '''import copy
+import csv
+import os
+import torch
+import torch.nn as nn
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name):
+    with open(os.path.join(HERE, name), newline="") as fh:
+        reader = csv.reader(fh)
+        next(reader)
+        rows = [r for r in reader if r]
+    x = torch.tensor([[float(v) for v in r[:2]] for r in rows], dtype=torch.float32)
+    y = torch.tensor([int(float(r[2])) for r in rows], dtype=torch.long)
+    return x, y
+
+
+def main():
+    x, y = load("train.csv")
+    model = nn.Sequential(nn.Linear(2, 3))
+    opt = torch.optim.Adam(model.parameters(), lr=0.01)
+
+    def accuracy(a, b):
+        with torch.no_grad():
+            return (model(a).argmax(dim=1) == b).float().mean().item()
+
+    best, best_state = -1.0, None
+    for epoch in range(10):
+        opt.zero_grad()
+        nn.functional.cross_entropy(model(x), y).backward()
+        opt.step()
+        acc = accuracy(x, y)
+        if acc > best:
+            best = acc
+            best_state = copy.deepcopy(model.state_dict())
+    model.load_state_dict(best_state)
+    print(f"acc={accuracy(x, y)}")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def test_a_file_name_joined_to_the_folder_of_the_script(tmp_path):
+    """os.path.join(HERE, name) in a loader that takes the name (bench/mcp, m1 none holdout-10): it stopped the
+    translation, so the early stopping on training rows went unseen and `aleron check` said ok."""
+    (tmp_path / "train.csv").write_text("a,b,c\n" + "".join(f"{i % 7}.0,{i % 5}.0,{i % 3}\n" for i in range(60)))
+    (tmp_path / "es.py").write_text(HERE_LOADER)
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "es.py"], capture_output=True, text=True, cwd=tmp_path)
+    assert "W0605" in r.stdout and "note:" not in r.stdout, r.stdout + r.stderr
+
+
+def test_check_says_what_it_could_not_follow(tmp_path):
+    """A program the translation stops on gets the other checks, and `ok` says that the data-flow checks did not run."""
+    (tmp_path / "train.csv").write_text("a,b,c\n" + "".join(f"{i % 7}.0,{i % 5}.0,{i % 3}\n" for i in range(60)))
+    src = HERE_LOADER.replace("    model = nn.Sequential", "    print(*x.shape)\n    model = nn.Sequential")
+    (tmp_path / "es.py").write_text(src)
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "es.py"], capture_output=True, text=True, cwd=tmp_path)
+    lines = r.stdout.splitlines()
+    assert lines[-1] == "ok" and lines[-2].startswith("note: line ") and "W06xx" in lines[-2], r.stdout + r.stderr
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "--json", "es.py"], capture_output=True, text=True, cwd=tmp_path)
+    got = json.loads(r.stdout)
+    assert got["ok"] and got["untranslated"]["line"] > 0 and "W06xx" in got["untranslated"]["note"]
+    (tmp_path / "b.py").write_text("print(1)\n")
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "--github", "es.py", "b.py"], capture_output=True, text=True, cwd=tmp_path)
+    assert "::notice file=es.py," in r.stdout and "b.py" not in r.stdout.split("::notice")[1], r.stdout
+    (tmp_path / "es.py").write_text(HERE_LOADER.replace("acc = accuracy(x, y)", "acc = 1.0"))
+    r = subprocess.run([sys.executable, "-m", "aleron", "check", "es.py"], capture_output=True, text=True, cwd=tmp_path)
+    assert r.stdout.strip() == "ok", r.stdout        # translated: no note
 
 
 def test_constant_lists_in_for_loops():
