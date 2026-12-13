@@ -51,3 +51,23 @@ def test_handshake_tools_and_check(tmp_path):
     assert got[7]["error"]["code"] == -32601
     assert got[8]["result"] == {}
     assert len(got) == 8                     # the notification has no reply
+
+
+def test_a_python_that_cannot_run_aleron_is_told(tmp_path):
+    """ALERON_PYTHON names the project's Python; one that cannot run Aleron is said so, and this Python checks instead."""
+    (tmp_path / "good.py").write_text(GOOD, encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "ALERON_PYTHON": str(tmp_path / "no-python")}
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "check", "arguments": {"paths": ["good.py"]}}}]
+    r = subprocess.run([sys.executable, "-m", "aleron", "mcp"], input=json.dumps(msgs[0]) + "\n", capture_output=True, text=True,
+                       encoding="utf-8", cwd=tmp_path, env=env, timeout=600)
+    text = json.loads(r.stdout)["result"]["content"][0]["text"]
+    assert text.startswith("note: ALERON_PYTHON names ") and "cannot run Aleron" in text and text.endswith("\nok"), text
+
+
+def test_server_json_names_this_version():
+    """server.json (the MCP Registry's entry) and the PyPI README's mcp-name go out with each release."""
+    server = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    from aleron import __version__
+    assert server["version"] == __version__ and [p["version"] for p in server["packages"]] == [__version__]
+    assert len(server["description"]) <= 100
+    assert f"<!-- mcp-name: {server['name']} -->" in (ROOT / "README.md").read_text(encoding="utf-8")

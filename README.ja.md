@@ -50,10 +50,18 @@ Python 3.11 以上を、プログラムを動かす環境に入れてくださ�
 GitHub Actions では `uses: aoao-works/aleron@v0.3.0`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
 
 **AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。
-プロジェクトを動かす Python で起動してください。Claude Code では次のように書きます。
+[MCP Registry](https://registry.modelcontextprotocol.io/) には `io.github.aoao-works/aleron` という名前で登録しています。
+プロジェクトの環境に Aleron を入れているなら、Claude Code では次のように書きます。
 
 ```sh
 claude mcp add aleron -- python -m aleron mcp
+```
+
+[uv](https://docs.astral.sh/uv/) を使えば、プロジェクトには何も入れずに使えます。`ALERON_PYTHON` にはプロジェクトの Python を指定してください。
+指定すると、検査がプロジェクトのライブラリ（torch など）を見られるようになります。
+
+```sh
+claude mcp add aleron -e ALERON_PYTHON=/path/to/project/.venv/bin/python -- uvx aleron mcp
 ```
 
 ほかのクライアント（Cursor、Codex など）にも同じコマンドを登録できます。プロンプトで触れる必要はありません。
