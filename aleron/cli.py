@@ -1,47 +1,32 @@
 """aleron command line: check | sig | build | run | explain | builtins."""
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import sys
 
+from . import __version__
 from .builtins import BUILTINS, LAYERS
 from .checker import fmt_effects
 from .compiler import Result, analyze, build, learning
-from .diagnostics import CODES
+from .diagnostics import CODES, shown
 from .types import LayerT, ModelT
 
 
 def _read(path: str) -> str:
+    from . import launch
+    if path in launch.TEXTS:
+        return launch.TEXTS[path]
     with open(path, encoding="utf-8") as f:
-        return f.read()
-
-
-def _topic(code: str) -> str:
-    """The guide topic that explains a diagnostic code."""
-    if code == "E0202":
-        return "builtins"
-    return {"00": "syntax", "01": "syntax", "02": "types", "03": "types", "04": "effects",
-            "05": "syntax", "06": "dataflow"}.get(code[1:3], "syntax")
+        return f.read().removeprefix("\ufeff")
 
 
 def _report(r: Result, file: str, as_json: bool) -> None:
     if as_json:
         print(json.dumps({"ok": r.ok, "diagnostics": [d.to_json(file) for d in r.diags]}, ensure_ascii=False, indent=1))
         return
-    for d in r.diags:
-        print(d.to_text(file))
-    errors = sum(d.severity == "error" for d in r.diags)
-    warnings = len(r.diags) - errors
-    if errors or warnings:
-        print(f"{errors} error(s), {warnings} warning(s)")
-        topics = list(dict.fromkeys(_topic(d.code) for d in r.diags))
-        if r.beyond is None:
-            print(f"more, only if a fix is unclear: aleron guide {' '.join(topics)}")
-    else:
-        print("ok")
+    print(shown(r.diags, file) if r.diags else "ok")
 
 
 def check_python(file: str) -> Result:
@@ -58,10 +43,10 @@ def cmd_check(a) -> int:
     if not a.json:
         _log_check(a.file, _read(a.file), [{"code": d.code, "line": d.line, "msg": d.msg} for d in r.diags])
     if r.ok and not a.json and r.checker is not None and "main" in r.checker.fns:
-        from .guard import allowed_hosts
+        from .guard import may_reach
         hosts = sorted(e[4:] for e in r.checker.fns["main"].effects if e.startswith("net:"))
-        if set(hosts) - allowed_hosts():
-            print("note: the person running it must allow " + " ".join(f"--allow-net {h}" for h in hosts))
+        if hosts and not all(map(may_reach, hosts)):
+            print("note: the person running it must allow " + ", ".join(hosts))
     if getattr(a, "types", False) and r.checker is not None and not a.json:
         _print_types(r)
     if r.ok:
@@ -87,18 +72,11 @@ def _log_check(path: str, src: str, diags: list) -> None:
     """Opt-in record of every check (for studying what writers run into): append to the first
     `.aleron-checklog` file found in the folders above the checked file."""
     import time
-    d = os.path.dirname(os.path.abspath(path))
-    while True:
-        marker = os.path.join(d, ".aleron-checklog")
-        if os.path.isfile(marker):
-            with open(marker, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"time": time.time(), "file": os.path.abspath(path), "diags": diags,
-                                    "source": src}, ensure_ascii=False) + "\n")
-            return
-        up = os.path.dirname(d)
-        if up == d:
-            return
-        d = up
+    from .launch import study
+    if marker := study(path):
+        with open(marker, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.time(), "file": os.path.abspath(path), "diags": diags,
+                                "source": src}, ensure_ascii=False) + "\n")
 
 
 def cmd_from_python(a) -> int:
@@ -107,7 +85,8 @@ def cmd_from_python(a) -> int:
     from .frompy import Unsupported, translate_files
     from .pysafe import safety_tree
     src = _read(a.file)
-    allow = tuple(getattr(a, "allow_net", None) or ())
+    from .guard import allow_list
+    allow = tuple(allow_list("net", list(getattr(a, "allow_net", None) or ())))
     unsafe = [d for p, d in safety_tree([a.file], allow)]
     if unsafe:                  # nothing of the program runs, not even the probe that learns its data's shapes
         _log_check(a.file, src, [{"code": d.code, "line": d.line, "msg": d.msg} for d in unsafe])
@@ -115,17 +94,12 @@ def cmd_from_python(a) -> int:
             print(json.dumps({"ok": False, "diagnostics": [d.to_json(a.file) for d in unsafe]},
                              ensure_ascii=False, indent=1))
             return 1
-        for d in unsafe:
-            print(d.to_text(a.file))
-        print(f"{len(unsafe)} error(s), 0 warning(s)")
+        print(shown(unsafe, a.file))
         return 1
     try:
         text, lmap, notes, names, extra = translate_files(src, a.file, allow)
     except Unsupported as u:
-        print(f"{a.file}:{u.line}:{u.col} X0001 cannot translate: {u.msg}")
-        if u.fix:
-            print(f"  fix:      {u.fix}")
-        print("1 error(s), 0 warning(s)")
+        print(f"{os.path.basename(a.file)}:{u.line} X0001 cannot translate: {u.msg}" + (f"; fix: {u.fix}" if u.fix else ""))
         _log_check(a.file, src, [{"code": "X0001", "line": u.line, "msg": u.msg}])
         return 1
     out = a.output or os.path.splitext(a.file)[0] + ".ale"
@@ -180,18 +154,16 @@ def cmd_from_python(a) -> int:
     for d in r.diags:
         k = klines[d.line - 1].strip() if 0 < d.line <= len(klines) else ""
         d2 = to_py(d)
-        print(d2.to_text(a.file) + (f"\n  as aleron:  {k}" if k else ""))
+        print(d2.to_text(a.file) + (f"; as aleron: {k}" if k else ""))
     for d in own:
         print(d.to_text(a.file))
     errors = sum(d.severity == "error" for d in r.diags)
     warnings = len(r.diags) + len(own) - errors
     if errors or warnings:
-        print(f"{errors} error(s), {warnings} warning(s)")
         if not errors and any(d.code.startswith("W06") and d.code != "W0610" for d in r.diags + own):
-            print("not ok: the W06xx warning above means the reported result cannot be trusted "
-                  "(the program runs, but it learns, measures or selects on the wrong numbers or in the wrong mode); apply its fix")
+            print("not ok: with a W06xx the result cannot be trusted")
         elif not errors:
-            print("not ok yet: fix the warnings, or make sure each is intended")
+            print("not ok yet: fix each warning, unless intended")
     else:
         print(f"ok (wrote {out})")
     return 0 if r.ok else 1
@@ -302,12 +274,19 @@ def cmd_build(a) -> int:
 
 def cmd_run(a) -> int:
     from .launch import run
-    for name, values, sep in (("ALERON_ALLOW_NET", a.allow_net, ","), ("ALERON_ALLOW_DIR", a.allow_dir, os.pathsep)):
+    for name, values, sep in (("ALERON_ALLOW_NET", a.allow_net, ","), ("ALERON_ALLOW_DIR", a.allow_dir, os.pathsep),
+                              ("ALERON_ALLOW_ENV", a.allow_env, ","), ("ALERON_ALLOW_LIB", a.allow_lib, ",")):
         if values:
             os.environ[name] = sep.join(filter(None, [os.environ.get(name), *values]))
     if a.trust_extern:
         os.environ["ALERON_TRUST_EXTERN"] = "1"
-    return run(a.file)
+    if a.module:
+        from .launch import run_module
+        return run_module(a.module, a.rest)
+    if a.code is not None or a.file == "-":
+        from .launch import run_text
+        return run_text(a.code if a.code is not None else sys.stdin.buffer.read().decode("utf-8", "replace"), a.rest)
+    return run(a.file, a.rest)
 
 
 HINTS = {
@@ -392,8 +371,10 @@ def cmd_guide(a) -> int:
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    import argparse
     p = argparse.ArgumentParser(prog="aleron", description="Aleron: a language for AI-written ML code",
                                 epilog="New to Aleron? Run `aleron guide` first: the whole language on one page.")
+    p.add_argument("-V", "--version", action="version", version=f"Aleron {__version__}, Python {sys.version.split()[0]}")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, fn, help_ in (("check", cmd_check, "type/shape/effect check without running"),
                             ("sig", cmd_sig, "print the interface: models, apis, fn signatures")):
@@ -408,17 +389,22 @@ def main(argv=None) -> int:
     s.add_argument("-o", "--output", help="the .ale file to write (default: next to the .py)")
     s.add_argument("--json", action="store_true")
     s.add_argument("--allow-net", action="append", metavar="HOST",
-                   help="a host the program may connect to (loopback is always allowed); repeatable")
+                   help="a host the program may connect to (`localhost`: the other programs of this machine); repeatable")
     s.set_defaults(fn=cmd_from_python)
     s = sub.add_parser("build", help="transpile to Python")
     s.add_argument("file")
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_build)
-    s = sub.add_parser("run", help="check and run a program (.ale, or a checked and fenced-in .py)")
-    s.add_argument("file")
+    s = sub.add_parser("run", help="check and run a program (.ale, or a checked and fenced-in .py): aleron run [--allow-...] FILE [ARGUMENTS]")
+    s.add_argument("file", nargs="?")
+    s.add_argument("-m", dest="module", metavar="MODULE", help="a module of this folder, `pytest` or `unittest`: aleron run -m pytest [ARGUMENTS]")
+    s.add_argument("-c", dest="code", metavar="CODE", help="a Python program as a text; FILE `-`: one that comes in (aleron run - <<'E')")
     s.add_argument("--allow-net", action="append", metavar="HOST", help="a host the program may connect to; repeatable")
     s.add_argument("--allow-dir", action="append", metavar="DIR",
                    help="a folder besides the working folder it may use; repeatable")
+    s.add_argument("--allow-env", action="append", metavar="NAME", help="a variable of the environment it may read; repeatable")
+    s.add_argument("--allow-lib", action="append", metavar="NAME",
+                   help="a library with native code that opens files by itself (h5py, cv2, ...) that it may use; repeatable")
     s.add_argument("--trust-extern", action="store_true", help="run extern Python without the safety checks of its code")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("explain", help="explain an error code")
@@ -429,5 +415,18 @@ def main(argv=None) -> int:
     s = sub.add_parser("guide", help="print the one-page language reference (read this before writing Aleron)")
     s.add_argument("topic", nargs="*", help="topics for details (listed at the end of the guide), or all")
     s.set_defaults(fn=cmd_guide)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    rest = []
+    if argv[:1] == ["run"]:                  # what comes after the program is the program's
+        k = 1
+        while k < len(argv) and argv[k][:1] == "-" and argv[k] not in ("-m", "-c", "-"):
+            k += 2 if argv[k].startswith("--allow-") and "=" not in argv[k] else 1
+        k += 2 if argv[k:k + 1] in (["-m"], ["-c"]) else 1
+        if not (argv[k - 1:k] or [""])[0].endswith(".ale"):
+            argv, rest = argv[:k], argv[k:]
     a = p.parse_args(argv)
+    if a.cmd == "run":
+        a.rest = rest
+        if not a.file and not a.module and a.code is None:
+            p.error("run what?")
     return a.fn(a)

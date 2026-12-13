@@ -14,5 +14,4 @@ best = copy(model)                         # a deepcopy
 save_model(model, "m.pt")                  # its state_dict
 load_model(best, "m.pt")
 ```
-Write the program straight down and run `check`: it finds wrong names, shapes and types. Nothing needs working out
-beforehand.
+Write it straight down: `aleron run` finds wrong names, shapes and types before it starts.

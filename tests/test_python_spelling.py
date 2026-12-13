@@ -353,6 +353,7 @@ def test_outside_variables_do_not_change(src, code):
     assert code in [d.code for d in analyze(src).diags]
 
 
+@needs_node
 def test_a_fn_keeps_value_semantics(tmp_path):
     """In a `fn` every variable owns its value; only a `def` shares it."""
     assert both("""fn grow(xs) {

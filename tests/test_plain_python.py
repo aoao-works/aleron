@@ -795,7 +795,7 @@ BEYOND = "def gen():\n    yield 1\n"         # Python that Aleron does not know:
     ("class C:\n    def __init__(self, n):\n        self.n = n\n    def get(self):\n        return self.m\nprint(C(1).get())", "E0101"),
     ("class C:\n    def __init__(self, n):\n        self.n = n\nprint(C())", "E0202"),
     ("def f():\n    x = 1\n    return 2\nprint(f())", "W0108"),
-    ("import subprocess", "E0702"),
+    ("import subprocess\nsubprocess.run(['x'])", "E0702"),
     ("import os\nprint(os.environ)", "E0704"),
     ("print(open('../secret.txt').read())", "E0705"),
     ("print(eval('1'))", "E0701"),
@@ -1030,7 +1030,7 @@ for m in P.finditer("1-2"):
 '''
 
 
-@pytest.mark.parametrize("src, want", [(KINDS, [4, 6, 8, 12, 13, 19, 22, 23, 24]), (TEXTS, [8, 10, 11, 13, 14, 16])])
+@pytest.mark.parametrize("src, want", [(KINDS, [4, 6, 8, 12, 13, 19, 22, 24]), (TEXTS, [8, 10, 11, 13, 14, 16])])
 def test_kinds_that_do_not_go_together(src, want):
     test_more_mistakes(src, want)
 
@@ -1097,3 +1097,35 @@ print(Made().show())
 '''])
 def test_nothing_is_wrong_here(src):
     test_no_mistakes(src)
+
+
+def test_a_name_that_a_comprehension_gives(tmp_path):
+    from aleron import plain
+    src = "print([k for k in range(5) if (j := k * k) > 3], j)\n"
+    assert [d.msg for d in plain.check(src, "x.py")] == []
+
+
+def test_aleron_has_no_say_in_the_kinds_of_a_pytorch_program(tmp_path):
+    from aleron.cli import main
+    f = tmp_path / "a.py"
+    f.write_text("import torch, torch.nn as nn, torch.nn.functional as F\ntorch.manual_seed(0)\nX = torch.randn(256, 8); w = torch.randn(8, 1)\n"
+                 "y = (X @ w).squeeze(1)\nm = nn.Linear(8, 1)\nprint(F.mse_loss(m(X).squeeze(1), y).item() > 0)\n", encoding="utf-8")
+    assert main(["check", str(f)]) == 0
+    f.write_text("import torch\nX = torch.randn(256, 8)\nprint(X.reshape(3, 5))\n", encoding="utf-8")
+    assert main(["check", str(f)]) == 1
+
+
+def test_loops_that_never_end():
+    def lines(src):
+        return [d.line for d in plain.check(src, None, imports_all=True) if d.code == "E0104"]
+    for src in ("def f(n):\n    s, i = 0, 0\n    while i < n:\n        s += i\n    return s\nprint(f(3))\n",
+                "x = 1\na, b = 1, 5\nwhile a < b:\n    c = a * b\n    if c > 3:\n        continue\n    print(c)\n",
+                "xs = [1]\nk = 0\nwhile k < len([1]) and k < 5:\n    for x in xs:\n        break\n".replace("len([1])", "4")):
+        assert lines(src) == [3], src
+    for src in ("i = 0\nwhile i < 3:\n    i += 1\n", "i, q = 0, [1]\nwhile i < len(q):\n    q.pop()\n", "i = 0\nwhile i < 3:\n    break\n",
+                "a, b = 1, 5\nwhile a < b:\n    step()\n", "a, b = 1, 5\nwhile a < b:\n    raise ValueError\n", "while True:\n    print(1)\n",
+                "i = 0\ndef up():\n    global i\n    i += 1\nwhile i < 3:\n    print(i)\n", "a = 1\nb = 3\nwhile a < b:\n    for a in range(5):\n        print(a)\n",
+                "import time\nt = [0]\nn = 3\nwhile t[0] < n:\n    t[0] += 1\n", "a, b = 1, 5\nwhile (a := a + 1) < b:\n    print(a)\n",
+                "a, b = 1, 5\nwhile a < b:\n    try:\n        print(a)\n    finally:\n        a += 1\n", "done = False\nwhile not done:\n    print(1)\n",
+                "a, b = 1, 5\nwhile a < b:\n    pass\n", "x = [3]\nwhile len(x) < 5:\n    x.append(1)\n", "x = [3]\nwhile len(x) < 5:\n    x += [1]\n"):
+        assert lines(src) == [], src

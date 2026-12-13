@@ -8,6 +8,7 @@ import re
 from . import given, trees
 from .builtins import BUILTINS
 
+FOUND: list = []        # what the last check of one found
 _FSTR = re.compile(r"""(?<!\w)[fF][rR]?["']""")
 
 
@@ -20,6 +21,7 @@ def checked(src: str, path: str | None) -> bool:
         return False
     from . import plain
     found = plain.check(src, path)
+    FOUND[:] = found or []
     return found is not None and not any(d.severity == "error" for d in found)
 
 

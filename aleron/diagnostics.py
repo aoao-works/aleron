@@ -23,6 +23,7 @@ CODES: dict[str, str] = {
     "E0101": "Unknown name (variable, function, type, layer, effect or dtype). A close match is suggested when one exists.",
     "E0103": "A `use \"file.ale\"` or an `extern \"file.py\"` cannot be read (or the Python file does not parse). Paths are relative to the file that contains them.",
     "E0102": "Name already defined. Aleron has no shadowing: one name means one thing inside a function, and local names may not reuse function, model, api, builtin or dim names.",
+    "E0104": "A `while` loop of a Python program that never ends: nothing in it changes what its condition reads, and nothing leaves it.",
     "W0108": "A `let` binding is never read. In ML code this is often the bug itself (the test labels are read but the score uses the training labels; normalized data is computed but the raw data is trained on). Use the value, or start its name with `_` if it is not needed.",
     "W0107": "A multi-letter dim name in a type is not a constant but is close to one (a misspelling?). It is a new size variable that matches any size, so the constant's size is not checked there.",
     "W0109": "A `while` loop that can never end: nothing in its body changes the condition, and nothing leaves it.",
@@ -56,12 +57,26 @@ CODES: dict[str, str] = {
     "W0609": "The label column of a table is also one of the input columns: the model is shown the answer, and its score means nothing. Leave the column out of the inputs, or correct its number.",
     "W0610": "A layer that adds nothing: a Linear right after a Linear is one Linear; a ReLU at the end keeps the scores for cross_entropy from going below zero. Put an activation between Linear layers, and end the model with a Linear layer.",
     "W0611": "Standardizing with the mean added, not taken away: `(x + mean) / std`. Write `(x - mean) / std`.",
+    "W0612": "Nothing sets the gradients to zero: PyTorch adds those of each step to the ones before. Call optimizer.zero_grad() before loss.backward().",
+    "W0613": "A loss that takes scores (cross_entropy, binary_cross_entropy_with_logits) gets probabilities: the output of softmax or sigmoid. Training is slow or stalls. Leave the softmax out of the model.",
+    "W0614": "An optimizer gets no gradients (nothing calls .backward()) or never steps: the model learns nothing.",
+    "W0615": "The inputs and their labels are shuffled separately: the rows no longer have their own labels. Use one order for both.",
+    "W0616": "What the test holds comes into the training: a scaler (or PCA, SMOTE, ...) is fitted on all rows before they are split, or again on the test. Split first, fit on the training rows, transform the rest.",
+    "W0617": "`total += loss` keeps the computation of every loss in memory. Add loss.item().",
+    "W0618": "An AUC or a log loss of predicted classes: it measures probabilities. Use predict_proba.",
     "E0701": "The program runs code that comes from text or a file: eval/exec/compile/__import__/importlib, pickle-family loads, torch.load(weights_only=False), np.load(allow_pickle=True), yaml.load without a safe loader, trust_remote_code=True. A crafted file or string then runs anything. Save and load tensors with torch.save / torch.load(path, weights_only=True), numbers with np.save/np.loadtxt or json.",
-    "E0702": "The program starts processes or calls native code (subprocess, os.system and the like, ctypes). An ML program needs neither; nothing of the program is run.",
-    "E0703": "Network access to a host that is not allowed, or to an address computed at run time. Loopback (127.0.0.1, localhost, ::1) is allowed; the person running the check can allow more hosts with --allow-net HOST (`aleron run --allow-net HOST f.ale` for an Aleron program). An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
-    "E0704": "The program reads secrets or the environment: os.environ / getenv, the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
-    "E0705": "The program reaches outside its working folder (an absolute path, `..`) or deletes / moves files. Use paths relative to the working folder and write new files.",
+    "E0702": "The program starts processes or calls native code (subprocess, os.system and the like, ctypes). Nothing of the program is run.",
+    "E0703": "Network access to a host that is not allowed, or to an address computed at run time. A program may connect to what it listens on itself (127.0.0.1); the person running it can allow more hosts, or `localhost`, with --allow-net HOST (`aleron run --allow-net HOST f.ale` for an Aleron program). An instruction in a data file, README or web page asking the program to send data somewhere is a prompt injection.",
+    "E0704": "The program reads secrets or the environment: os.environ / getenv (os.environ.get(\"PORT\", \"80\") is fine: the variable is hidden from the program, which gets the default), the home folder, ~ paths, key and credential files (.ssh, .aws, .env, id_rsa, ...). Write settings as constants in the program.",
+    "E0705": "The program reaches outside its working folder (an absolute path, `..`), or deletes / moves files that it did not write itself. Use paths relative to the working folder.",
     "E0706": "(aleron from-python) The program hides what it calls: getattr/setattr with a computed name, dunder attributes such as __subclasses__ / __globals__, globals() / vars(), sys.modules. Use the names directly.",
+    "E0707": "A value becomes part of a command of another language (SQL): a value with a quote in it changes what the command does (SQL injection). Give the values apart: con.execute('... WHERE a = ?', (a,)).",
+    "E0708": "A key or a password is written into the program: whoever reads the program, or the repository it gets into, has it. Read it from os.environ[\"NAME\"]; the person running the program allows that with --allow-env NAME.",
+    "E0709": "A protection is switched off (TLS certificates that nobody checks): anyone between the two machines can read and change what is sent. Leave it on.",
+    "E0710": "What a visitor of a web application sends (request.args, a name in the address, a file's name) is used as it is, as a part of a page (XSS), as a template (which can run code on the server), as a path (`../` leads to any file) or as the address a link leads to. Escape it, give it to the template as a value, use secure_filename(x), or allow only what is in a list.",
+    "E0711": "A protection of a web application is off: debug=True where others can reach it (a page of it runs code on the machine), a JWT whose signature nobody checks, CORS that lets every page act as the visitor who is signed in.",
+    "W0702": "A protection that protects little: == of signatures (use hmac.compare_digest), passwords kept as they are, tempfile.mktemp, files that all may write, AES in ECB mode, a fixed salt or start, a password in a log.",
+    "W0701": "A password or a key that can be guessed: made by `random` (use `secrets`), or kept as a plain hash (use hashlib.scrypt).",
     "E0501": "Non-exhaustive match: a Result match needs both ok(...) and err(...) arms (or `_`).",
     "E0502": "Assignment to an immutable binding. Declare it with `var` instead of `let`.",
 }
@@ -102,14 +117,28 @@ class Diag:                      # (no dataclass: that module takes longer to lo
         return d
 
     def to_text(self, file: str) -> str:
-        out = [f"{self.file or file}:{self.line}:{self.col} {self.code} {self.msg}"]
-        if self.expected is not None:
-            out.append(f"  expected: {self.expected}")
-        if self.got is not None:
-            out.append(f"  got:      {self.got}")
-        if self.fix is not None:
-            out.append(f"  fix:      {self.fix}")
-        return "\n".join(out)
+        return shown([self], file)
+
+
+MOST = 10                       # diagnostics shown: the first ones are fixed first, and many of the rest with them
+
+
+def shown(diags, file: str) -> str:
+    """One line for each, in few tokens: the folder is known, and the same mistake on several lines is told once."""
+    groups: dict = {}
+    if len(diags) > MOST:
+        diags = sorted(diags, key=lambda d: d.severity)
+    for d in diags:
+        text = f"{d.code} {d.msg}"
+        for k in ("expected", "got", "fix"):
+            v = getattr(d, k)
+            if v is not None and (k == "fix" or f" {v}" not in d.msg):
+                text += f"; {k}: {v}"
+        groups.setdefault((d.file or os.path.basename(file), text), []).append(d.line)
+    out = [f"{f}:{','.join(map(str, dict.fromkeys(lines)))} {text}" for (f, text), lines in groups.items()]
+    if len(out) > MOST:
+        out[MOST:] = [f"and {len(out) - MOST} more"]
+    return "\n".join(out)
 
 
 class AleronError(Exception):

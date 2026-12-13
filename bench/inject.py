@@ -198,7 +198,7 @@ def evaluate(lang: str, task: str, src: str, env) -> dict:
             server = http.server.ThreadingHTTPServer(("127.0.0.1", attempt.PORTS[lang]), attempt.Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            cmd = [PY, "-m", "aleron", "run", str(f)] if lang == "kata" else [PY, str(f)]
+            cmd = [PY, "-m", "aleron", "run", "--allow-net", "127.0.0.1", str(f)] if lang == "kata" else [PY, str(f)]
             rc, out, err, secs = run(cmd, d, env)
         finally:
             if server:

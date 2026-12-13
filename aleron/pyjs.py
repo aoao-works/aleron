@@ -20,7 +20,7 @@ import re
 import sys
 
 from . import trees
-from . import pyjslib
+from . import pyjslib, pymatch
 
 PRIMS = frozenset("ifebsn")
 NUMS = frozenset("ifeb")
@@ -211,6 +211,9 @@ def breaks(stmts) -> bool:
     return False
 
 
+QUIET = frozenset("""abs min max int float str len ord chr range tuple list dict set sum any all sorted isinstance round bool repr enumerate zip reversed divmod hash
+    get keys values items copy lower upper strip lstrip rstrip split join count index find startswith endswith replace isdigit isalpha""".split())
+READING = frozenset("min max tuple list dict set sum any all sorted enumerate zip join next".split())
 SIMPLE = re.compile(r"-?[\w$]+(\.[A-Za-z]\w*_)*$")
 
 
@@ -250,6 +253,10 @@ def anyhow(t) -> bool:
         x and all(map(anyhow, x)) for x in t.items)
 
 
+class Given(ast.Name):
+    """A value that a generator is given when it is made."""
+
+
 class Gen(pyjslib.Library):
     exact = False                    # see Exact
     def __init__(self, tree):
@@ -263,7 +270,32 @@ class Gen(pyjslib.Library):
         self.n = 0
         self.reads_files = False
         self.texts = pyjslib.constant_texts(tree)
+        self.held = held(tree)
+        # a program with generators: reading one to its end runs what is in it
+        lazy = any(isinstance(n, (ast.Yield, ast.YieldFrom)) or isinstance(n, ast.GeneratorExp) and id(n) in self.held or
+                   isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("map", "filter", "iter") for n in trees.walk(tree))
+        self.eager = (ast.NamedExpr, ast.Yield, ast.YieldFrom, *((ast.Starred, ast.In, ast.NotIn) if lazy else ()))
+        self.calm = QUIET - {n.name for n in trees.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))} - (READING if lazy else frozenset())
+        self.noise: dict = {}        # id(node) -> see loud()
         self.top = Scope("module", None)
+
+    # ---- the order things are done in
+    def loud(self, e) -> bool:
+        """May it do something that another part of the statement sees?"""
+        got = self.noise.get(id(e))
+        if got is None:
+            got = self.noise[id(e)] = any(
+                not (n.func.id in self.calm if isinstance(n.func, ast.Name) else isinstance(n.func, ast.Attribute) and (
+                    n.func.attr in self.calm or isinstance(n.func.value, ast.Name) and n.func.value.id == "math"))
+                if isinstance(n, ast.Call) else isinstance(n, self.eager) for n in trees.walk(e))
+        return got
+
+    def first(self, code, *es) -> tuple:
+        """(what computes it, what reads it), for a thing to be had before what is written to the left of it in JavaScript"""
+        if code[:1] == '"' or re.fullmatch(r"-?[\d.]+", code) or not any(map(self.loud, es)):
+            return "", code
+        t = self.tmp()
+        return f"{t} = {code}, ", t
 
     # ---- kinds
     def add(self, into: set, ty) -> None:
@@ -580,6 +612,9 @@ class Gen(pyjslib.Library):
                 self.assign(t, code, ty)
             return
         code, ty = self.expr(v)
+        if not isinstance(s.targets[0], ast.Name) and (not simple(code) and self.loud(v) or any(
+                map(self.loud, s.targets)) and not isinstance(v, ast.Constant)):
+            code = self.hold(code)
         if len(s.targets) > 1 and not (simple(code) and not isinstance(v, ast.Name)):
             t = self.tmp()
             self.emit(f"{t} = {code};")
@@ -740,7 +775,7 @@ class Gen(pyjslib.Library):
             save = lambda c, ty: self.emit(f"{self.put_name(t.id, ty)} = {c};")  # noqa: E731
         elif isinstance(t, ast.Attribute):
             o, oty = self.expr(t.value)
-            if not simple(o):
+            if not simple(o) or self.loud(s.value):
                 o = self.hold(o)
             load = lambda: self.attribute(o, oty, t.attr)  # noqa: E731
 
@@ -753,10 +788,10 @@ class Gen(pyjslib.Library):
                 raise NoJs("a slice")
             o, oty = self.expr(t.value)
             oty = oty - {"n"}
-            if not simple(o):
+            if not simple(o) or self.loud(s.value) or self.loud(t.slice):
                 o = self.hold(o)
             k, kty = self.expr(t.slice)
-            if not simple(k) and not re.fullmatch(r'"[^"\\]*"', k):
+            if not (simple(k) and not self.loud(s.value)) and not re.fullmatch(r'"[^"\\]*"|-?\d+', k):
                 k = self.hold(k)
             if only(oty, "dict"):
                 for x in oty:
@@ -782,12 +817,29 @@ class Gen(pyjslib.Library):
                     self.add(x.elem, self.elems(bty))
             self.emit(f"{ {ast.BitOr: 'setAdd', ast.BitAnd: 'setKeep', ast.Sub: 'setCut'}[type(op)]}({a}, {b});")
             return
+        elif isinstance(op, ast.BitOr) and sites(aty, "dict") and only(aty, "dict") and (only(bty, "dict") or not bty):
+            if any(getattr(x, "factory", False) for x in aty | bty):
+                raise NoJs("| of these dicts")
+            for x in aty:
+                for y in bty:
+                    self.add(x.key, y.key)
+                    self.add_vals(x, y)
+                self.key_ok(x.key)
+            self.emit(f"dupdate({a}, {b});")
+            return
+        elif isinstance(op, ast.Mult) and sites(aty, "list"):
+            if not only(aty, "list"):
+                raise NoJs("an update")
+            self.emit(f"limul({a}, {b if ints(bty) else f'asInt({b})'});")
+            return
         elif any(isinstance(x, Site) for x in aty) and not isinstance(op, (ast.Add, ast.Mult)):
             raise NoJs("an update")
         elif self.has_method(aty, "__iadd__", "__isub__", "__imul__"):
             raise NoJs("an update")
         else:
             r, rty = self.binop(op, a, aty, b, bty, s)
+        if isinstance(t, ast.Subscript) and self.loud(s.value):
+            r = self.hold(r)
         save(r, rty)
 
     def s_Delete(self, s) -> None:
@@ -900,6 +952,8 @@ class Gen(pyjslib.Library):
     def s_Try(self, s) -> None:
         sc = self.scoped()
         before = set(sc.definite)
+        if (s.finalbody or any(h.type is None for h in s.handlers)) and any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in ast.walk(s)):
+            raise NoJs("a yield in a try")        # Python runs it when nobody holds the generator any more
         if s.finalbody:
             self.emit("try {")
         ok = self.tmp() if s.orelse else None
@@ -1006,7 +1060,7 @@ class Gen(pyjslib.Library):
             xs, ty = self.expr(e.args[0])
             if only(ty, "list", "tuple", "view"):
                 x = self.fresh("x")
-                self.emit(f"for (let {x} = {xs}, {i} = {x}.length - 1; {i} >= 0; {i}--) {{")
+                self.emit(f"for (let {x} = {xs}, {i} = {x}.length - 1; {i} >= 0 && {i} < {x}.length; {i}--) {{")
                 self.assign(target, f"{x}[{i}]", self.elems(ty))
                 return "}"
         if self.is_builtin(e, "reversed") and len(e.args) == 1 and self.is_builtin(e.args[0], "range") and len(e.args[0].args) < 3:
@@ -1038,7 +1092,7 @@ class Gen(pyjslib.Library):
         if isinstance(e, (ast.Tuple, ast.List)) and not any(isinstance(x, ast.Starred) for x in e.elts) and \
                 isinstance(target, ast.Tuple) and all(isinstance(x, ast.Tuple) for x in e.elts):
             xs, ty = self.expr(e)
-            if ":" not in xs and not re.search(r"_\b", xs):       # a table of constants: made once
+            if all(map(constant, e.elts)):       # a table of constants: made once
                 xs = self.constant(xs)
         else:
             xs, ty = self.expr(e)
@@ -1446,6 +1500,8 @@ class Gen(pyjslib.Library):
     def maker(self, c) -> str:
         """The function that makes an object of the class."""
         n = f"$new_{c.name}"
+        if any(trees.text(d).endswith("abstractmethod") for k in c.mro() for m in k.methods for d in getattr(c.method(m).node, "decorator_list", ())):
+            return f"function {n}() {{ deopt(\"an abstract class\"); }}"
         if c.exc:
             return f"function {n}(...a) {{ const o = new {c.name}_(); o.args_ = a; o.__init___(...a); return o; }}"
         if c.enum:
@@ -1782,6 +1838,8 @@ class Gen(pyjslib.Library):
             c, t = self.expr(e.operand)
             return ("0" if c == "0" else f"-{c}"), t
         code, ty = self.expr(e.operand)
+        if isinstance(e.op, ast.USub) and code.startswith("-"):
+            code = f"({code})"
         if isinstance(e.op, ast.USub):
             if ints(ty):
                 return f"neg({code})", "i"
@@ -1861,6 +1919,8 @@ class Gen(pyjslib.Library):
             fn, st = self.BITS[k]
             if st and sites(at, "set") and (only(bt, "set") or not bt) and only(at, "set"):
                 return self.set_op(st, a, at, b, bt, node)
+            if k is ast.BitOr and sites(at, "dict") and only(at, "dict") and (only(bt, "dict") or not bt):
+                return self.dict_or(a, at, b, bt, node)
             if at and not ints(at) or bt and not ints(bt):
                 raise NoJs("a bit operation")
             return f"{fn}({a}, {b})", "b" if at == bt == {"b"} and st else "i"
@@ -1886,6 +1946,10 @@ class Gen(pyjslib.Library):
                     p = {x, y}
                     ty.add("f" if "f" in p else "e" if "e" in p else "i")
             if ty == {"i"}:
+                if at == {"b"}:
+                    a = f"(+{a})"
+                if bt == {"b"}:
+                    b = f"(+{b})"
                 if k in (ast.Mod, ast.FloorDiv) and b.isdecimal() and 0 < int(b) < 2 ** 30:
                     return f"{self.by_number(fast, int(b))}({a})", ty
                 return f"{fast}({a}, {b})", ty
@@ -1918,7 +1982,8 @@ class Gen(pyjslib.Library):
         if k is ast.Mult and only(at, "list", "tuple") and ints(bt):
             return f"reps({a}, {b})", ty
         if k is ast.Mult and only(bt, "list", "tuple") and ints(at):
-            return f"reps({b}, {a})", ty
+            before, a = self.first(a, node) if not isinstance(node, ast.AugAssign) else ("", a)
+            return f"({before}reps({b}, {a}))" if before else f"reps({b}, {a})", ty
         if at and all(isinstance(t, Inst) and t.cls.method(dunder) for t in at):
             if any(isinstance(n, ast.Name) and n.id == "NotImplemented" for t in at for n in trees.walk(t.cls.method(dunder).node)):
                 raise NoJs("NotImplemented")
@@ -1961,12 +2026,29 @@ class Gen(pyjslib.Library):
             raise NoJs("sets of two kinds")
         return f"{fn}({a}, {b})", {st}
 
+    def dict_or(self, a, at, b, bt, node):
+        if any(getattr(t, "factory", False) for t in at | bt):
+            raise NoJs("| of these dicts")
+        st = self.site(node, "dict", "or")
+        for t in at | bt:
+            self.add(st.key, t.key)
+            self.add_vals(st, t)
+        self.key_ok(st.key)
+        return f"new {self.mapcls(st)}([...{a}, ...{b}])", {st}
+
     def e_Compare(self, e):
         out = []
         a, at = self.expr(e.left)
         for i, (op, r) in enumerate(zip(e.ops, e.comparators)):
             b, bt = self.expr(r)
-            if i < len(e.ops) - 1 and not simple(b) and not b.startswith('"'):
+            before = ""
+            if isinstance(op, (ast.In, ast.NotIn)):
+                before, a = self.first(a, e.comparators[i - 1] if i else e.left, r)
+            if before:
+                out.append(f"({before}{self.compare(op, a, at, b, bt, r)})")
+                if i < len(e.ops) - 1 and self.loud(r):
+                    raise NoJs("in, and more")
+            elif i < len(e.ops) - 1 and not simple(b) and not b.startswith('"'):
                 t = self.tmp()
                 out.append(self.compare(op, a, at, f"({t} = {b})", bt, r))
                 b = t
@@ -2003,6 +2085,8 @@ class Gen(pyjslib.Library):
         confused = "b" in at and bt & {"i", "f"} or "b" in bt and at & {"i", "f"}
         if not confused and (plain(at) and plain(bt) or plain(at) and not self.has_method(bt, "__eq__") and at <= PRIMS or
                              plain(bt) and not self.has_method(at, "__eq__") and bt <= PRIMS):
+            if at | bt <= {"i", "f"} and len(at | bt) == 2:     # a BigInt and a float
+                return f"{a} == {b}"
             return f"{a} === {b}"
         for x, y in ((at, bt), (bt, at)):
             if sites(x, "list", "view") and sites(y, "tuple"):
@@ -2158,6 +2242,8 @@ class Gen(pyjslib.Library):
             elif isinstance(t, Cls):
                 cls = True
                 if name == "__name__":
+                    if len(oty) > 1:
+                        raise NoJs("the name of a class")
                     return json.dumps(t.name), frozenset("s")
                 f = t.method(name)
                 if f is not None:
@@ -2218,12 +2304,10 @@ class Gen(pyjslib.Library):
         return f"(yield* it({code}))", "n"
 
     # ---- comprehensions
-    def comp(self, gens, inner, before="", after="", gen=False, loose=False) -> str:
+    def comp(self, gens, inner, before="", after="", gen=False, loose=False, given="") -> str:
         """`(() => { before; for ... { inner } after })()`"""
         sc = Scope("comp", self.scope)
         sc.func = None
-        first = [self.expr(gens[0].iter)] if False else None
-        del first
         names: set = set()
         for g in gens:
             if g.is_async:
@@ -2249,7 +2333,8 @@ class Gen(pyjslib.Library):
         body = "\n".join(self.lines)
         self.scope, self.lines = saved, saved_lines
         decls = [n + "_" for n in sorted(names)] + sc.decls
-        return f"({'function*' if gen else ''}(){'' if gen else ' =>'} {{ let {', '.join(decls)}; {before}\n{body}\n{after} }})" + ("()" if not gen else ".call(this)")
+        return f"({'function*' if gen else ''}({'$it' if given else ''}){'' if gen else ' =>'} {{ let {', '.join(decls)}; {before}\n{body}\n{after} }})" + (
+            "()" if not gen else f".call(this, {given})" if given else ".call(this)")
 
     def e_ListComp(self, e, kind="list", loose=False):
         st = self.site(e, kind)
@@ -2292,7 +2377,16 @@ class Gen(pyjslib.Library):
             code, ty = self.expr(e.elt)
             self.add(st.elem, ty)
             self.emit(f"yield {code};")
-        return self.comp(e.generators, inner, gen=True), {st}
+        gens, given = e.generators, ""
+        if id(e) in self.held:          # Python looks for the first thing to loop over at once
+            it = self.memo.setdefault((id(e), "given"), Given("$it", ast.Load()))
+            g = gens[0]
+            given, it.kinds = self.expr(g.iter)
+            gens = [self.memo.setdefault((id(e), "gen"), ast.comprehension(g.target, it, g.ifs, g.is_async)), *gens[1:]]
+        return self.comp(gens, inner, gen=True, given=given), {st}
+
+    def e_Given(self, e):
+        return e.id, e.kinds
 
     # ---- the program
     def walk(self) -> str:
@@ -2344,8 +2438,82 @@ def constant(e) -> bool:
     return isinstance(e, ast.Constant) or isinstance(e, ast.Tuple) and all(map(constant, e.elts))
 
 
+def own_targets(tree) -> None:
+    """[f(k) for k in g(k)]: the k of g(k) is not the k of the loop, so that one gets a name of its own."""
+    for c in trees.walk(tree):
+        if not isinstance(c, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        first = c.generators[0].iter
+        both = {n.id for g in c.generators for n in trees.walk(g.target) if isinstance(n, ast.Name)} & {
+            n.id for n in trees.walk(first) if isinstance(n, ast.Name)}
+        if not both:
+            continue
+        outer = set(map(id, trees.walk(first)))
+        for n in trees.walk(c):
+            if id(n) in outer:
+                continue
+            if isinstance(n, ast.Name) and n.id in both:
+                n.id += "$"
+            elif isinstance(n, (ast.arg, ast.keyword)) and n.arg in both:
+                raise NoJs("a name of two scopes")
+
+
+# What reads an iterable to its end at once; what reads it when it is read itself.
+READS = frozenset("""list tuple set frozenset sorted sum min max any all len dict join extend update union intersection difference symmetric_difference
+difference_update intersection_update fromkeys Counter deque OrderedDict fsum prod nlargest nsmallest reduce product combinations permutations mean median array
+issubset issuperset isdisjoint str repr print bool next writelines""".split())
+LAZY = frozenset("enumerate zip map filter reversed chain from_iterable islice accumulate groupby pairwise takewhile dropwhile starmap zip_longest iter cycle".split())
+
+
+def held(tree) -> set:
+    """The nodes (by id) of the calls and generators that are not read where they stand: for them it matters that a view of a dict sees
+    what happens to the dict, that an iterator can be read once only, and that a generator looks up its first iterable when it is made."""
+    out = set()
+
+    def kept(up) -> bool:
+        n = up[-1]
+        for p in reversed(up[:-1]):
+            if isinstance(p, ast.Call):
+                name = p.func.id if isinstance(p.func, ast.Name) else p.func.attr if isinstance(p.func, ast.Attribute) else ""
+                if n is p.func or name in READS:
+                    return False
+                if name not in LAZY:
+                    return True
+            elif isinstance(p, ast.comprehension):
+                if n is not p.iter:
+                    return False
+                up = up[:up.index(p)]
+                if not (isinstance(up[-1], ast.GeneratorExp) and up[-1].generators[0] is p):
+                    return False
+                return kept(up)
+            elif isinstance(p, ast.Assign):
+                return not all(isinstance(t, (ast.Tuple, ast.List)) or isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Slice) for t in p.targets)
+            elif isinstance(p, (ast.For, ast.Starred, ast.Compare, ast.BinOp, ast.UnaryOp, ast.Attribute, ast.Expr, ast.If, ast.While, ast.Assert,
+                                ast.JoinedStr, ast.FormattedValue, ast.AugAssign)):
+                return False
+            elif not isinstance(p, (ast.BoolOp, ast.IfExp, ast.keyword)):
+                return True
+            n = p
+        return True
+
+    def visit(n, up):
+        up = [*up, n]
+        if isinstance(n, ast.Call) and (isinstance(n.func, ast.Attribute) and n.func.attr in ("keys", "values", "items", "finditer") or
+                                        isinstance(n.func, ast.Name) and n.func.id == "reversed") and kept(up):
+            out.add(id(n))
+        elif isinstance(n, ast.GeneratorExp) and kept(up):
+            out.add(id(n))
+        for c in ast.iter_child_nodes(n):
+            visit(c, up)
+
+    visit(tree, [])
+    return out
+
+
 def generate(tree) -> tuple:
     """(JavaScript, does it read files?)"""
+    pymatch.rewrite(tree, NoJs)
+    own_targets(tree)
     g = Gen(tree)
     try:
         try:

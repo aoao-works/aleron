@@ -92,7 +92,7 @@ def fmt_effects(labels) -> str:
 
 
 def suggest(name: str, options) -> str | None:
-    m = difflib.get_close_matches(name, list(options), n=1, cutoff=0.6)
+    m = difflib.get_close_matches(name, [o for o in options if o], n=1, cutoff=0.6)
     return m[0] if m else None
 
 
@@ -817,7 +817,7 @@ class Checker:
         path = getattr(fn, "pyfile", fn.extern)
         if path not in self.pyfiles:
             try:
-                with open(path, encoding="utf-8") as f:
+                with open(path, encoding="utf-8-sig") as f:
                     self.pyfiles[path] = pyast.parse(f.read(), path)
             except OSError as ex:
                 self.pyfiles[path] = None

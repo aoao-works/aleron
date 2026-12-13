@@ -97,11 +97,11 @@ Agents' output varies less, and diffs are easier to read.
 
 ### P6. Diagnostics are an API
 ```
-mlp.ale:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
-  expected: [..., 21632]
-  got:      [B, 32, 26, 26]
-  fix:      insert `flatten` before `m.fc`:  ... |> flatten |> m.fc
+mlp.ale:9 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632; got: [B, 32, 26, 26]; fix: insert `flatten` before `m.fc`: ... |> flatten |> m.fc
 ```
+- An AI reads them, so they are short: one line each, the same mistake on several lines told once (`x.py:3,8 E0101 ...`), no counts, no
+  folder names. An error while running is three lines instead of a traceback: where and what, the line with the numbers and
+  sizes it used (never the text of a value, which may come from a file), and the lines that called it.
 - Codes are fixed (`E0301` is always a shape mismatch); `aleron explain E0301` explains one.
 - `--json` prints the same diagnostics for machines.
 - Where possible a **concrete fix** is given, which an agent can apply without guessing.
@@ -116,7 +116,7 @@ mlp.ale:9:3 E0301 `m.fc` is Linear(21632 -> 10): last dim must be 21632
   of a Python program runs**. Code written by AI can be steered by a prompt injection, or by a careless fix, into
   sending secrets out, running shell commands, or loading code from data. A program stopped by these checks is
   neither translated nor run by the probe that learns its data's shapes.
-  - Allowed hosts are loopback (127.0.0.1, localhost, ::1) and hosts given with `--allow-net HOST`. A URL built at
+  - Allowed hosts are loopback (while it runs: what the program itself listens on) and hosts given with `--allow-net HOST`. A URL built at
     run time is an error, because nobody can see where it sends data.
   - The probe (a child process that runs the data preparation to learn shapes) runs only after the safety checks
     pass, with only the environment variables Python needs (no API keys).
@@ -283,14 +283,56 @@ its own name (`torchops.py`). Its result type comes from PyTorch itself, run on 
 device) while checking. Such a program runs on the PyTorch backend.
 
 ### 4.6 What a running program may reach
-`aleron/guard.py` (and the same rules in `rt.js`): files in the working folder only, no files that hold secrets,
-no writing of hidden files, executables or over source code; only the hosts the **person running it** allows
-(`--allow-net`), because the hosts a program declares are its author's wish. Extern Python is checked by
-`pysafe.py` before it runs and runs behind an audit hook; `aleron run x.py` does the same for a Python program. The
-audit hook works on its own copies of `os`, `os.path` and the built-in functions, so a program that replaces one of them
-does not change it, and it keeps no state between threads. What has no audit event is covered by hand: SQLite's
-`attach`, connections of Windows' asyncio, Tcl (`tkinter` is refused). It is a fence against careless or injected code,
-not a sandbox: native code can step over it.
+Every program that Aleron runs is taken to be code that nobody has read: an AI wrote it, and the AI may have been
+steered by a text it read, or have been careless. Three layers stand between it and the machine; each one is there for
+what the one before it misses.
+
+1. **Before it runs**: `pysafe.py` reads the program and every file it imports (E0701-E0711). Nothing of a program with
+   a finding runs, not even the probe that learns the shapes of its data.
+2. **While it runs**: `guard.py` (and the same rules in `rt.js`) decides on every event that Python reports. An event it
+   does not know is refused.
+   - *Files*: the working folder only, over links and network paths too; no files that hold secrets. A program writes
+     data: no code, no scripts, no documents with macros, nothing over source code, and never the files that steer an AI
+     or a build (`CLAUDE.md`, `AGENTS.md`, `pyproject.toml`, `Makefile`, ...), which would carry an attack over to the next
+     session. It removes only files that it made itself; a file that was there may get a name that nothing has (the cache
+     folder keeps a list of these). The first time that it writes over a file that no program made,
+     a copy goes to Aleron's cache folder (`kept`, the last 100; files up to 64 MB), and a note says where.
+   - *Network*: only the hosts the **person running it** allows (`--allow-net`), because the hosts a program declares are its
+     author's wish. TCP and UDP only. Of this machine, only what the program itself listens on: a proxy, Docker or the
+     debugging port of a browser that listens on 127.0.0.1 would carry anything anywhere (`--allow-net localhost` allows them).
+   - *Code*: none that is made while running (`exec`, code objects, pickles that call functions, native calls), no
+     processes, no look at the frames of other code, and no hook that would see it (`sys.settrace`, `sys.monitoring`, a
+     second audit hook); the profiler, which only counts, is let through. When the program ends, what it leaves is dropped
+     while the fence still stands — a `__del__` that runs as Python shuts down is inside the fence like any other code.
+     `multiprocessing`, `ProcessPoolExecutor` and PyTorch's `DataLoader(num_workers=4)`
+     run as threads (`procs.py`): the same results, arguments copied as processes copy them, only no faster. (What such a "process"
+     does to a global variable, the program sees.)
+   - *Imports*: from its own folder only source files that layer 1 has read: no `.pyc`, no native module, and a file that
+     appears while it runs is read first. `aleron` itself is not looked for in the working folder.
+   - *The environment*: only the variables Python needs; `--allow-env NAME` adds one.
+   - *Libraries* with native code: those on a list (`NATIVE_OK`: NumPy, pandas, scikit-learn, PyTorch, ...), whose native code
+     does nothing that Python does not hear of; where one of them does (XGBoost saves a model, PyTorch opens a file), what it is
+     given is looked at. Any other (`h5py`, `cv2`, one that nobody has heard of): `--allow-lib NAME`. Of those, the ones that read
+     any file or talk to any machine (`NATIVE_FREE`: PyArrow, lxml, ...) are refused to other libraries too where layer 3 has
+     no wall for files (Windows, macOS): pandas runs without PyArrow, but reads no Parquet until the person allows it.
+   - *What it prints* (`veil.py`): keys, tokens and the passwords of addresses in it are shown as `[secret]`. An AI reads the
+     output: a settings file that a program happens to print would hand its keys to the AI and to every log on the way.
+     Letters that no font shows (Unicode tags, as which instructions to an AI hide in a page or a file) and the commands of a
+     terminal other than colours are left out, and a program that has such letters in it is refused.
+   - *The fence itself*: what a program can get hold of (a patched function, the traceback of a refusal, the frame of a task)
+     does not lead to what the fence knows: those functions show no closure and no globals, and no code of the program runs
+     while one of them works. So even a program that slips past layer 1 has nothing to take apart.
+3. **The operating system** (`kernel.py`), for what native code does without Python's knowledge. Linux: Landlock (files),
+   seccomp (calls), no new privileges. Windows: no child processes, no libraries from network paths. On both, a program gets at
+   most four fifths of the machine's memory, so one that never stops filling a list ends with a `MemoryError` and not with a
+   machine that stands still. macOS has nothing here.
+
+What each layer refuses is in the tests (`tests/test_guard.py`) and in `bench/security/run.py`: 75 attacks in Python and 27
+in Aleron, all stopped. The limit: on Windows and macOS a *library* with native code that a person allowed, or one of the list
+with a fault in it, can open a file that Python does not hear of.
+
+The other half is the agent's own tools: a fence does not help where the AI may also start `python`. Let it run programs
+through Aleron only ([SECURITY.md](../SECURITY.md)).
 
 ### 4.7 Two engines
 A program without tensors can run as Python or as JavaScript (`jsgen.py`, `rt.js`; Node.js with its permission model
@@ -304,6 +346,7 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | E0001 | syntax error |
 | E0101 | undefined name (with suggestions) |
 | E0102 | duplicate name or redefinition |
+| E0104 | a `while` loop that never ends (in a Python program) |
 | E0201 | type mismatch (no implicit conversion) |
 | E0202 | wrong number or names of arguments |
 | E0301 | shape (dimension value) mismatch |
@@ -336,14 +379,28 @@ in Python, which starts faster. Both print the same; `tests/test_engines.py` com
 | W0609 | The label column of a table is also one of the input columns |
 | W0610 | A layer that adds nothing: Linear after Linear, or a ReLU on the scores cross_entropy gets |
 | W0611 | Standardizing that adds the mean: `(x + mean) / std` |
+| W0612 | a training loop that never sets the gradients to zero |
+| W0613 | a loss that takes scores gets the output of softmax or sigmoid |
+| W0614 | an optimizer that gets no gradients, or that never steps |
+| W0615 | inputs and labels shuffled separately |
+| W0616 | a scaler (PCA, SMOTE, ...) fitted on all rows before the split, or again on the test rows |
+| W0617 | `total += loss` without `.item()` |
+| W0618 | an AUC or a log loss of predicted classes |
 | E0604 | predictions and targets in different row orders (only one side shuffled) |
 | E0605 | `step(opt, loss)` where the loss does not use the model `opt` was created from |
 | E0701 | (`from-python`) runs code from text or files: `eval`, `exec`, `__import__`, `importlib`, pickle-family loads, `torch.load(weights_only=False)`, `np.load(allow_pickle=True)`, unsafe `yaml.load`, `trust_remote_code=True` |
 | E0702 | (`from-python`) starts processes or calls native code: `subprocess`, `os.system` and the like, `ctypes` |
-| E0703 | (`from-python`) network access to a host not allowed, or to an address computed at run time (`requests`, `urllib`, `socket`, URLs given to `read_csv`, `torch.hub`, hub downloads) |
-| E0704 | (`from-python`) reads secrets or the environment: `os.environ`, `getenv`, the home folder, `~`, `.ssh`, `.aws`, `.env`, key and credential files |
-| E0705 | (`from-python`) reaches outside the working folder (absolute paths, `..`), or deletes or moves files |
+| E0703 | (`from-python`) network access to a host not allowed, or to an address computed at run time (`requests`, `urllib`, `socket`, URLs given to `read_csv`, `torch.hub`, hub downloads, a picture in HTML or Markdown whose address is put together) |
+| E0704 | (`from-python`) reads secrets or the environment: `os.environ`, `getenv` (not `os.environ.get("PORT", 80)`: it gets the default), the home folder, `~`, `.ssh`, `.aws`, `.env`, key and credential files |
+| E0705 | (`from-python`) reaches outside the working folder (absolute paths, `..`), or deletes files that it did not write |
 | E0706 | (`from-python`) hides what it calls: computed `getattr`, internals such as `__subclasses__`, `globals()`, `vars()`, `sys.modules` |
+| E0707 | SQL put together from values (an injection): give them as parameters |
+| E0708 | a key or a password in the source |
+| E0709 | the check of TLS certificates turned off |
+| E0710 | a web app (Flask, FastAPI, Django) makes what a visitor sends into a page (XSS), a template, the name of a file or the target of a redirect |
+| E0711 | a web app open to others: `debug=True` on `0.0.0.0`, a JWT that is not verified, CORS for `*` with credentials |
+| W0701 | a password or a key that can be guessed: made by `random`, or kept as a plain hash |
+| W0702 | weak protection: `==` on a signature or a password, `mktemp`, `chmod 0o777`, ECB, a fixed IV or salt, too few rounds, `autoescape=False`, a password in a log |
 | X0001 | (`from-python`) a construct the translator cannot read yet |
 
 E06xx are **data-flow checks** (`aleron/flow.py`), run after type checking. They target bugs where types and
@@ -367,10 +424,13 @@ shapes are right, the program runs, and only the result is wrong.
 | Command | What it does |
 |---|---|
 | `aleron from-python FILE [--json] [--allow-net HOST]` | check a PyTorch program, reporting at its own lines (the program is not run) |
-| `aleron check FILE [--json]` | check an Aleron program (not run) |
+| `aleron check FILE... [--json]` | check Aleron or Python programs, or all those of a folder (not run) |
 | `aleron sig FILE [--json]` | print the interface: models, functions, APIs, parameter counts |
 | `aleron build FILE [-o OUT]` | generate Python (PyTorch) |
-| `aleron run FILE [--allow-net HOST] [--allow-dir DIR]` | check and run a program: `.ale`, or a `.py` behind the safety checks |
+| `aleron run [--allow-net HOST] [--allow-dir DIR] FILE [ARGUMENTS]` | check and run a program: `.ale`, or a `.py` behind the safety checks |
+| `aleron -c CODE`, `aleron -`, `aleron FILE.py` | the same for a Python program as a text, one that comes in (a heredoc), a file. What it uses of the standard library it need not import |
+| `aleron hook` | a PreToolUse hook for Claude Code: looks at what the agent itself is about to do (`hook.py`, [SECURITY.md](../SECURITY.md)) |
+| `aleron run -m MODULE [ARGUMENTS]` | the same for a module of this folder, `pytest` or `unittest` (the files of tests are checked first) |
 | `aleron explain CODE` | explain a diagnostic code |
 | `aleron builtins` | list builtin functions and layers |
 | `aleron guide [TOPIC]` | the one-page language reference for AI agents (shipped in the package) |
@@ -405,6 +465,11 @@ aleron/
   pyjs.py, pyjslib.py, pyrt.js   Python programs as JavaScript, and the runtime of these
   engine.py        is a program long enough for Node.js?
   guard.py         what a running program may reach
+  kernel.py        the same from the operating system: Landlock and seccomp, or Windows' process rules
+  veil.py          what keys and passwords look like
+  hook.py          `aleron hook`: what the agent itself is about to do
+  procs.py         `multiprocessing` without processes
+  local.py         a program's own imports: source files that were checked
   runtime.py       the runtime of generated code (backend choice, Result, capability checks, printing)
   backend_torch.py PyTorch backend
   backend_numpy.py numpy backend (its own autograd)

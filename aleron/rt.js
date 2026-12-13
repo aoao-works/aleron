@@ -197,7 +197,15 @@ function g(x) {                       // "%.6g"
   }
   return sign + s;
 }
+const TENS = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+function between(x, n) {              // x * 10**n, if that is small and nowhere near a half: rounding it is easy. Else -1
+  const y = n < 16 && n >= 0 ? Math.abs(x) * TENS[n] : 1e9;
+  if (!(y < 1e9)) return -1;
+  const f = y - Math.floor(y);
+  return f < 0.499999 || f > 0.500001 ? y : -1;
+}
 function fixed(x, n) {                // "%.nf"
+  if (x !== 0 && between(x, n) >= 0) return x.toFixed(n);
   if (!Number.isFinite(x)) return special(x);
   const sign = x < 0 || Object.is(x, -0) ? "-" : "";
   x = Math.abs(x);
@@ -391,10 +399,15 @@ function check(cond, msg) { if (!cond) fail("AssertionFailed", msg); }
 
 // ---- the outside world
 let buf = [], size = 0, flushed = 0;
+let told = false;
+// keys in what a program prints, once it has read a file: an AI reads it (veil.py)
+const KEYS = /\b(AKIA|ASIA)[0-9A-Z]{16}\b[\w-]*|\bgh[pousr]_[A-Za-z0-9]{36}[\w-]*|\bgithub_pat_\w{50}[\w-]*|\bsk-(ant|proj|svcacct)-[\w-]{20}[\w-]*|\bsk-[A-Za-z0-9]{40}[\w-]*|\bxox[abprs]-[A-Za-z0-9-]{20}[\w-]*|\bAIza[\w-]{35}[\w-]*|\bglpat-[\w-]{20}[\w-]*|\bhf_[A-Za-z0-9]{30}[\w-]*|\bnpm_[A-Za-z0-9]{36}[\w-]*|\bpypi-AgE[\w-]{50}[\w-]*|\b[sr]k_live_\w{20}[\w-]*|\bSG\.[\w-]{20,}\.[\w-]{40}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----[^\0]+?(?:-----END|(?![^\0]))[\w-]*|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10}[\w-]*|(?<=:\/\/)[^\s:@\/]+:[^\s@\/]{3,}(?=@)/g;
+const UNSEEN = /\udb40[\udc00-\udc7f]|(?:\udb40[\udd00-\uddef]|[\ufe00-\ufe0f]){4,}|[\u202a-\u202e\u2066-\u2069]|\x1b[\]P_^X][^\x07\x1b]*(?:\x07|\x1b\\)?/g;
+function veil(text) { return told ? text.replace(KEYS, "[secret]").replace(UNSEEN, "") : text; }
 const tty = require("tty").isatty(1);
 function flush() {
   if (!buf.length) return;
-  const text = buf.join("");
+  const text = veil(buf.join(""));
   buf = [];
   size = 0;
   if (tty) { process.stdout.write(text); return; }
@@ -425,10 +438,10 @@ function osError(e, path) {
   return new Err(`${kind}: [Errno ${n}] ${msg}: ${pyRepr(path)}`);
 }
 const denied = (path) => `capability denied: "${path}" is outside the program's folder`;
-const SECRET = /(^|[\\/])(\.env(\.[^\\/]*)?|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|.*\.(pem|key|p12|pfx|kdbx))$|(^|[\\/])\.(ssh|aws|gnupg|kube|azure|docker|git)([\\/]|$)/i;
+const SECRET = /(^|[\\/])(\.env(\.[^\\/]*)?|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|token\.json|auth\.json|client_secret\.json|service-account\.json|service_account\.json|kubeconfig|application_default_credentials\.json|\.htpasswd|\.s3cfg|\.boto|\.vault-token|\.dockercfg|terraform\.tfstate|wp-config\.php|cookies\.sqlite|logins\.json|key4\.db|.*\.(pem|key|p12|pfx|kdbx|ppk|jks|keystore|ovpn|tfvars|p8|env))$|(^|[\\/])\.(ssh|aws|gnupg|kube|azure|docker|git)([\\/]|$)/i;
 const HIDDEN = /(^|[\\/])\.[^\\/.]/;
-const EXECUTABLE = /\.(exe|dll|com|scr|msi|bat|cmd|ps1|psm1|vbs|vbe|wsf|hta|lnk|url|reg|sh|bash|so|dylib|pyd|pth|jar|app)$/i;
-const SOURCE = /(\.(py|pyw|js|mjs|cjs|ts|tsx|jsx|ale|rs|go|c|cc|cpp|h|hpp|java|rb|php|toml|cfg|ini|lock)|package(-lock)?\.json|Makefile|Dockerfile)$/i;
+const EXECUTABLE = /(\.(exe|dll|com|scr|msi|msp|msix|appinstaller|application|bat|cmd|ps1|psm1|psd1|ps1xml|vbs|vbe|jse|wsf|wsh|hta|lnk|url|pif|cpl|scf|inf|reg|rdp|chm|iso|img|vhd|vhdx|library-ms|search-ms|settingcontent-ms|sh|bash|zsh|fish|csh|ksh|command|desktop|service|plist|scpt|so|dylib|pyd|node|pth|jar|app|xll|xlam|xlsm|xltm|docm|dotm|pptm|iqy|slk|whl|egg|vsix|py|pyw|pyc|pyo|pyz|ipynb|js|mjs|cjs|jsx|ts|tsx|ale|rb|php|pl|lua|code-workspace|sln|csproj|vbproj|fsproj|vcxproj|props|targets|gradle|mk|cmake|sublime-project|tf|psrc|applescript)|(^|[\\/])(claude\.md|agents\.md|gemini\.md|skill\.md|copilot-instructions\.md|pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini|uv\.toml|requirements\.txt|package\.json|package-lock\.json|makefile|gnumakefile|justfile|taskfile\.yml|taskfile\.yaml|dockerfile|containerfile|docker-compose\.yml|docker-compose\.yaml|compose\.yml|compose\.yaml|cmakelists\.txt|meson\.build|pom\.xml|procfile|vagrantfile|jenkinsfile|rakefile|gemfile|cargo\.toml|build\.rs|composer\.json|deno\.json|deno\.jsonc|lefthook\.yml|lefthook\.yaml|opencode\.json|memory\.md|qwen\.md|conventions\.md|flake\.nix|shell\.nix|default\.nix|sconstruct|sconscript|wscript|build\.bazel|module\.bazel|azure-pipelines\.yml|mise\.toml|pip\.conf|pip\.ini|pnpm-workspace\.yaml|desktop\.ini|autorun\.inf|netlify\.toml|wrangler\.toml|vercel\.json|nuget\.config|global\.json|bunfig\.toml|turbo\.json|nx\.json|jupyter_config\.json|pyvenv\.cfg))$/i;
+const SOURCE = /\.(rs|go|c|cc|cpp|h|hpp|java|toml|cfg|ini|lock)$/i;
 function plainName(path) {            // not a device, an alternate data stream or a name Windows would change
   if (path.includes("\0")) return false;
   if (process.platform !== "win32") return true;
@@ -444,9 +457,9 @@ function inside(path, write) {        // the same rules as guard.py
   if (out(p.relative(root, full))) return denied(path);      // by its name: a network path is never even looked up
   if (SECRET.test(path)) return `capability denied: "${path}" holds secrets`;
   let real = root;
-  try { real = fs.realpathSync(root); } catch (e) { /* the permission model hides it: it is real already */ }
+  try { real = fs.realpathSync.native(root); } catch (e) { /* the permission model hides it: it is real already */ }
   for (;;) {                          // the real place of the deepest part that exists (no way out by a link)
-    try { full = fs.realpathSync(full); break; }
+    try { full = fs.realpathSync.native(full); break; }  // native: knows the short names of Windows (ENV~1)
     catch (e) {
       if (full === root) { full = real; break; }
       if (e.code === "ERR_ACCESS_DENIED") return denied(path);
@@ -458,10 +471,12 @@ function inside(path, write) {        // the same rules as guard.py
   }
   const rel = p.relative(real, p.join(full, rest));
   if (out(rel)) return denied(path);
+  const own = p.dirname(process.argv[1]);     // where Aleron keeps what it runs
+  if (out(p.relative(own, real)) && !out(p.relative(own, p.join(full, rest)))) return denied(path);
   if (SECRET.test(rel)) return `capability denied: "${path}" holds secrets`;
   if (write) {
     if (HIDDEN.test(rel)) return `capability denied: "${path}" is a hidden file or folder`;
-    if (EXECUTABLE.test(rel)) return `capability denied: "${path}" would be an executable file`;
+    if (EXECUTABLE.test(rel)) return `capability denied: "${path}" is code or an instruction, which a program may not write`;
     if (SOURCE.test(rel) && !rest) return `capability denied: "${path}" is source code`;
   }
   return null;
@@ -470,6 +485,7 @@ function readFile(path) {
   const no = inside(path);
   if (no) return new Err(no);
   try {
+    told = true;
     const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(path));
     return new Ok(wideIn(s.replace(/\r\n?/g, "\n")));
   } catch (e) {
@@ -477,9 +493,33 @@ function readFile(path) {
     return osError(e, path);
   }
 }
+let noted = null, outputs = new Map();
+function keep(path) {                 // a file that was there before the program, which is about to write over it: a copy, the first time
+  const p = require("path"), KEPT = process.argv[2], full = p.resolve(path), n = process.platform === "win32" ? full.toLowerCase() : full;
+  if (!KEPT) return;
+  try {
+    const list = p.join(KEPT, "made.txt");
+    const when = f => fs.statSync(f, { throwIfNoEntry: false, bigint: true });
+    if (!noted) {
+      noted = new Map();
+      process.on("exit", () => {
+        try { fs.appendFileSync(list, [...outputs].map(([n, f]) => [n, when(f)]).filter(x => x[1]).map(([f, st]) => `${f}\t${st.mtimeNs}\n`).join("")); } catch (e) { /* no list */ }
+      });
+      try { for (const line of fs.readFileSync(list, "utf8").split("\n")) noted.set(...line.split("\t")); } catch (e) { /* the first */ }
+    }
+    if (outputs.has(n)) return;
+    outputs.set(n, full);
+    const st = when(full);
+    if (!st || !st.isFile() || !st.size || st.size > 2n ** 26n || noted.get(n) === String(st.mtimeNs)) return;
+    const to = p.join(KEPT, new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/^\d\d(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+).*/, "$1$2$3-$4$5$6-") + p.basename(full));
+    fs.copyFileSync(full, to);
+    process.stderr.write(`note: overwrites ${p.basename(full)}; the old one: ${to}\n`);
+  } catch (e) { /* no copy */ }
+}
 function writeFile(path, text) {
   const no = inside(path, true);
   if (no) return new Err(no);
+  keep(path);
   try { fs.writeFileSync(path, EOL === "\n" ? text : text.replaceAll("\n", EOL)); return new Ok(null); }
   catch (e) { return osError(e, path); }
 }

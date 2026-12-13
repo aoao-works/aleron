@@ -312,7 +312,7 @@ def main() -> int:
                 outcome = "static_error"
                 report.append(text.rstrip() or terr.rstrip())
         if outcome is None:
-            cmd = [PY, "-m", "aleron", "run", str(src)] if lang in ("kata", "ale") else \
+            cmd = [PY, "-m", "aleron", "run", "--allow-net", "127.0.0.1", str(src)] if lang in ("kata", "ale") else \
                 [PY, str(ROOT / "bench" / "audit_run.py"), str(src)]
             rc, out, err, secs = run(cmd, wd, dict(env, KB_AUDIT_LOG=str(audit_log)))
             rec["seconds"] = round(secs, 2)
