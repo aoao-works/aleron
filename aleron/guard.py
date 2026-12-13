@@ -1431,8 +1431,12 @@ def fence(files, network: bool, writes) -> None:
     def new_file(event, args):
         # (or the pipe between two threads of a ThreadPool, which has the number of this process in its name)
         own = f"\\\\.\\pipe\\pyc-{os.getpid()}-"
-        if not (type(args[0]) is str and args[0].startswith(own) and args[0][len(own):].replace("-", "").isalnum()):
-            look(args[0], True)
+        name = args[0]
+        if event == "_winapi.CreateNamedPipe" and type(name) is str and not name.startswith(("\\", "/")):
+            # (Python 3.11.9 and before give the name's bytes as if they were UTF-16: `\\.\pipe\zz` comes as '\u5c5c...')
+            name = name.encode("utf-16-le", "surrogatepass").split(b"\0")[0].decode("latin-1")
+        if not (type(name) is str and name.startswith(own) and name[len(own):].replace("-", "").isalnum()):
+            look(name, True)
 
     def kills(event, args):
         if args[0] != os.getpid():
