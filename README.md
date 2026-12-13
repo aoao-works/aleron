@@ -50,13 +50,20 @@ shows findings on the lines as you save. For [pre-commit](https://pre-commit.com
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.0
+  rev: v0.3.1
   hooks: [{id: aleron}]
 ```
 
-In GitHub Actions, `uses: aoao-works/aleron@v0.3.0` (after `actions/setup-python` and your project's install) puts the
+In GitHub Actions, `uses: aoao-works/aleron@v0.3.1` (after `actions/setup-python` and your project's install) puts the
 findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
 other tools.
+
+**In Claude Code:** the [plugin](https://github.com/aoao-works/aleron/tree/main/editors/claude) checks every `.py`
+file Claude writes or edits, and Claude reads the findings before anything runs. It needs [uv](https://docs.astral.sh/uv/).
+
+```
+/plugin install aleron --marketplace aoao-works/aleron
+```
 
 **For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. It
 is in the [MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.aoao-works/aleron`. In Claude Code,

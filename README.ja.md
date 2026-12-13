@@ -43,11 +43,18 @@ Python 3.11 以上を、プログラムを動かす環境に入れてくださ�
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.0
+  rev: v0.3.1
   hooks: [{id: aleron}]
 ```
 
-GitHub Actions では `uses: aoao-works/aleron@v0.3.0`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
+GitHub Actions では `uses: aoao-works/aleron@v0.3.1`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
+
+**Claude Code では：** [プラグイン](https://github.com/aoao-works/aleron/tree/main/editors/claude)を入れると、Claude が書いたり直したりした
+`.py` ファイルを毎回検査し、実行する前に結果を Claude に伝えます。[uv](https://docs.astral.sh/uv/) が必要です。
+
+```
+/plugin install aleron --marketplace aoao-works/aleron
+```
 
 **AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。
 [MCP Registry](https://registry.modelcontextprotocol.io/) には `io.github.aoao-works/aleron` という名前で登録しています。

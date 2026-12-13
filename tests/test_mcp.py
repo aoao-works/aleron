@@ -71,3 +71,17 @@ def test_server_json_names_this_version():
     assert server["version"] == __version__ and [p["version"] for p in server["packages"]] == [__version__]
     assert len(server["description"]) <= 100
     assert f"<!-- mcp-name: {server['name']} -->" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_claude_code_plugin_runs_this_version():
+    """editors/claude pins Aleron on PyPI: its MCP server and its hook run the version this repository releases."""
+    from aleron import __version__
+    plugin = ROOT / "editors" / "claude"
+    manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    hooks = json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == __version__
+    assert manifest["mcpServers"]["aleron"]["args"] == [f"aleron@{__version__}", "mcp"]
+    assert [h["command"] for h in hooks["hooks"]["PostToolUse"][0]["hooks"]] == [f"uvx aleron@{__version__} hook"]
+    market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    assert [(p["name"], (ROOT / p["source"]).resolve()) for p in market["plugins"]] == [("aleron", plugin.resolve())]
+    assert json.loads((ROOT / "npm" / "package.json").read_text(encoding="utf-8"))["version"] == __version__

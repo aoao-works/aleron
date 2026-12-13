@@ -1,0 +1,17 @@
+{
+  "description": "Aleron checks each .py or .ale file Claude writes or edits, and tells Claude what it finds before anything runs",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx aleron@0.3.1 hook",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

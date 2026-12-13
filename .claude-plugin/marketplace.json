@@ -1,0 +1,15 @@
+{
+  "name": "aoao-works",
+  "description": "Aleron: checks the Python and PyTorch code AI writes, before it runs.",
+  "owner": {
+    "name": "aoao-works",
+    "url": "https://github.com/aoao-works"
+  },
+  "plugins": [
+    {
+      "name": "aleron",
+      "source": "./editors/claude",
+      "description": "Checks the Python and PyTorch code Claude writes before it runs: tensor shapes, data leaks, ML method errors, safety."
+    }
+  ]
+}

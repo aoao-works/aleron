@@ -61,7 +61,9 @@ def python() -> tuple[list, str | None]:
     """The command that runs `aleron ...` with the project's Python; and why it is this Python, if one was asked for."""
     if _python:
         return _python[0], _python[1]
-    asked, why = os.environ.get("ALERON_PYTHON"), "ALERON_PYTHON"
+    asked, why = os.environ.get("ALERON_PYTHON", "").strip(), "ALERON_PYTHON"
+    if asked.startswith("${"):          # an option the person left unset, as a plugin passes it
+        asked = ""
     venv = os.environ.get("VIRTUAL_ENV")
     if not asked and venv and os.path.realpath(venv) != os.path.realpath(sys.prefix):
         asked, why = python_of(venv), "VIRTUAL_ENV"
@@ -95,8 +97,8 @@ def check(paths: list) -> tuple[str, bool]:
         return f"the check took longer than {TIMEOUT} s", True
     out = (r.stdout.strip() + ("\n" + r.stderr.strip() if r.stderr.strip() else "")).strip()
     if "not installed for this Python" in out and cmd[0] == sys.executable:
-        note = note or (f"this MCP server checks with {sys.executable}, which lacks the program's libraries: set ALERON_PYTHON "
-                        "in the server's configuration to the Python the project runs with")
+        note = note or (f"Aleron checked with {sys.executable}, which lacks the program's libraries: set ALERON_PYTHON to the "
+                        "Python the project runs with (in the Claude Code plugin: its option `python`)")
     if note:
         out = f"note: {note}\n{out}"
     return out or f"the check ended with code {r.returncode} and said nothing", False
