@@ -202,3 +202,25 @@ def test_what_comes_back(tmp_path):
         r = subprocess.run([sys.executable, "-m", "aleron", "hook"], capture_output=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONPATH": str(ROOT)},
                            input=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {}, "tool_response": given}), cwd=tmp_path)
         assert (json.loads(r.stdout)["hookSpecificOutput"]["updatedToolOutput"] if r.stdout else None) == want, r
+
+
+def test_after_an_edit(tmp_path):
+    """After an Edit or a Write of a .py file (the Claude Code plugin): the agent reads what Aleron finds in it, before
+    anything runs; nothing when it finds nothing, nor for other files."""
+    good = "import torch\nimport torch.nn as nn\n\nmodel = nn.Linear(4, 2)\nx = torch.randn(8, 4)\nprint(model(x).sum().item())\n"
+    (tmp_path / "good.py").write_text(good, encoding="utf-8")
+    (tmp_path / "bad.py").write_text(good.replace("randn(8, 4)", "randn(8, 5)"), encoding="utf-8")
+    (tmp_path / "notes.md").write_text("x\n", encoding="utf-8")
+
+    def edited(name, tool="Edit", *args):
+        call = {"hook_event_name": "PostToolUse", "tool_name": tool, "session_id": "s1",
+                "tool_input": {"file_path": str(tmp_path / name)}, "tool_response": {"filePath": str(tmp_path / name)}}
+        r = subprocess.run([sys.executable, "-m", "aleron", "hook", *args], input=json.dumps(call), capture_output=True,
+                           encoding="utf-8", cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=600)
+        assert r.returncode == 0, r
+        return json.loads(r.stdout) if r.stdout else None
+    got = edited("bad.py", "Write")
+    assert got["decision"] == "block" and got["reason"].startswith("Aleron's check of bad.py") and "bad.py:6 E03" in got["reason"], got
+    assert edited("good.py") is None
+    assert edited("notes.md") is None
+    assert edited("bad.py", "Edit", "--python", "${user_config.python}")["decision"] == "block"     # an option left unset

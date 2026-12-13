@@ -1,0 +1,31 @@
+{
+  "name": "aleron",
+  "version": "0.3.1",
+  "description": "Checks the Python and PyTorch code Claude writes before it runs: tensor shapes, data leaks, ML method errors, safety. After every edit of a .py file, and as MCP tools.",
+  "author": {
+    "name": "aoao-works",
+    "url": "https://github.com/aoao-works"
+  },
+  "homepage": "https://github.com/aoao-works/aleron/tree/main/editors/claude",
+  "repository": "https://github.com/aoao-works/aleron",
+  "license": "Apache-2.0",
+  "keywords": ["python", "pytorch", "machine-learning", "static-analysis", "type-checker", "security"],
+  "userConfig": {
+    "python": {
+      "type": "string",
+      "title": "Project's Python",
+      "description": "The Python your project runs with, the one that has torch and the rest (for example /path/to/project/.venv/bin/python). Checks follow shapes through its libraries. Python 3.11 or newer, with numpy. Leave it empty to use the virtual environment Claude Code was started in.",
+      "required": false,
+      "default": ""
+    }
+  },
+  "mcpServers": {
+    "aleron": {
+      "command": "uvx",
+      "args": ["aleron@0.3.1", "mcp"],
+      "env": {
+        "ALERON_PYTHON": "${user_config.python}"
+      }
+    }
+  }
+}

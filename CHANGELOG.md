@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 (2026-12-13)
+
+- **Claude Code plugin** (`editors/claude`; `/plugin install aleron --marketplace aoao-works/aleron`). After Claude writes
+  or edits a `.py` or `.ale` file, Aleron checks it and Claude reads the findings before anything runs. When nothing is
+  found, nothing is said. It also brings the MCP tools `check` and `explain`, and a skill on what the findings mean. It
+  runs Aleron with `uvx` and installs nothing in the project. The option `python` names the project's Python.
+- `aleron hook`, after an Edit or a Write of a `.py` or `.ale` file, gives the agent the check of that file. When the
+  project's Python is not known, it says so once a session.
+
 ## 0.3.0 (2026-12-13)
 
 Aleron was tried on the code a newcomer runs first: pytorch/examples, the PyTorch tutorials, nanoGPT and makemore
