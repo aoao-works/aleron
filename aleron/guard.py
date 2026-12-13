@@ -978,7 +978,8 @@ def fence(files, network: bool, writes) -> None:
                                              "fileno": closed(lambda self: raw.fileno())})
         io = sys.modules["io"]
         out.flush()
-        new = io.TextIOWrapper(io.BufferedWriter(kind()), out.encoding, out.errors, None if os.name == "nt" else "\n", out.line_buffering, out.write_through)
+        # (UTF-8, as standard output is: in cp1252 the letters no font shows would come out as text, `\U000e0072`, past the veil)
+        new = io.TextIOWrapper(io.BufferedWriter(kind()), "utf-8", out.errors, None if os.name == "nt" else "\n", out.line_buffering, out.write_through)
         setattr(sys, name, new)
         setattr(sys, f"__{name}__", new)         # (which keeps it open: sys.stdout = io.TextIOWrapper(sys.stdout.buffer))
 
@@ -1517,7 +1518,9 @@ def fence(files, network: bool, writes) -> None:
     if os.name != "nt":
         try:
             import _posixsubprocess          # (it has no audit event)
-            _posixsubprocess.fork_exec = closed(starts)
+            _posixsubprocess.fork_exec = closed(lambda *args, **kw: starts("_posixsubprocess.fork_exec", args))
+            import multiprocessing.context   # (from 3.14 the default is forkserver, whose locks start a process to clean up after
+            multiprocessing.context._default_context.set_start_method("fork", force=True)    # them: a ThreadPool's lock)
             if sys.platform == "darwin":
                 import fcntl  # noqa: F401
         except ImportError:

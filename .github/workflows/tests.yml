@@ -42,4 +42,4 @@ jobs:
       - uses: ./
         with:
           install: "false"
-          paths: examples/mlp.ale examples/cnn.ale examples/api.ale examples/python/early_stopping.ale
+          paths: examples/mlp.ale examples/cnn.ale examples/api.ale examples/python/early_stopping.py

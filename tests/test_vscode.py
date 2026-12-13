@@ -23,7 +23,8 @@ def test_parse_keeps_the_file_and_the_fix():
     out = {"ok": False, "diagnostics": [
         {"code": "E0301", "severity": "error", "file": "a/net.py", "line": 3, "col": 7, "msg": "wrong size", "fix": "nn.Linear(16, 3)"},
         {"code": "W0108", "severity": "warning", "file": "other.ale", "line": 9, "col": 1, "msg": "unused"}]}
-    got = json.loads(node(f"console.log(JSON.stringify(require('./findings').parse({json.dumps('note\n' + json.dumps(out))}, 'b/net.py')))"))
+    said = json.dumps("note\n" + json.dumps(out))                 # (a backslash in an f-string is 3.12+)
+    got = json.loads(node(f"console.log(JSON.stringify(require('./findings').parse({said}, 'b/net.py')))"))
     assert got == {"ok": False, "findings": [{"line": 2, "col": 6, "severity": "error", "code": "E0301",
                                               "message": "wrong size\nfix: nn.Linear(16, 3)"}]}
     assert node("console.log(require('./findings').parse('No module named aleron', 'x.py'))").strip() == "null"
