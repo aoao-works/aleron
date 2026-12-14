@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3 (2026-12-14)
+
+- In Codex, `aleron hook` gives what it finds after an `apply_patch` as context ("The patch was applied. ..."), not as a
+  block. Codex showed a block as a patch that failed: the agent read the file, saw the change, and went on without a
+  word about the findings. Tried with Codex 0.177.4: asked only to change the number of epochs, the agent now says the
+  check found an input-size mismatch.
+
 ## 0.3.2 (2026-12-14)
 
 - **The plugin in Codex and Antigravity.** The same folder (`editors/claude`) is a plugin of Codex, which reads the

@@ -43,11 +43,11 @@ Python 3.11 以上を、プログラムを動かす環境に入れてくださ�
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.2
+  rev: v0.3.3
   hooks: [{id: aleron}]
 ```
 
-GitHub Actions では `uses: aoao-works/aleron@v0.3.2`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
+GitHub Actions では `uses: aoao-works/aleron@v0.3.3`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
 
 **Claude Code・Codex・Antigravity では：** [プラグイン](https://github.com/aoao-works/aleron/tree/main/editors/claude)を入れると、
 エージェントが書いたり直したりした `.py` ファイルを毎回検査し、実行する前に結果をエージェントに伝えます。

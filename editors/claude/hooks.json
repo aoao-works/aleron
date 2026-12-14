@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx aleron@0.3.2 hook",
+            "command": "uvx aleron@0.3.3 hook",
             "timeout": 180
           }
         ]

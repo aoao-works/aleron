@@ -50,11 +50,11 @@ shows findings on the lines as you save. For [pre-commit](https://pre-commit.com
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.2
+  rev: v0.3.3
   hooks: [{id: aleron}]
 ```
 
-In GitHub Actions, `uses: aoao-works/aleron@v0.3.2` (after `actions/setup-python` and your project's install) puts the
+In GitHub Actions, `uses: aoao-works/aleron@v0.3.3` (after `actions/setup-python` and your project's install) puts the
 findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
 other tools.
 

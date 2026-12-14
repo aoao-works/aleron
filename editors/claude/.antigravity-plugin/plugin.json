@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "aleron",
   "displayName": "Aleron",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Checks the Python and PyTorch code the agent writes before it runs: tensor shapes, data leaks, ML method errors, safety.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [

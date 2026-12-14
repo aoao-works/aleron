@@ -1,2 +1,2 @@
 """Aleron: a programming language designed for AI-written machine-learning code."""
-__version__ = "0.3.2"
+__version__ = "0.3.3"
