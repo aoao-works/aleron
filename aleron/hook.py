@@ -340,6 +340,8 @@ def after_edit(call: dict) -> dict | None:
         return None
     if got[0] == "note":
         return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": got[1]}}
+    if call.get("tool_name") == "apply_patch":       # Codex shows a block as a patch that failed: the agent looks, sees it applied, and goes on
+        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "The patch was applied. " + got[1]}}
     return {"decision": "block", "reason": got[1]}
 
 

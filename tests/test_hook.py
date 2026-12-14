@@ -245,7 +245,8 @@ def test_after_an_edit_in_codex_and_antigravity(tmp_path):
         return {"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "session_id": "c1", "cwd": str(tmp_path),
                 "tool_input": {"command": "*** Begin Patch\n" + body + "*** End Patch\n"}, "tool_response": "Success."}
     got = hook(patch("src/good.py", "src/bad.py"))
-    assert got["decision"] == "block" and got["reason"].startswith("Aleron's check of good.py, bad.py") and "bad.py:6 E03" in got["reason"], got
+    said = got["hookSpecificOutput"]["additionalContext"]          # (not a block: Codex would show the patch as failed)
+    assert "decision" not in got and said.startswith("The patch was applied. Aleron's check of good.py, bad.py") and "bad.py:6 E03" in said, got
     assert hook(patch("src/good.py")) is None
     assert hook(patch("src/gone.py", "README.md")) is None
 
