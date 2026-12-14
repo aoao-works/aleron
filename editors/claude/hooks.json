@@ -1,0 +1,16 @@
+{
+  "aleron-check": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx aleron@0.3.2 hook",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

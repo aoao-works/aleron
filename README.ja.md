@@ -43,18 +43,33 @@ Python 3.11 以上を、プログラムを動かす環境に入れてくださ�
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.1
+  rev: v0.3.2
   hooks: [{id: aleron}]
 ```
 
-GitHub Actions では `uses: aoao-works/aleron@v0.3.1`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
+GitHub Actions では `uses: aoao-works/aleron@v0.3.2`（`actions/setup-python` とプロジェクトのインストールの後）で、指摘がプルリクエストの行に付きます。どのワークフローでも `aleron check --github` で同じことができ、ほかのツール向けには `--json` があります。
 
-**Claude Code では：** [プラグイン](https://github.com/aoao-works/aleron/tree/main/editors/claude)を入れると、Claude が書いたり直したりした
-`.py` ファイルを毎回検査し、実行する前に結果を Claude に伝えます。[uv](https://docs.astral.sh/uv/) が必要です。
+**Claude Code・Codex・Antigravity では：** [プラグイン](https://github.com/aoao-works/aleron/tree/main/editors/claude)を入れると、
+エージェントが書いたり直したりした `.py` ファイルを毎回検査し、実行する前に結果をエージェントに伝えます。
+[uv](https://docs.astral.sh/uv/) が必要です。Claude Code では次のとおりです。
 
 ```
 /plugin marketplace add aoao-works/aleron
 /plugin install aleron@aoao-works
+```
+
+Codex では次のとおりです（そのあと `/hooks` でフックを信頼してください）。
+
+```sh
+codex plugin marketplace add aoao-works/aleron
+codex plugin add aleron@aoao-works
+```
+
+Antigravity では次のとおりです。
+
+```sh
+git clone https://github.com/aoao-works/aleron
+agy plugin install ./aleron/editors/claude
 ```
 
 **AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。
@@ -72,7 +87,7 @@ claude mcp add aleron -- python -m aleron mcp
 claude mcp add aleron -e ALERON_PYTHON=/path/to/project/.venv/bin/python -- uvx aleron mcp
 ```
 
-ほかのクライアント（Cursor、Codex など）にも同じコマンドを登録できます。プロンプトで触れる必要はありません。
+ほかのクライアントにも同じコマンドを登録できます（`codex mcp add aleron -- uvx aleron mcp`、`agy mcp add aleron -- uvx aleron mcp`）。プロンプトで触れる必要はありません。
 [ベンチマーク](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.ja.md)では、どのエージェントも自分から呼びました。
 
 ## 見つけられること

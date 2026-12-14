@@ -1,7 +1,7 @@
 {
   "name": "aleron",
-  "version": "0.3.1",
-  "description": "Checks the Python and PyTorch code Claude writes before it runs: tensor shapes, data leaks, ML method errors, safety. After every edit of a .py file, and as MCP tools.",
+  "version": "0.3.2",
+  "description": "Checks the Python and PyTorch code an AI agent writes before it runs: tensor shapes, data leaks, ML method errors, safety. After every edit of a .py file, and as MCP tools.",
   "author": {
     "name": "aoao-works",
     "url": "https://github.com/aoao-works"
@@ -22,7 +22,7 @@
   "mcpServers": {
     "aleron": {
       "command": "uvx",
-      "args": ["aleron@0.3.1", "mcp"],
+      "args": ["aleron@0.3.2", "mcp"],
       "env": {
         "ALERON_PYTHON": "${user_config.python}"
       }

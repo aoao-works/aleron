@@ -85,3 +85,11 @@ def test_the_claude_code_plugin_runs_this_version():
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     assert [(p["name"], (ROOT / p["source"]).resolve()) for p in market["plugins"]] == [("aleron", plugin.resolve())]
     assert json.loads((ROOT / "npm" / "package.json").read_text(encoding="utf-8"))["version"] == __version__
+    # the same folder, for Antigravity (Codex reads the Claude Code files)
+    agy = json.loads((plugin / ".antigravity-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert agy["name"] == "aleron" and agy["version"] == __version__ and (plugin / agy["logo"]).is_file()
+    servers = json.loads((plugin / "mcp_config.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["aleron"]["args"] == [f"aleron@{__version__}", "mcp"]
+    hooks = json.loads((plugin / "hooks.json").read_text(encoding="utf-8"))
+    assert [h["command"] for h in hooks["aleron-check"]["PostToolUse"][0]["hooks"]] == [f"uvx aleron@{__version__} hook"]
+    assert hooks["aleron-check"]["PostToolUse"][0]["matcher"] == "write_file|edit_file"
