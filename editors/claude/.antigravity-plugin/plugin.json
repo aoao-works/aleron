@@ -4,7 +4,7 @@
   "displayName": "Aleron",
   "version": "0.3.2",
   "description": "Checks the Python and PyTorch code the agent writes before it runs: tensor shapes, data leaks, ML method errors, safety.",
-  "logo": ".claude-plugin/icon.png",
+  "logo": "assets/icon.png",
   "suggestedPrompts": [
     "Check this project's training code with Aleron before I run it",
     "What does Aleron's W0605 mean?"
