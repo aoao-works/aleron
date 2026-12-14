@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2 (2026-12-14)
+
+- **The plugin in Codex and Antigravity.** The same folder (`editors/claude`) is a plugin of Codex, which reads the
+  Claude Code files (`codex plugin marketplace add aoao-works/aleron`, then `codex plugin add aleron@aoao-works`), and of
+  Antigravity (`.antigravity-plugin/plugin.json`, `mcp_config.json`, `hooks.json`; `agy plugin install` of the folder).
+- `aleron hook` checks the files of a Codex `apply_patch` (the patch names them) and of an Antigravity `write_file` or
+  `edit_file` (what Aleron finds goes after what the tool gave back).
+- The install line of 0.3.1 was wrong: `/plugin marketplace add aoao-works/aleron`, then `/plugin install aleron@aoao-works`.
+
 ## 0.3.1 (2026-12-13)
 
 - **Claude Code plugin** (`editors/claude`; `/plugin install aleron --marketplace aoao-works/aleron`). After Claude writes

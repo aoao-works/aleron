@@ -224,3 +224,35 @@ def test_after_an_edit(tmp_path):
     assert edited("good.py") is None
     assert edited("notes.md") is None
     assert edited("bad.py", "Edit", "--python", "${user_config.python}")["decision"] == "block"     # an option left unset
+
+
+def test_after_an_edit_in_codex_and_antigravity(tmp_path):
+    """The same check after an edit in Codex (apply_patch: the patch names the files, relative to cwd) and in Antigravity
+    (write_file and edit_file, camelCase; what Aleron finds goes after what the tool gave back)."""
+    good = "import torch\nimport torch.nn as nn\n\nmodel = nn.Linear(4, 2)\nx = torch.randn(8, 4)\nprint(model(x).sum().item())\n"
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "good.py").write_text(good, encoding="utf-8")
+    (tmp_path / "src" / "bad.py").write_text(good.replace("randn(8, 4)", "randn(8, 5)"), encoding="utf-8")
+
+    def hook(call):
+        r = subprocess.run([sys.executable, "-m", "aleron", "hook"], input=json.dumps(call), capture_output=True,
+                           encoding="utf-8", cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=600)
+        assert r.returncode == 0, r
+        return json.loads(r.stdout) if r.stdout else None
+
+    def patch(*names):
+        body = "".join(f"*** Update File: {n}\n@@\n-x = 1\n+x = 2\n" for n in names)
+        return {"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "session_id": "c1", "cwd": str(tmp_path),
+                "tool_input": {"command": "*** Begin Patch\n" + body + "*** End Patch\n"}, "tool_response": "Success."}
+    got = hook(patch("src/good.py", "src/bad.py"))
+    assert got["decision"] == "block" and got["reason"].startswith("Aleron's check of good.py, bad.py") and "bad.py:6 E03" in got["reason"], got
+    assert hook(patch("src/good.py")) is None
+    assert hook(patch("src/gone.py", "README.md")) is None
+
+    def agy(name, tool="write_file"):
+        return hook({"hookEventName": "PostToolUse", "conversationId": "a1", "cwd": str(tmp_path), "result": "Wrote the file.",
+                     "error": "", "toolCall": {"id": "t1", "name": tool, "args": {"Path": str(tmp_path / "src" / name)}}})
+    got = agy("bad.py", "edit_file")
+    assert got["overwriteResult"].startswith("Wrote the file.\n\nAleron's check of bad.py") and "bad.py:6 E03" in got["overwriteResult"], got
+    assert agy("good.py") == {}
+    assert agy("bad.py", "read_file") == {}

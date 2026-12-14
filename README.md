@@ -50,20 +50,35 @@ shows findings on the lines as you save. For [pre-commit](https://pre-commit.com
 
 ```yaml
 - repo: https://github.com/aoao-works/aleron
-  rev: v0.3.1
+  rev: v0.3.2
   hooks: [{id: aleron}]
 ```
 
-In GitHub Actions, `uses: aoao-works/aleron@v0.3.1` (after `actions/setup-python` and your project's install) puts the
+In GitHub Actions, `uses: aoao-works/aleron@v0.3.2` (after `actions/setup-python` and your project's install) puts the
 findings on the lines of a pull request; `aleron check --github` does the same in any workflow, and `--json` is for
 other tools.
 
-**In Claude Code:** the [plugin](https://github.com/aoao-works/aleron/tree/main/editors/claude) checks every `.py`
-file Claude writes or edits, and Claude reads the findings before anything runs. It needs [uv](https://docs.astral.sh/uv/).
+**In Claude Code, Codex and Antigravity:** the [plugin](https://github.com/aoao-works/aleron/tree/main/editors/claude)
+checks every `.py` file the agent writes or edits, and the agent reads the findings before anything runs. It needs
+[uv](https://docs.astral.sh/uv/). In Claude Code:
 
 ```
 /plugin marketplace add aoao-works/aleron
 /plugin install aleron@aoao-works
+```
+
+In Codex (then trust its hook in `/hooks`):
+
+```sh
+codex plugin marketplace add aoao-works/aleron
+codex plugin add aleron@aoao-works
+```
+
+In Antigravity:
+
+```sh
+git clone https://github.com/aoao-works/aleron
+agy plugin install ./aleron/editors/claude
 ```
 
 **For AI agents (MCP):** `aleron mcp` gives `check` and `explain` to any agent that takes tools from an MCP server. It
@@ -81,7 +96,7 @@ Python, so that the check sees its libraries (torch and the rest):
 claude mcp add aleron -e ALERON_PYTHON=/path/to/project/.venv/bin/python -- uvx aleron mcp
 ```
 
-Other clients (Cursor, Codex, ...) take the same command. Nothing in the prompt has to mention it: in
+Other clients take the same command: `codex mcp add aleron -- uvx aleron mcp`, `agy mcp add aleron -- uvx aleron mcp`. Nothing in the prompt has to mention it: in
 [the benchmark](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md) every agent called it on its own.
 
 ## What it catches

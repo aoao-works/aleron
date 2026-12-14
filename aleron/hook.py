@@ -6,9 +6,10 @@ what it downloads and from opening a hole in its own settings: it reads the call
 reason that the agent reads, or the same command through Aleron. After it (PostToolUse), it covers keys in the output, and takes out the
 letters that nobody sees but an AI. It is a fence for a careless or misled agent: a shell has more ways than anyone can list.
 
-After an Edit or a Write of a .py or .ale file (PostToolUse), it checks the file and gives the agent what it finds, before
-anything runs (the Claude Code plugin in editors/claude). The project's Python: `--python PY`, the plugin's option
-`python` (CLAUDE_PLUGIN_OPTION_PYTHON) or ALERON_PYTHON."""
+After an edit of a .py or .ale file (PostToolUse), it checks the file and gives the agent what it finds, before
+anything runs: the plugin in editors/claude, for Claude Code (Edit, Write), Codex (apply_patch) and Antigravity
+(write_file, edit_file). The project's Python: `--python PY`, the Claude Code plugin's option `python`
+(CLAUDE_PLUGIN_OPTION_PYTHON) or ALERON_PYTHON."""
 from __future__ import annotations
 
 import os
@@ -315,26 +316,47 @@ def covered(v):
     return v if new is data else new.decode("utf-8", "surrogatepass")
 
 
-EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch")
 FINDING = re.compile(r"^\S.*?:\d[\d,]* [EWX]\d{4} ")
+PATCHED = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
+
+
+def edited(call: dict) -> list:
+    """The files an edit wrote: Edit and Write of Claude Code, apply_patch of Codex (the patch names them)."""
+    given = call.get("tool_input") or {}
+    if call.get("tool_name") == "apply_patch":
+        patch = given if isinstance(given, str) else str(given.get("command") or given.get("input") or given.get("patch") or "")
+        cwd = str(call.get("cwd") or ".")
+        return list(dict.fromkeys(os.path.join(cwd, p.strip("\"'")) for p in PATCHED.findall(patch)))
+    return [str(given.get("file_path") or given.get("notebook_path") or "")]
 
 
 def after_edit(call: dict) -> dict | None:
     """After an Edit or a Write of a .py or .ale file: Aleron's check of it, for the agent to read before anything
     runs; nothing when it finds nothing. Without the program's libraries (no project's Python given), it says so once
     a session rather than after every edit."""
-    given = call.get("tool_input") or {}
-    path = str(given.get("file_path") or given.get("notebook_path") or "")
-    if not path.endswith((".py", ".ale")) or not os.path.isfile(path):
+    got = checked(edited(call), str(call.get("session_id", "")))
+    if got is None:
+        return None
+    if got[0] == "note":
+        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": got[1]}}
+    return {"decision": "block", "reason": got[1]}
+
+
+def checked(paths: list, session: str):
+    """("block", what Aleron found in these files), ("note", why it could not check them fully) or None."""
+    paths = [p for p in paths if p.endswith((".py", ".ale")) and os.path.isfile(p)]
+    if not paths:
         return None
     from .mcpserver import check
-    text, _ = check([path])
+    text, _ = check(paths)
     lines = text.splitlines()
     found = [x for x in lines if FINDING.match(x)]
     lacking = [x for x in found if "not installed for this Python" in x]
+    names = ", ".join(os.path.basename(p) for p in paths)
     if found and len(lacking) == len(found):
         import tempfile
-        session = re.sub(r"[^\w-]", "", str(call.get("session_id", "")))[:64]
+        session = re.sub(r"[^\w-]", "", session)[:64]
         mark = os.path.join(tempfile.gettempdir(), f"aleron-hook-{session}.told")
         if os.path.exists(mark):
             return None
@@ -343,12 +365,26 @@ def after_edit(call: dict) -> dict | None:
         except OSError:
             pass
         notes = [x[6:] for x in lines if x.startswith("note: ")]
-        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
-                "Aleron could not check " + os.path.basename(path) + " fully: " + (notes[0] if notes else lacking[0])}}
+        return "note", "Aleron could not check " + names + " fully: " + (notes[0] if notes else lacking[0])
     if not found:
         return None
-    return {"decision": "block", "reason": "Aleron's check of " + os.path.basename(path) + " (before it runs; fix these, "
-            "or say why one is intended):\n" + "\n".join(x for x in lines if not x.startswith("not ok") and x != "ok")}
+    return "block", "Aleron's check of " + names + " (before it runs; fix these, or say why one is intended):\n" + "\n".join(
+        x for x in lines if not x.startswith("not ok") and x != "ok")
+
+
+def antigravity(call: dict) -> dict:
+    """A PostToolUse hook of Antigravity: what Aleron found goes after what write_file or edit_file gave back."""
+    tool = call.get("toolCall") or {}
+    if tool.get("name") not in ("write_file", "edit_file"):
+        return {}
+    path = str((tool.get("args") or {}).get("Path") or "")
+    if path and not os.path.isabs(path):
+        path = os.path.join(str(call.get("cwd") or "."), path)
+    got = checked([path], str(call.get("conversationId", "")))
+    if got is None:
+        return {}
+    result = call.get("result")
+    return {"overwriteResult": (result if isinstance(result, str) else "") + "\n\n" + got[1]}
 
 
 def main() -> int:
@@ -361,6 +397,15 @@ def main() -> int:
         os.environ["ALERON_PYTHON"] = option                               # the project's Python
     try:
         call = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        if call.get("hookEventName") == "PostToolUse":       # Antigravity
+            try:
+                out = antigravity(call)
+            except Exception:
+                if os.environ.get("ALERON_STRICT"):
+                    raise
+                out = {}
+            print(json.dumps(out))
+            return 0
         if call.get("hook_event_name") == "PostToolUse":
             given, out = call.get("tool_response"), {}
             if (new := covered(given)) != given:

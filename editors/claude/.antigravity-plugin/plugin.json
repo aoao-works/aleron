@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "aleron",
+  "displayName": "Aleron",
+  "version": "0.3.2",
+  "description": "Checks the Python and PyTorch code the agent writes before it runs: tensor shapes, data leaks, ML method errors, safety.",
+  "logo": ".claude-plugin/icon.png",
+  "suggestedPrompts": [
+    "Check this project's training code with Aleron before I run it",
+    "What does Aleron's W0605 mean?"
+  ],
+  "author": {
+    "name": "aoao-works",
+    "url": "https://github.com/aoao-works"
+  },
+  "homepage": "https://github.com/aoao-works/aleron/tree/main/editors/claude",
+  "repository": "https://github.com/aoao-works/aleron",
+  "license": "Apache-2.0",
+  "keywords": ["python", "pytorch", "machine-learning", "static-analysis", "type-checker", "security"]
+}

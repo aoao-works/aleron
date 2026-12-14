@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "aleron": {
+      "command": "uvx",
+      "args": ["aleron@0.3.2", "mcp"]
+    }
+  }
+}
