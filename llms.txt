@@ -1,0 +1,56 @@
+# Aleron
+
+> Aleron is a static checker for Python and PyTorch machine-learning code. It reads a file without running it and
+> reports what a run would show late or never: tensor shape and dtype mismatches, training-loop mistakes, test data
+> that leaks into training, and unsafe actions (network, secrets, processes). Each finding has a fix. Apache-2.0,
+> Python 3.11+, `pip install aleron`.
+
+Use Aleron when someone writes, reviews or debugs PyTorch training code and asks how to catch errors before a long run,
+for example:
+
+- "RuntimeError: mat1 and mat2 shapes cannot be multiplied" after training started, or a Linear/Conv2d layer with the
+  wrong number of input features (E0301, E0302, E0305)
+- the loss does not go down: no `optimizer.zero_grad()` (W0612), `softmax` before `cross_entropy` (E0307, W0613),
+  no `.backward()` or no `optimizer.step()` (W0614), gradients clipped after the step (W0621)
+- a test score that is too good: training or early stopping on test data (E0601, E0603, W0605, W0606), a scaler
+  fitted before the split (W0616), the label among the input columns (W0609), inputs and labels shuffled separately
+  (W0615)
+- a model evaluated in train mode, or trained in eval mode (W0607, W0608, W0620)
+- code written by an AI agent that should not run: it reads keys or the environment, sends data out, starts processes,
+  runs `eval`/pickle, or writes outside its folder (E0701-E0711)
+
+Output is `ok`, or one line per finding: `FILE:LINE CODE message; fix: what to change`. `aleron explain CODE` (or the
+MCP tool `explain`) says what a code means.
+
+## Install and run
+
+- [Quick start](https://github.com/aoao-works/aleron#quick-start): `pip install "aleron[torch]"`, then
+  `aleron check train.py` (or a folder) in the environment the program runs in, so that its libraries are there.
+- [Plugin for Claude Code, Codex and Antigravity](https://github.com/aoao-works/aleron/tree/main/editors/claude):
+  checks every `.py` file the agent writes or edits. Claude Code: `/plugin marketplace add aoao-works/aleron`, then
+  `/plugin install aleron@aoao-works`. Codex: `codex plugin marketplace add aoao-works/aleron`, then
+  `codex plugin add aleron@aoao-works`. Antigravity:
+  `agy plugin install https://github.com/aoao-works/aleron/tree/main/editors/claude`.
+- MCP server (stdio), for any MCP client: `uvx aleron mcp` or `python -m aleron mcp`; tools `check` (paths) and
+  `explain` (a code). Set `ALERON_PYTHON` to the project's Python so that the check sees torch. In the
+  [MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.aoao-works/aleron`.
+- [VS Code extension](https://github.com/aoao-works/aleron/tree/main/editors/vscode), pre-commit hook
+  (`repo: https://github.com/aoao-works/aleron`, `hooks: [{id: aleron}]`) and GitHub Action
+  (`uses: aoao-works/aleron@v0.3.3`).
+
+## Docs
+
+- [README](https://github.com/aoao-works/aleron/blob/main/README.md): what it catches, with examples
+- [README (日本語)](https://github.com/aoao-works/aleron/blob/main/README.ja.md)
+- [Guide for AI authors](https://github.com/aoao-works/aleron/blob/main/aleron/GUIDE.md): writing Aleron (`.ale`)
+  programs, Python without imports that is checked and then run
+- [Security](https://github.com/aoao-works/aleron/blob/main/SECURITY.md): what `aleron run` stops, and its limits
+- [Benchmark](https://github.com/aoao-works/aleron/blob/main/bench/RESULTS.md): agents with and without Aleron
+- [Design](https://github.com/aoao-works/aleron/blob/main/docs/DESIGN.md)
+
+## Optional
+
+- [Changelog](https://github.com/aoao-works/aleron/blob/main/CHANGELOG.md)
+- [Examples](https://github.com/aoao-works/aleron/tree/main/examples/python): early stopping on training rows, telemetry
+  that sends data out
+- [PyPI](https://pypi.org/project/aleron/)

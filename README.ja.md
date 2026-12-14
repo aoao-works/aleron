@@ -8,9 +8,15 @@
 <p align="center"><b>AI が書くコードのための言語。</b></p>
 
 <p align="center">
-Aleron は、機械学習のコードを実行する前に検査します。<br>
+Aleron は、Python と PyTorch のコードを実行する前に検査します。<br>
 テンソルの shape、データの漏れ、方法の誤り、そしてプログラムに許されていることを調べます。<br>
 今ある PyTorch のコードから、そのまま始められます。
+</p>
+
+<p align="center">
+実行して初めて、あるいは実行しても気づけない誤りを見つけます。1 時間学習したあとで落ちる shape の不一致、<br>
+<code>zero_grad()</code> の書き忘れ、<code>cross_entropy</code> の前の <code>softmax</code>、学習に混ざったテストデータ、<br>
+データや鍵を外に送るコード。見つけた誤りには、それぞれ直し方を添えます。
 </p>
 
 <p align="center">
