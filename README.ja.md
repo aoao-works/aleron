@@ -68,8 +68,7 @@ codex plugin add aleron@aoao-works
 Antigravity では次のとおりです。
 
 ```sh
-git clone https://github.com/aoao-works/aleron
-agy plugin install ./aleron/editors/claude
+agy plugin install https://github.com/aoao-works/aleron/tree/main/editors/claude
 ```
 
 **AI エージェント向け（MCP）：** `aleron mcp` は、MCP サーバーからツールを受け取るエージェントに、`check` と `explain` を渡します。

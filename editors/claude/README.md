@@ -27,8 +27,7 @@ codex plugin add aleron@aoao-works
 In Antigravity:
 
 ```sh
-git clone https://github.com/aoao-works/aleron
-agy plugin install ./aleron/editors/claude
+agy plugin install https://github.com/aoao-works/aleron/tree/main/editors/claude
 ```
 
 It needs [uv](https://docs.astral.sh/uv/) (`uvx` on your PATH). It runs Aleron from PyPI and installs nothing in your
