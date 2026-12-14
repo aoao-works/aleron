@@ -8,8 +8,14 @@
 <p align="center"><b>The language for AI-written code.</b></p>
 
 <p align="center">
-Aleron checks machine-learning code before it runs: tensor shapes, data leaks, method errors,<br>
+Aleron checks Python and PyTorch code before it runs: tensor shapes, data leaks, method errors,<br>
 and what the program is allowed to do. Start with the PyTorch you already have.
+</p>
+
+<p align="center">
+It finds what a run shows late or never: the shape mismatch that crashes after an hour of training,<br>
+a forgotten <code>zero_grad()</code>, <code>softmax</code> before <code>cross_entropy</code>, test data that leaks into training,<br>
+and code that sends your data or keys away. Each finding comes with the fix.
 </p>
 
 <p align="center">

@@ -1,0 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+aleron==0.3.3
+gradio[mcp]==6.33.0
+torch
+torchvision
+numpy
+pandas
+scikit-learn

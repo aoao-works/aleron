@@ -93,3 +93,6 @@ def test_the_claude_code_plugin_runs_this_version():
     hooks = json.loads((plugin / "hooks.json").read_text(encoding="utf-8"))
     assert [h["command"] for h in hooks["aleron-check"]["PostToolUse"][0]["hooks"]] == [f"uvx aleron@{__version__} hook"]
     assert hooks["aleron-check"]["PostToolUse"][0]["matcher"] == "write_file|edit_file"
+    # the Hugging Face Space, and what llms.txt tells an AI to install
+    assert f"aleron=={__version__}" in (ROOT / "space" / "requirements.txt").read_text(encoding="utf-8").split()
+    assert f"aoao-works/aleron@v{__version__}" in (ROOT / "llms.txt").read_text(encoding="utf-8")
